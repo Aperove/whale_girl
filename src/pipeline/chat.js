@@ -54,7 +54,7 @@ const { MessagePlugins } = require('../services/messagePlugins');
 const { JavaScriptPlugins, PluginRuntime } = require('../services/javascriptPlugins');
 const SEPARATE_REPLY_RE = /(?:^|[，。！？\s])(?:请|麻烦|能不能|可以|记得)?\s*你?\s*(?:要|给我)?\s*(?:分[条段开](?:来)?(?:发(?:送)?|回(?:复)?|说)|(?:一条一条|一句一句)地?[发回]|每(?:条|句|段)(?:话)?单独[发回]|分(?:成)?[两二三四五六七八九十\d]+[条段](?:气泡|发|回)?)(?:一下)?(?=$|[\s，。！？?!吧嘛哦啊,])/;
 // 私聊「拍拍我」：只有整句就是这个请求才直接回拍，避免误伤正常聊天。
-const PAT_COMMAND_RE = /^(?:快|来|给我|再)?\s*(?:拍一拍|拍拍|拍|戳一戳|戳戳)\s*我(?:一下|一下下|嘛|呗|吧|呀|啊)?[\s。！!？?~～]*$/u;
+const PAT_COMMAND_RE = /^(?:请\s*)?(?:你(?:能不能|可不可以|也可以|能|可以)?\s*)?(?:快|来|给我|再)?\s*(?:拍一拍|拍拍|拍|戳一戳|戳戳)\s*(?:我(?:一下下?)?|一下下?我)(?:可以吗|好吗|吗|嘛|呗|吧|呀|啊)?[\s。！!？?~～]*$/u;
 // 拍一拍回执最多等多久：桥接的硬截止是 9 秒，30 秒还没回执就当「没拍到」把额度还回去。
 const PAT_ACK_WAIT_MS = 30000;
 
@@ -191,13 +191,29 @@ class Bot {
     const text = String((clean && clean.text) || '').trim();
     if (!text || text.length > 120) return null;
 
-    // 取消 / 查看：既支持整句「取消提醒」，也支持指向某一条待办的自然语言撤回。
-    if (/^(?:取消|删除|清空)(?:所有|全部)?提醒[。.!！~～]*$/.test(text)) {
+    // 批量确认锁定请求时的提醒，避免把随后新建的提醒一起取消。
+    const cancelAll = /^(?:取消|删除|清空)(?:所有|全部)提醒[。.!！~～]*$/.test(text);
+    const confirmAll = /^确认取消全部提醒[。.!！~～]*$/.test(text);
+    if (cancelAll || confirmAll) {
       if (isGroup && !isVerifiedOwner(this.config, msg)) {
         return { action: 'reply', key, msg, atMe, canned: '群里的提醒统一由已绑定 ID 的主人取消，避免误删其他人的提醒。', reason: 'not_owner' };
       }
-      const pending = service.pendingFor(msg.chatId);
-      if (!pending.length) return { action: 'reply', key, msg, atMe, canned: '这个会话没有待发的提醒。', reason: 'reminder_cancel' };
+      const requests = this._reminderCancelConfirmations ??= new Map();
+      const requestKey = JSON.stringify([key, msg.senderId]);
+      const nowMs = Number(now);
+      for (const [id, request] of requests) if (request.expires <= nowMs) requests.delete(id);
+      let pending = service.pendingFor(msg.chatId);
+      if (cancelAll) {
+        requests.delete(requestKey);
+        if (!pending.length) return { action: 'reply', key, msg, atMe, canned: '这个会话没有待发的提醒。', reason: 'reminder_cancel' };
+        requests.set(requestKey, { expires: nowMs + 60000, ids: new Set(pending.map(item => item.id)) });
+        if (requests.size > 100) requests.delete(requests.keys().next().value);
+        return { action: 'reply', key, msg, atMe, canned: `将取消当前的 ${pending.length} 条待发提醒。请在一分钟内回复「确认取消全部提醒」。`, reason: 'reminder_cancel_confirm' };
+      }
+      const request = requests.get(requestKey);
+      requests.delete(requestKey);
+      if (!request) return { action: 'reply', key, msg, atMe, canned: '没有待确认的批量取消。请先发「取消全部提醒」。', reason: 'reminder_cancel' };
+      pending = pending.filter(item => request.ids.has(item.id));
       let cancelled = 0;
       for (const item of pending) if (service.cancel(item.id).ok) cancelled += 1;
       const sending = pending.length - cancelled;
@@ -431,7 +447,8 @@ class Bot {
         rec.last = Number(pending.prevLast || 0);
       }
     }
-    this.notePatEvent(pending, ok ? 'confirmed' : 'failed', reason, now);
+    // 回执只证明桥接点了菜单，微信有没有生成拍一拍提示仍未知。
+    this.notePatEvent(pending, ok ? 'submitted' : 'failed', reason, now);
     return true;
   }
 
