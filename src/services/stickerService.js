@@ -225,7 +225,14 @@ class StickerService {
     if ([...this.jobs.values()].filter((j) => ACTIVE.has(j.status)).length >= 20) throw fail('表情包任务已满，请先等待现有任务结束', 429);
     const job = { id: crypto.randomUUID(), ...hit, chat, chatUsername, key, status, generation: this.generation, at: this.now(), error: '' };
     // 插件排的队要记归属：授权撤回后由 reconcile 直接作废，不能让已撤回的插件借队列继续发。
-    if (attribution && attribution.pluginId) { job.pluginId = attribution.pluginId; job.pluginHash = attribution.pluginHash; }
+    if (attribution && attribution.pluginId) {
+      job.pluginId = attribution.pluginId;
+      job.pluginHash = attribution.pluginHash;
+      job.pluginEpoch = attribution.pluginEpoch;
+      job.pluginAuthRevision = attribution.pluginAuthRevision;
+      job.pluginCall = attribution.pluginCall;
+      job.pluginCalls = Array.isArray(attribution.pluginCalls) ? attribution.pluginCalls.slice(0, 64) : [];
+    }
     this.jobs.set(job.id, job);
     return { ...job };
   }
@@ -309,6 +316,13 @@ class StickerService {
     const job = this.jobs.get(String(id || ''));
     if (!job) throw fail('找不到这个任务', 404);
     if (!['queued', 'reserved'].includes(job.status) || job.generation !== this.generation) throw fail('任务已领取、取消或过期，不能重复发送', 409);
+    if (job.pluginId && this.pluginAllowed?.(job, job.pluginCall) !== true) {
+      job.status = 'cancelled';
+      job.error = '插件授权已撤回，任务已取消';
+      job.at = this.now();
+      this._note(job, 'cancelled');
+      throw fail(job.error, 403);
+    }
     if (!stickers.regularFile(job.path, stickers.stickerDir(this.config, this.config.root))) {
       job.status = 'failed'; job.error = '表情包文件已删除或不安全'; this._note(job, 'failed'); throw fail(job.error);
     }

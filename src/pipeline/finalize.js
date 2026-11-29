@@ -1,28 +1,50 @@
 'use strict';
 
+function splitActionControlMarks(input, { stripSilenceMark, stripStickerMarks, stripPatMark }) {
+  let text = String(input == null ? '' : input);
+  const silence = stripSilenceMark(text);
+  text = silence.text;
+  const sticker = stripStickerMarks(text);
+  text = sticker.text;
+  const pat = stripPatMark(text);
+  return {
+    text: pat.text,
+    silenceMinutes: Number(silence.minutes) || 0,
+    stickerCategory: String(sticker.category || ''),
+    pat: Boolean(pat.pat),
+  };
+}
+
+function stripActionControlMarks(input, strips) {
+  return splitActionControlMarks(input, strips).text;
+}
+
 function createFinalizer({ persona, LIMITS, isEcho, stripInternalTimestamps, stripSilenceMark, stripStickerMarks, stripPatMark, isFeatureOn, textMeta, describeError }) {
   return {
-  finalize(decision, text, { error = false, deferStore = false } = {}) {
+  finalize(decision, text, { error = false, deferStore = false, hostActions = null } = {}) {
     text = stripInternalTimestamps(text);
-    // 模型主动退场标记 [[silence:分钟]]：先解析并从正文剥掉，再走后面的格式清理。
+    // 模型主动退场标记 ((silence:分钟))：先解析并从正文剥掉，再走后面的格式清理。
     const silenceMark = stripSilenceMark(text);
     text = silenceMark.text;
-    if (silenceMark.minutes) this.applyModelSilence(decision, silenceMark.minutes);
+    const silenceMinutes = hostActions ? Number(hostActions.silenceMinutes) || 0 : silenceMark.minutes;
+    if (silenceMinutes) this.applyModelSilence(decision, silenceMinutes);
     // 表情包标记 [[sticker:分类]]：发哪一类由模型决定。标记必须从正文里剥干净，
     // 没闭合的半截也要清掉，绝不能漏给用户看到（也不能因此吞掉正文）。
     const stickerMark = stripStickerMarks(text);
-    if (stickerMark.category && decision) decision.stickerCategory = stickerMark.category;
     text = stickerMark.text;
+    const stickerCategory = hostActions ? String(hostActions.stickerCategory || '') : stickerMark.category;
+    if (stickerCategory && decision) decision.stickerCategory = stickerCategory;
     // 拍一拍标记 [[pat]]：只在私聊执行，群里拍不准人；标记一律从正文剥掉。
     const patMark = stripPatMark(text);
+    text = patMark.text;
+    const patRequested = hostActions ? Boolean(hostActions.pat) : patMark.pat;
     // 开关语义走 features.isOn：默认值、字符串 "false"、缺字段都由登记表统一裁决。
-    if (patMark.pat && decision && decision.msg && decision.msg.chatType === 'private'
+    if (patRequested && decision && decision.msg && decision.msg.chatType === 'private'
         && isFeatureOn(this.config, 'pat')) {
       decision.pat = true;
       // 占额度并拿回执单号：拍没拍成要等桥接 /api/pat/ack 回来才落账（BUGS #128）。
       if (!decision.patId && typeof this.reservePat === 'function') decision.patId = this.reservePat(decision.msg);
     }
-    text = patMark.text;
     // 正文里的 emoji 剥出来，单独发一条
     const emojiRe = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{1F1E6}-\u{1F1FF}\u{FE0F}]/gu;
     const foundEmoji = (text.match(emojiRe) || []).join('');
@@ -220,4 +242,4 @@ function createFinalizer({ persona, LIMITS, isEcho, stripInternalTimestamps, str
   };
 }
 
-module.exports = { createFinalizer };
+module.exports = { createFinalizer, splitActionControlMarks, stripActionControlMarks };

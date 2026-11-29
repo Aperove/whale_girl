@@ -23,9 +23,10 @@ const contacts = require('./contacts');
 const personaSettings = require('./personaSettings');
 const memory = require('./memory');
 const message = require('./message');
+const pat = require('./pat');
 
 // 顺序固定，便于排查；同名能力重复登记时 dispatcher 会抛 invalid_capability_contract。
-const MODULES = [core, reminders, stickers, diary, digest, moments, contacts, personaSettings, memory, message];
+const MODULES = [core, reminders, stickers, diary, digest, moments, contacts, personaSettings, memory, message, pat];
 
 function createFeatureCapabilities(runtime, dependencies = {}) {
   const handlers = {};

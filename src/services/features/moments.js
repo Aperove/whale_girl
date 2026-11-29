@@ -11,6 +11,7 @@
  */
 
 const { error, text, oneOf } = require('./helpers');
+const { capturePluginAuthorization } = require('../pluginTaskAuthorization');
 
 /**
  * 桥接在线且账号已确认时返回账号。
@@ -34,6 +35,21 @@ function withoutAccount(body) {
   return out;
 }
 
+function pluginTask(plugin, callName) {
+  if (!plugin) return null;
+  return {
+    ...capturePluginAuthorization(plugin),
+    pluginCall: callName,
+    pluginCalls: Array.isArray(plugin.calls) ? plugin.calls.slice(0, 64) : [],
+  };
+}
+
+function pluginAccount(runtime) {
+  const account = accountReady(runtime);
+  if (!account) throw error('account_not_verified');
+  return account;
+}
+
 function create(runtime) {
   const publisher = () => {
     if (!runtime.momentsPublisher) throw error('moments_publisher_unavailable');
@@ -46,11 +62,28 @@ function create(runtime) {
     // 内存里的最近一次读取结果：与「重新读盘」区分开，路由的 /latest 要的是这个。
     'moments.snapshot@1': () => ({ snapshot: runtime.moments.snapshot() }),
 
-    'moments.request@1': (input, plugin) => runtime.moments.request(plugin ? withoutAccount(bodyOf(input)) : input),
+    'moments.request@1': (input, plugin) => {
+      const body = bodyOf(input);
+      if (!plugin) return runtime.moments.request(body);
+      return runtime.moments.request(
+        { ...withoutAccount(body), account: pluginAccount(runtime) },
+        pluginTask(plugin, 'moments.request@1'),
+      );
+    },
 
-    'moments.action@1': (input, plugin) => runtime.moments.action(plugin ? withoutAccount(bodyOf(input)) : input),
+    'moments.action@1': (input, plugin) => {
+      const body = bodyOf(input);
+      if (!plugin) return runtime.moments.action(body);
+      return runtime.moments.action(
+        { ...withoutAccount(body), account: pluginAccount(runtime) },
+        pluginTask(plugin, 'moments.action@1'),
+      );
+    },
 
-    'moments.result@1': input => runtime.moments.result(text(bodyOf(input).id, 64)),
+    'moments.result@1': (input, plugin) => {
+      const body = bodyOf(input);
+      return runtime.moments.result(text(body.id, 64));
+    },
 
     'moments.settings@1': () => {
       const moments = runtime.config.moments || {};
@@ -84,16 +117,23 @@ function create(runtime) {
         return { ok: true, allowed: Boolean(account && account === accountReady(runtime)
           && pub.allowed(text(body.id, 64), account)) };
       }
-      const code = pub.queueTest(accountReady(runtime), body.withImage === true);
+      const code = pub.queueTest(
+        accountReady(runtime),
+        body.withImage === true,
+        plugin ? pluginTask(plugin, 'moments.publish@1') : null,
+      );
       return code ? { ok: false, code } : { ok: true, status: 'generating', confirmed: false };
     },
 
     'moments.claim@1': input => {
       const body = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
       const account = text(body.account, 120);
+      const id = text(body.id, 64);
+      const confirmedAccount = accountReady(runtime);
+      if (id) return runtime.moments.begin(id, account, confirmedAccount);
       if (!account) return { ok: true, job: null };
-      const job = runtime.moments.claim(account)
-        || (account === accountReady(runtime) ? runtime.momentsPublisher?.claim(account) : null);
+      const job = runtime.moments.claim(account, confirmedAccount)
+        || (account === confirmedAccount ? runtime.momentsPublisher?.claim(account) : null);
       return { ok: true, job: job || null };
     },
 

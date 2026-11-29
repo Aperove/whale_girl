@@ -125,9 +125,13 @@ class MomentsTest(unittest.TestCase):
 
     def test_error_is_safe_and_not_retried(self):
         http, factory, log = Mock(), Mock(side_effect=RuntimeError('private text')), Mock()
-        http.post.return_value = SimpleNamespace(status_code=200, json=lambda: {'job': {'id': 'j', 'query': {}}})
+        http.post.side_effect = [
+            SimpleNamespace(status_code=200, json=lambda: {'job': {'id': 'j', 'query': {}}}),
+            SimpleNamespace(status_code=200, json=lambda: {'allowed': True}),
+            SimpleNamespace(status_code=200, json=lambda: {'ok': True}),
+        ]
         MomentsReader(SimpleNamespace(wxid='test'), http, '', {}, log, factory).tick()
-        payload = http.post.call_args.kwargs['json']
+        payload = http.post.call_args_list[-1].kwargs['json']
         self.assertEqual(payload['error'], 'read_failed')
         self.assertNotIn('private', str(log.call_args))
         self.assertEqual(factory.call_count, 1)
@@ -154,6 +158,7 @@ class MomentsTest(unittest.TestCase):
         factory.return_value.get_moments.return_value = []
         http.post.side_effect = [
             SimpleNamespace(status_code=200, json=lambda: {'job': {'id': 'j', 'action': 'read', 'query': {}}}),
+            SimpleNamespace(status_code=200, json=lambda: {'allowed': True}),
             SimpleNamespace(status_code=409),
         ]
         MomentsReader(SimpleNamespace(wxid='test'), http, '', {}, log, factory).tick()
@@ -161,15 +166,41 @@ class MomentsTest(unittest.TestCase):
 
     def test_interaction_failure_uses_action_code(self):
         http, factory, log = Mock(), Mock(), Mock()
-        http.post.return_value = SimpleNamespace(
-            status_code=200, json=lambda: {'job': {'id': 'j', 'action': 'like', 'query': {}}})
+        http.post.side_effect = [
+            SimpleNamespace(status_code=200,
+                            json=lambda: {'job': {'id': 'j', 'action': 'like', 'query': {}}}),
+            SimpleNamespace(status_code=200, json=lambda: {'allowed': True}),
+            SimpleNamespace(status_code=200, json=lambda: {'ok': True}),
+        ]
         interact = Mock(side_effect=RuntimeError('private text'))
         MomentsReader(SimpleNamespace(wxid='test'), http, '', {}, log, factory, interact=interact).tick()
-        payload = http.post.call_args.kwargs['json']
+        payload = http.post.call_args_list[-1].kwargs['json']
         self.assertEqual(payload['error'], 'interaction_failed')
         self.assertNotIn('performed', payload)
         self.assertIn('互动', str(log.call_args))
         self.assertNotIn('private', str(log.call_args))
+
+    def test_read_execution_gate_blocks_claimed_job_without_reading_or_completing(self):
+        http, factory = Mock(), Mock()
+        http.post.side_effect = [
+            SimpleNamespace(status_code=200, json=lambda: {'job': {'id': 'j', 'action': 'read', 'query': {}}}),
+            SimpleNamespace(status_code=200, json=lambda: {'allowed': False, 'status': 'cancelled'}),
+        ]
+        MomentsReader(SimpleNamespace(wxid='test'), http, '', {}, Mock(), factory).tick()
+        factory.assert_not_called()
+        self.assertEqual(http.post.call_count, 2)
+        self.assertEqual(http.post.call_args_list[1].args[0].rsplit('/', 1)[-1], 'permission')
+
+    def test_action_execution_gate_blocks_claimed_job_before_interaction(self):
+        http, interact = Mock(), Mock()
+        http.post.side_effect = [
+            SimpleNamespace(status_code=200,
+                            json=lambda: {'job': {'id': 'j', 'action': 'like', 'query': {}}}),
+            SimpleNamespace(status_code=200, json=lambda: {'allowed': False, 'status': 'cancelled'}),
+        ]
+        MomentsReader(SimpleNamespace(wxid='test'), http, '', {}, Mock(), Mock(), interact=interact).tick()
+        interact.assert_not_called()
+        self.assertEqual(http.post.call_count, 2)
 
 
 if __name__ == '__main__':

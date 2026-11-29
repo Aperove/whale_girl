@@ -7,20 +7,25 @@
  */
 
 const { error, text, list } = require('./helpers');
+const { capturePluginAuthorization } = require('../pluginTaskAuthorization');
 
 function create(runtime) {
   return {
     'reminders.list@1': input => ({ reminders: list(runtime.reminders.list({ limit: Number(input.limit) || 100 }), 100)
       .map(item => ({ id: item.id, chatId: item.wxid, text: item.text, dueAt: item.dueAt, status: item.status })) }),
 
-    'reminders.create@1': input => {
+    'reminders.create@1': (input, plugin) => {
       const chatId = text(input.chatId, 120);
       const body = text(input.text, 200);
       const at = Number(input.at);
       if (!chatId || !body || !Number.isFinite(at)) throw error('invalid_host_capability_input');
+      const authorization = plugin ? capturePluginAuthorization(plugin) : {};
       const item = runtime.reminders.add({ wxid: chatId, name: text(input.name, 80) || chatId,
         chatType: input.chatType === 'group' ? 'group' : 'private', text: body, at,
-        atName: text(input.atName, 80) });
+        atName: text(input.atName, 80),
+        ...authorization,
+        pluginCall: plugin ? 'reminders.create@1' : undefined,
+      });
       return { id: item.id, dueAt: item.dueAt, status: item.status };
     },
 
@@ -81,12 +86,15 @@ function create(runtime) {
       uncertain: input.uncertain === true,
     }),
 
-    // 只对 kind=plugin 的在途任务回答「授权还在不在」，别把普通提醒也当成插件任务。
+    // 只对插件来源的在途任务回答「授权还在不在」：既包括 kind=plugin 的发送任务，
+    // 也包括保留普通提醒 kind、但带 pluginId 的 reminders.create 任务。
     'reminders.permission@1': input => {
       const service = runtime.reminders;
       const id = text(input.id, 80);
-      const item = service.items.find(row => row.id === id && row.kind === 'plugin');
-      return { ok: Boolean(item && item.status === 'sending' && service.pluginAllowed?.(item)) };
+      const item = service.items.find(row => row.id === id
+        && (row.kind === 'plugin' || Boolean(row.pluginId)));
+      return { ok: Boolean(item && item.status === 'sending'
+        && service.pluginAllowed?.(item, item.pluginCall)) };
     },
   };
 }

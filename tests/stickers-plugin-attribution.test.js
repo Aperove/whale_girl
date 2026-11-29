@@ -16,10 +16,16 @@ const stickers = require('../src/adapters/stickers');
 const { StickerService } = require('../src/services/stickerService');
 const { loadConfig } = require('../src/infra/config');
 const { createFeatureCapabilities } = require('../src/services/features');
+const { isPluginTaskAuthorized } = require('../src/services/pluginTaskAuthorization');
 
 const GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64');
 const HASH = 'a'.repeat(64);
+const EPOCH = '11111111-1111-4111-8111-111111111111';
+const AUTH = 'b'.repeat(64);
 const silentLogger = { info() {}, warn() {}, debug() {}, error() {} };
+const plugin = (id = 'demo-plugin') => ({
+  id, packageHash: HASH, hash: HASH, epoch: EPOCH, authRevision: AUTH, calls: ['stickers.enqueue@1'],
+});
 
 function setup(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'whale-sticker-plugin-'));
@@ -31,8 +37,13 @@ function setup(t) {
   stickers.upload(config, root, 'other', [{ name: 'a.gif', data: GIF.toString('base64') }]);
   const service = new StickerService(config, { logger: silentLogger });
   let approved = true;
-  service.pluginAllowed = item => approved && item.pluginHash === HASH;
-  const runtime = { config, stickerService: service, plugins: { isApprovedIdHash: () => approved } };
+  const plugins = {
+    closed: false,
+    enabled: () => true,
+    current: flow => approved ? plugin(flow.id) : null,
+  };
+  service.pluginAllowed = (item, callName) => isPluginTaskAuthorized(plugins, item, callName);
+  const runtime = { config, stickerService: service, plugins };
   const handlers = createFeatureCapabilities(runtime);
   return { service, handlers, revoke: () => { approved = false; } };
 }
@@ -40,9 +51,13 @@ function setup(t) {
 test('插件排队时写入 id 与安装包摘要', t => {
   const { handlers } = setup(t);
   const out = handlers['stickers.enqueue@1']({ emotion: 'other', chat: '文件传输助手' },
-    { id: 'demo-plugin', packageHash: HASH });
+    plugin());
   assert.equal(out.queued.pluginId, 'demo-plugin');
   assert.equal(out.queued.pluginHash, HASH);
+  assert.equal(out.queued.pluginEpoch, EPOCH);
+  assert.equal(out.queued.pluginAuthRevision, AUTH);
+  assert.equal(out.queued.pluginCall, 'stickers.enqueue@1');
+  assert.deepEqual(out.queued.pluginCalls, ['stickers.enqueue@1']);
 });
 
 test('宿主内部排队不带归属，不被插件撤权影响', t => {
@@ -57,7 +72,7 @@ test('宿主内部排队不带归属，不被插件撤权影响', t => {
 test('插件撤权后，队列里未发出的任务被作废', t => {
   const { handlers, service, revoke } = setup(t);
   handlers['stickers.enqueue@1']({ emotion: 'other', chat: '文件传输助手' },
-    { id: 'demo-plugin', packageHash: HASH });
+    plugin());
   assert.equal(service.pending().length, 1);
   revoke();
   service.reconcile();
@@ -67,9 +82,23 @@ test('插件撤权后，队列里未发出的任务被作废', t => {
 test('不同插件的同名目标不会互相去重吞掉', t => {
   const { handlers, service } = setup(t);
   const one = handlers['stickers.enqueue@1']({ emotion: 'other', chat: '文件传输助手' },
-    { id: 'alpha', packageHash: HASH });
+    { ...plugin('alpha'), id: 'alpha' });
   const two = handlers['stickers.enqueue@1']({ emotion: 'other', chat: '文件传输助手' },
-    { id: 'beta', packageHash: HASH });
+    { ...plugin('beta'), id: 'beta' });
   assert.notEqual(one.queued.id, two.queued.id);
   assert.equal(service.pending().length, 2);
+});
+
+test('已领取或已完成的插件任务重复 claim 不会被撤权改成 cancelled', t => {
+  for (const status of ['sending', 'confirmed']) {
+    const { handlers, service, revoke } = setup(t);
+    const out = handlers['stickers.enqueue@1']({ emotion: 'other', chat: '文件传输助手' }, plugin());
+    const job = service.jobs.get(out.queued.id);
+    job.status = status;
+    revoke();
+    assert.throws(() => handlers['stickers.claim@1']({ id: job.id }), { statusCode: 409 });
+    assert.notEqual(job.status, 'cancelled', `${status} 只能按既有状态机处理`);
+    if (status === 'sending') assert.equal(job.status, 'unconfirmed');
+    if (status === 'confirmed') assert.equal(job.status, 'confirmed');
+  }
 });

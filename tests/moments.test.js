@@ -255,7 +255,7 @@ test('朋友圈：所有接口限制本机，桥接写入必须验证 token', as
   for (const route of Object.values(routes)) {
     await assert.rejects(async () => route(runtime, remote), { statusCode: 403 });
   }
-  for (const p of ['/api/moments/claim', '/api/moments/complete']) {
+  for (const p of ['/api/moments/claim', '/api/moments/complete', '/api/moments/permission']) {
     await assert.rejects(async () => routes[p](runtime, { socket: { remoteAddress: '127.0.0.1' } }), { statusCode: 403 });
   }
 });
@@ -280,6 +280,9 @@ test('朋友圈 HTTP 全链路：请求、鉴权领取、回传与读取', async
     assert.equal((await post('/api/moments/claim', { account: 'test-account' })).status, 403);
     const claimed = await (await post('/api/moments/claim', { account: 'test-account' }, 'test-moments-token')).json();
     assert.equal(claimed.job.id, job.id);
+    const permission = await (await post('/api/moments/permission',
+      { id: job.id, account: 'test-account' }, 'test-moments-token')).json();
+    assert.deepEqual(permission, { ok: true, allowed: true, status: 'reading' });
     const completed = await post('/api/moments/complete', { id: job.id, account: 'test-account', items: [{ text: '测试动态' }] }, 'test-moments-token');
     assert.equal(completed.status, 200);
     const result = await (await fetch(app.url + '/api/moments/result?id=' + job.id)).json();
@@ -583,7 +586,8 @@ test('朋友圈发表：状态查询清除过期排队，已领取超时仍保�
   assert.equal(publisher.status().status, 'unconfirmed');
   assert.equal(publisher.dailyCount(), 1);
   assert.equal(publisher.state.lastHash, 'claimed');
-  assert.equal(publisher.complete({ id: job.id, account: 'acct', publishStatus: 'failed' }), false);
+  assert.equal(publisher.complete({ id: job.id, account: 'acct', publishStatus: 'failed' }), true);
+  assert.equal(publisher.status().status, 'unconfirmed', '超时后的迟到失败不能倒推成未执行');
 
   publisher.queueDraft(draft, 'acct', publisher.settings(), { hash: 'cancelled', lastSource: now });
   config.moments.publishFeatureEnabled = false;

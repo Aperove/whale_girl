@@ -203,6 +203,23 @@ class MomentsService {
       this.logger?.warn?.('朋友圈点赞状态保存失败 type=' + (err && (err.code || err.name) || 'Error'));
     }
   }
+  pluginTaskAllowed(job, callName = job && job.pluginCall) {
+    if (!job || !job.pluginId) return true;
+    if (typeof this.pluginAllowed !== 'function') return false;
+    try {
+      return this.pluginAllowed(job, callName) === true;
+    } catch {
+      return false;
+    }
+  }
+  cancelUnauthorized(job) {
+    if (!job || !['queued', 'reading'].includes(job.status)) return false;
+    job.status = 'cancelled';
+    job.error = 'grant_revoked';
+    job.items = [];
+    this.logger?.debug?.(`[moments] cancel id=${job.id} action=${job.action || 'read'} reason=grant_revoked`);
+    return true;
+  }
   markAttempt(id) {
     const key = clean(id, 120);
     if (!key) return;
@@ -416,48 +433,76 @@ class MomentsService {
     const job = this.job;
     if (job && this.now() - job.at > JOB_TTL_MS) this.job = null;
     if (!this.job || job.id !== id) throw fail('任务已失效，请重新发起', 404);
+    if (job.pluginId && ['queued', 'reading'].includes(job.status) && !this.pluginTaskAllowed(job)) {
+      this.cancelUnauthorized(job);
+    }
     const started = job.startedAt || job.at;
     if (['queued', 'reading'].includes(job.status) && this.now() - started > READ_TIMEOUT_MS) {
       job.status = 'failed';
       job.error = job.action
         ? '互动未在时限内完成，请在微信中确认当前状态，不要重复操作'
         : '朋友圈读取超时，请确认桥接正在运行、微信已登录';
+    } else if (job.status === 'executing' && this.now() - started > READ_TIMEOUT_MS) {
+      job.status = 'unconfirmed';
+      job.error = '互动已经开始但未收到结果，请在微信中确认；不要重复操作。';
     }
     return job;
   }
   idle() {
     if (!this.job) return;
     try {
-      if (['queued', 'reading'].includes(this.current(this.job.id).status)) throw fail('已有任务，请稍候', 409);
+      if (['queued', 'reading', 'executing'].includes(this.current(this.job.id).status)) throw fail('已有任务，请稍候', 409);
     } catch (err) { if (err.statusCode !== 404) throw err; }
   }
-  start(extra, account) {
+  start(extra, account, authorization = null) {
     this.job = {
       id: randomUUID(), at: this.now(), startedAt: 0, status: 'queued', error: '',
       items: [], account: '', expectedAccount: clean(account, 120), ...extra,
     };
+    if (authorization && authorization.pluginId) {
+      Object.assign(this.job, {
+        pluginId: authorization.pluginId,
+        pluginHash: authorization.pluginHash,
+        pluginEpoch: authorization.pluginEpoch,
+        pluginAuthRevision: authorization.pluginAuthRevision,
+        pluginCall: authorization.pluginCall,
+        pluginCalls: Array.isArray(authorization.pluginCalls) ? authorization.pluginCalls.slice(0, 64) : [],
+      });
+    }
     clearTimeout(this.expiry);
     this.expiry = setTimeout(() => { this.job = null; }, JOB_TTL_MS);
     this.expiry.unref?.();
     return this.result(this.job.id);
   }
-  request(body = {}) {
+  request(body = {}, authorization = null) {
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw fail('读取参数格式无效');
     this.idle();
     const limit = body.limit === undefined ? 20 : Number(body.limit);
     if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw fail('读取条数应为 1～50');
     const out = this.start({
       query: { limit, keyword: clean(body.keyword, 100), username: clean(body.username, 120), own: body.own === true },
-    }, body.account);
+    }, body.account, authorization);
     this.logger?.debug?.(`[moments] request id=${out.id} limit=${limit} own=${body.own === true} accountBound=${Boolean(out.expectedAccount)}`);
     return out;
   }
-  claim(account) {
+  claim(account, confirmedAccount = '') {
     if (!account || !this.job) return null;
     if (this.now() - this.job.at > JOB_TTL_MS) { this.job = null; return null; }
     const job = this.current(this.job.id);
     if (job.status !== 'queued') return null;
     const claimed = clean(account, 120);
+    const confirmed = clean(confirmedAccount, 120);
+    if (job.pluginId) {
+      if (!job.expectedAccount || !confirmed || !this.pluginTaskAllowed(job)) {
+        this.cancelUnauthorized(job);
+        return null;
+      }
+      if (claimed !== confirmed) return null;
+      if (claimed !== job.expectedAccount) {
+        this.cancelUnauthorized(job);
+        return null;
+      }
+    }
     // 双开时两个桥接都会轮询；如果启动器点名了账号，其他账号不能把任务领走。
     if (job.expectedAccount && claimed !== job.expectedAccount) return null;
     job.status = 'reading';
@@ -466,7 +511,25 @@ class MomentsService {
     this.logger?.debug?.(`[moments] claim id=${job.id} action=${job.action || 'read'}`);
     return { id: job.id, query: job.query, action: job.action || 'read' };
   }
-  action(body = {}) {
+  begin(id, account, confirmedAccount = '') {
+    const job = this.current(id);
+    const claimed = clean(account, 120);
+    const confirmed = clean(confirmedAccount, 120);
+    const authorized = this.pluginTaskAllowed(job);
+    const accountCurrent = !job.pluginId || Boolean(confirmed && claimed === confirmed);
+    if (!authorized || (job.pluginId && accountCurrent && claimed && claimed !== job.account)) {
+      this.cancelUnauthorized(job);
+    }
+    const allowed = Boolean(authorized && accountCurrent && claimed && claimed === job.account
+      && ['reading', 'executing'].includes(job.status));
+    if (allowed && job.action && job.status === 'reading') {
+      job.status = 'executing';
+      job.startedAt = this.now();
+      this.logger?.debug?.(`[moments] begin id=${job.id} action=${job.action}`);
+    }
+    return { ok: true, allowed, status: job.status, error: job.error };
+  }
+  action(body = {}, authorization = null) {
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw fail('互动参数格式无效');
     if (!['like', 'unlike', 'comment', 'reply'].includes(body.action)) throw fail('不支持的朋友圈操作');
     const publisher = clean(body.publisher, 120), keyword = clean(body.keyword, 100);
@@ -478,18 +541,24 @@ class MomentsService {
     return this.start({
       action: body.action,
       query: { publisher, keyword, content, replyTo },
-    }, body.account);
+    }, body.account, authorization);
   }
   complete(body = {}) {
     if (!body || typeof body !== 'object') throw fail('朋友圈结果格式无效');
     const job = this.current(body.id);
-    if (job.status !== 'reading' || clean(body.account, 120) !== job.account) throw fail('任务或账号已变化，拒绝写入结果', 409);
+    if (!['reading', 'executing'].includes(job.status) || clean(body.account, 120) !== job.account) {
+      throw fail('任务或账号已变化，拒绝写入结果', 409);
+    }
+    if (job.status === 'reading' && body.performed !== true && !this.pluginTaskAllowed(job)) {
+      this.cancelUnauthorized(job);
+      return this.result(job.id);
+    }
     if (body.error) {
-      job.status = 'failed';
+      job.status = job.status === 'executing' ? 'unconfirmed' : 'failed';
       // 桥接只传固定错误码，原始异常/本机路径不进入接口结果。
       job.error = job.action ? actionError(body.error) : readError(body.error);
     } else if (job.action) {
-      job.status = body.performed === true ? 'unconfirmed' : 'failed';
+      job.status = body.performed === true || job.status === 'executing' ? 'unconfirmed' : 'failed';
       job.error = body.performed === true ? '已执行界面操作，未核验微信服务器结果，请在微信中确认；不要重复点击。' : '操作未完成，请在微信中检查目标动态和可能留下的评论草稿。';
     } else {
       if (!Array.isArray(body.items)) throw fail('朋友圈结果格式无效');
@@ -512,6 +581,8 @@ class MomentsService {
   }
   result(id) {
     const j = this.current(id);
+    const authorized = this.pluginTaskAllowed(j);
+    if (!authorized) this.cancelUnauthorized(j);
     // account 只在内部用于绑定/校验，不返回给界面。
     return { ok: true, id: j.id, status: j.status, error: j.error, items: j.items };
   }

@@ -19,9 +19,10 @@ const { MomentsService } = require('../src/services/moments');
 const { MomentsPublisher } = require('../src/services/momentsPublisher');
 const { UnifiedCapabilityDispatcher } = require('../src/services/unifiedCapabilityDispatcher');
 const { createFeatureCapabilities } = require('../src/services/features');
+const { isPluginTaskAuthorized } = require('../src/services/pluginTaskAuthorization');
 
 const CALLER = { id: 'moments-plugin', packageHash: 'hash', epoch: 'epoch',
-  calls: ['moments.request@1', 'moments.action@1', 'moments.result@1', 'moments.publish@1', 'moments.settings@1'] };
+  authRevision: 'auth', calls: ['moments.request@1', 'moments.action@1', 'moments.result@1', 'moments.publish@1', 'moments.settings@1'] };
 
 function fixture(t, overrides = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'whale-feature-moments-'));
@@ -45,6 +46,15 @@ function fixture(t, overrides = {}) {
   });
   const runtime = { config, logger, moments, momentsPublisher: publisher,
     gateways: new Map([['wechat', gateway]]), store: { sessions: new Map(), messages: () => [] } };
+  let approved = true;
+  const plugins = {
+    enabled: () => approved,
+    current: flow => approved && flow.id === CALLER.id && flow.packageHash === CALLER.packageHash
+      && flow.epoch === CALLER.epoch && flow.authRevision === CALLER.authRevision ? flow : null,
+  };
+  const pluginAllowed = (item, callName) => isPluginTaskAuthorized(plugins, item, callName || item.pluginCall);
+  moments.pluginAllowed = pluginAllowed;
+  publisher.pluginAllowed = pluginAllowed;
   const dispatcher = new UnifiedCapabilityDispatcher({ plugins: { isApproved: () => true } });
   for (const [name, handler] of Object.entries(createFeatureCapabilities(runtime))) dispatcher.defineHost(name, handler);
   return { dispatcher, runtime, moments, publisher, bridge };
@@ -78,9 +88,10 @@ test('读取任务链：request → claim → complete → result/snapshot/lates
 
 test('插件不能点名桥接账号，宿主内部调用可以绑定', async t => {
   const { dispatcher, moments } = fixture(t);
-  // 插件路径：account 被丢掉，任务不带账号绑定。
+  // 插件路径：account 被丢掉，任务绑定宿主当前确认的账号。
   await dispatcher.invokeHost('moments.request@1', { limit: 1, account: 'evil' }, { plugin: CALLER });
-  assert.equal(moments.job.expectedAccount, '');
+  assert.equal(moments.job.expectedAccount, 'acc');
+  assert.equal((await dispatcher.invokeHost('moments.claim@1', { account: 'evil' })).job, null);
   assert.equal((await dispatcher.invokeHost('moments.claim@1', { account: 'acc' })).job.id, moments.job.id);
 
   // 宿主路径（启动器指定账号）：绑定保留，其他账号领不走。

@@ -403,6 +403,13 @@
       "requiresConsent": true,
       "enabled": false
     },
+    "pat.ack@1": {
+      "inputSchema": "pat.ack.input@1",
+      "outputSchema": "pat.ack.output@1",
+      "sideEffect": "local-write",
+      "requiresConsent": false,
+      "enabled": true
+    },
     "settings.read@1": {
       "inputSchema": "json",
       "outputSchema": "json",
@@ -741,6 +748,43 @@
       "type": "object",
       "properties": {},
       "required": [],
+      "additionalProperties": false
+    },
+    "pat.ack.input@1": {
+      "type": "object",
+      "properties": {
+        "patId": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 60
+        }
+      },
+      "required": [
+        "patId",
+        "ok"
+      ],
+      "additionalProperties": false
+    },
+    "pat.ack.output@1": {
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "settled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "ok",
+        "settled"
+      ],
       "additionalProperties": false
     },
     "status.summary@1": {

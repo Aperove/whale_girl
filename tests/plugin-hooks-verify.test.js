@@ -256,7 +256,7 @@ test('chat.dispatched@1：ignore 带 sent:false，真实发送带回 sent 与 ou
 
     // 真实发送的 sent 由网关结果推导（app.js 包装层），这里核对装配没有丢语义
     const app = fs.readFileSync(path.join(__dirname, '..', 'src', 'app.js'), 'utf8');
-    assert.match(app, /result\.outbound\.ok !== false/, 'sent 必须来自 outbound 结果');
+    assert.match(app, /submittedForDispatch\(result\)/, 'sent 必须来自统一的 outbound 判定');
     assert.match(app, /action: reply \? 'reply' : 'ignore'/);
     assert.match(app, /result\.__pluginDispatched/, 'bot 已观察的 ignore 不能被网关重复观察');
     assert.match(app, /consumeDispatchedIgnore/);
