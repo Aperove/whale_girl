@@ -170,25 +170,34 @@ test('取消链接读取会立即销毁挂起请求，不等到网络超时', as
   assert.ok(Date.now() - start < 1000);
 });
 
-test('恶意网页解析超时不会冻结内核，线程可中止并返回失败说明', () => {
-  // 子进程是外层测试保险；旧解析器在主线程遇到此网页会连超时回调都跑不了。
+test('解析工作线程超时会被中止，并返回失败说明', () => {
   const { spawnSync } = require('node:child_process');
   const adapter = require.resolve('../src/adapters/links');
+  // 用一个始终不返回结果的真实工作线程，独立验证超时和终止。
   const script = `
-    const http=require('node:http'),{describeLink}=require(${JSON.stringify(adapter)});
-    const s=http.createServer((q,r)=>r.end('<meta '.repeat(25000)));
-    s.listen(0,'127.0.0.1',async()=>{
-      const heartbeat=setInterval(()=>{},10);
+    const http = require('node:http');
+    const threads = require('node:worker_threads');
+    let terminated = false;
+    threads.Worker = class extends threads.Worker {
+      constructor() { super('setInterval(() => {}, 1000)', { eval: true }); }
+      terminate() { terminated = true; return super.terminate(); }
+    };
+    const { describeLink } = require(${JSON.stringify(adapter)});
+    const server = http.createServer((req, res) => res.end('<title>fixture</title>'));
+    server.listen(0, '127.0.0.1', async () => {
       try {
-        const value=await describeLink('http://127.0.0.1:'+s.address().port+'/',{allowPrivate:true,timeoutMs:300});
-        console.log(JSON.stringify({ok:value.ok,error:value.error}));
-      } finally { clearInterval(heartbeat);s.closeAllConnections();s.close(); }
+        const value = await describeLink('http://127.0.0.1:' + server.address().port + '/', {
+          allowPrivate: true, timeoutMs: 2000,
+        });
+        console.log(JSON.stringify({ ok: value.ok, error: value.error, terminated }));
+      } finally {
+        server.closeAllConnections();
+        server.close();
+      }
     });`;
   const result = spawnSync(process.execPath, ['-e', script], { timeout: 5000, encoding: 'utf8', windowsHide: true });
   assert.equal(result.status, 0, result.error?.code || result.stderr);
-  const value = JSON.parse(result.stdout.trim());
-  assert.equal(value.ok, false);
-  assert.match(value.error, /parse_timeout|timeout/);
+  assert.deepEqual(JSON.parse(result.stdout.trim()), { ok: false, error: 'parse_timeout', terminated: true });
 });
 
 test('链接阅读器永不返回时，当前消息降级继续，同会话后续消息也能处理', async () => {
