@@ -219,6 +219,15 @@ class QuoteDiscriminationTests(unittest.TestCase):
                 self.assertEqual(payload['sender_id'], 'fixture-peer')
                 self.assertEqual(payload['chat_id'], 'fixture-chat')
 
+    def test_link_card_decodes_xml_url_entities(self):
+        text = ('<msg><appmsg><type>5</type><title>fixture article</title>'
+                '<url>https://mp.weixin.qq.com/s?__biz=fixture&amp;mid=42&amp;idx=1</url>'
+                '</appmsg></msg>')
+        post = self.receive(text, '链接')
+        post.assert_called_once()
+        self.assertEqual(post.call_args.kwargs['json']['text'],
+                         '分享了一个链接：fixture article https://mp.weixin.qq.com/s?__biz=fixture&mid=42&idx=1')
+
     def test_attachment_and_quote_allowlist_controls(self):
         text = ('<msg><appmsg><type>6</type><title>fixture attachment</title>'
                 '<url>https://example.invalid/fixture</url></appmsg></msg>')

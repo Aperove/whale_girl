@@ -749,7 +749,9 @@ class ReceiverMixin:
                 mt = _re.search('<title>(.*?)</title>', content, _re.S)
                 if mu:
                     title = (mt.group(1).strip() if mt else '')[:60]
-                    content = '分享了一个链接：%s %s' % (title, mu.group(1).strip())
+                    # 分享卡片 XML 会转义 URL 查询参数的 &。
+                    link_url = html.unescape(mu.group(1).strip())
+                    content = '分享了一个链接：%s %s' % (title, link_url)
                 else:
                     skipped('卡片/链接/文件消息没有可读正文（类型=%s）' % (mtype or '未知'))
                     return

@@ -51,20 +51,46 @@ function stripTags(html) {
     .trim();
 }
 
-function pickMeta(html, names) {
-  for (const name of names) {
-    const re = new RegExp(
-      `<meta[^>]+(?:property|name)=["']${name}["'][^>]*content=["']([\\s\\S]*?)["']`,
-      'i'
-    );
-    const m = html.match(re);
-    if (m && m[1] && m[1].trim()) return decodeEntities(m[1]).trim();
-    const re2 = new RegExp(
-      `<meta[^>]+content=["']([\\s\\S]*?)["'][^>]*(?:property|name)=["']${name}["']`,
-      'i'
-    );
-    const m2 = html.match(re2);
-    if (m2 && m2[1] && m2[1].trim()) return decodeEntities(m2[1]).trim();
+// 属性值可能含另一种引号或 >，按属性自己的引号读取。
+function tagAttributes(tag) {
+  const attrs = Object.create(null);
+  const attr = /\s([^\s=/<>"']+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g;
+  for (const match of tag.matchAll(attr)) {
+    attrs[match[1].toLowerCase()] ??= match[2] ?? match[3] ?? match[4];
+  }
+  return attrs;
+}
+
+function readMeta(html) {
+  const values = new Map();
+  // 逐个标签读取，避免为每个名称在整页上回溯。
+  for (const [tag] of html.matchAll(/<meta(?=[\s/>])(?:[^<>"']|"[^"]*"|'[^']*')*>/gi)) {
+    const { property, name, content } = tagAttributes(tag);
+    const key = (property || name || '').toLowerCase();
+    if (key && content?.trim() && !values.has(key)) values.set(key, decodeEntities(content).trim());
+  }
+  return values;
+}
+
+function pickMeta(values, names) {
+  return names.map(name => values.get(name)).find(Boolean) || '';
+}
+
+function extractArticleContent(html) {
+  const tags = /<!--[\s\S]*?-->|<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>|<(\/?)div(?=[\s/>])(?:[^<>"']|"[^"]*"|'[^']*')*>/gi;
+  let start = 0;
+  let depth = 0;
+  for (const match of html.matchAll(tags)) {
+    const [tag, , closing] = match;
+    if (closing === undefined) continue;
+    if (depth === 0) {
+      if (closing || tagAttributes(tag).id !== 'js_content') continue;
+      start = match.index + tag.length;
+      depth = 1;
+    } else {
+      depth += closing ? -1 : 1;
+      if (depth === 0) return html.slice(start, match.index);
+    }
   }
   return '';
 }
@@ -111,7 +137,7 @@ function isPrivateHost(hostname) {
   return false;
 }
 
-function fetchUrl(urlString, { timeoutMs = 6000, maxBytes = 700 * 1024, redirects = 4, allowPrivate = false, deadline = 0, signal } = {}) {
+function fetchUrl(urlString, { timeoutMs = 6000, maxBytes, redirects = 4, allowPrivate = false, deadline = 0, signal } = {}) {
   return new Promise((resolve) => {
     let settled = false;
     let timer = null;
@@ -139,6 +165,8 @@ function fetchUrl(urlString, { timeoutMs = 6000, maxBytes = 700 * 1024, redirect
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
       return done({ ok: false, error: 'bad_protocol' });
     }
+    // 公众号页面包含额外脚本，按每一跳的实际域名给足正文空间。
+    const byteLimit = maxBytes ?? (parsed.hostname === 'mp.weixin.qq.com' ? 8 * 1024 * 1024 : 700 * 1024);
     const hostname = parsed.hostname.replace(/^\[|\]$/g, '');
     // 链接是别人发的：默认只读公网，别替人抓本机/内网（SSRF）
     if (!allowPrivate && isPrivateHost(parsed.hostname)) {
@@ -183,7 +211,7 @@ function fetchUrl(urlString, { timeoutMs = 6000, maxBytes = 700 * 1024, redirect
           let size = 0;
           res.on('data', (c) => {
             size += c.length;
-            if (size > maxBytes) {
+            if (size > byteLimit) {
               res.destroy();
               done({ ok: false, error: 'too_large', status });
               return;
@@ -252,17 +280,16 @@ function parsePageBounded(html, url, { timeoutMs, signal }) {
 /** 从 HTML 里抽标题/摘要/文章正文 */
 function parsePage(html, finalUrl) {
   const raw = String(html || '');
-  let title = pickMeta(raw, ['og:title', 'twitter:title']) || '';
+  const meta = readMeta(raw);
+  let title = pickMeta(meta, ['og:title', 'twitter:title']);
   if (!title) {
     const t = raw.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
     if (t) title = stripTags(t[1]);
   }
-  let description = pickMeta(raw, ['og:description', 'description', 'twitter:description']) || '';
+  let description = pickMeta(meta, ['og:description', 'description', 'twitter:description']);
 
-  // 公众号文章：正文在 #js_content 里
-  let article = '';
-  const m = raw.match(/<div[^>]+id=["']js_content["'][^>]*>([\s\S]*?)<\/div>\s*(?:<script|<div[^>]+id=["']js_pc_qr_code)/i);
-  if (m) article = stripTags(m[1]);
+  // 公众号正文可以嵌套多层 div，正文后的元素由页面布局决定。
+  let article = stripTags(extractArticleContent(raw));
   if (!article) {
     // 兜底：抓 og 之外的正文段落（最多 1200 字）
     const paras = [];

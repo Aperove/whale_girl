@@ -37,6 +37,46 @@ test('parsePage 能解析 og 标题、描述和正文段落', () => {
   assert.match(info.article, /第一段正文/);
 });
 
+test('公众号正文取到匹配的闭合标签，并支持 content 在前的元数据', () => {
+  const html = `<meta content='文章里的 "双引号" > 仍是标题' property="og:title">
+    <div class="rich_media_content" id = 'js_content'>
+      <div>第一层正文</div><div><div>第二层正文</div></div>
+      结尾正文
+    </div>
+    <footer>页脚不属于正文</footer>`;
+  const info = parsePage(html, 'https://mp.weixin.qq.com/s/fixture');
+  assert.equal(info.title, '文章里的 "双引号" > 仍是标题');
+  assert.equal(info.article, '第一层正文 第二层正文 结尾正文');
+});
+
+test('只有公众号地址使用较大的默认正文预算，重定向后按新地址判断', async (t) => {
+  const body = `<div id="js_content"><div>正文片段</div></div><!--${'x'.repeat(3_900_000)}-->`;
+  const server = http.createServer((req, res) => {
+    if (req.url === '/redirect') {
+      res.writeHead(302, { location: 'http://example.invalid/article' });
+      res.end();
+    } else {
+      res.end(body);
+    }
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const port = server.address().port;
+  const request = http.request;
+  t.mock.method(http, 'request', (options, callback) =>
+    request({ ...options, hostname: '127.0.0.1', port }, callback));
+
+  const article = await describeLink('http://mp.weixin.qq.com/article', { allowPrivate: true });
+  assert.equal(article.ok, true, article.error);
+  assert.equal(article.article, '正文片段');
+  for (const url of ['http://mp.weixin.qq.com.example.invalid/article', 'http://mp.weixin.qq.com/redirect']) {
+    const result = await fetchUrl(url, { allowPrivate: true });
+    assert.equal(result.error, 'too_large');
+  }
+  const explicit = await fetchUrl('http://mp.weixin.qq.com/article', { allowPrivate: true, maxBytes: 1024 });
+  assert.equal(explicit.error, 'too_large');
+});
+
 test('describeLink 能抓本地页面并返回标题描述', async () => {
   const server = http.createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
