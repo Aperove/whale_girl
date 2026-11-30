@@ -37,9 +37,19 @@ const { PluginHost } = require('./services/pluginHost');
 const { createFeatureCapabilities } = require('./services/features');
 const { createDurableStore } = require('./services/durableStore');
 const { createStreamingChat } = require('./services/streamingChat');
+const { isPluginTaskAuthorized } = require('./services/pluginTaskAuthorization');
 const { sendDenial } = require('./core/wechatSendPolicy');
 
 const VERSION = require('../package.json').version;
+
+function submittedForDispatch(result) {
+  const reply = Boolean(result && result.action === 'reply');
+  const outbound = result && result.outbound;
+  // local:true 表示已交回本地桥接（docs 中的 sent="已提交"）；真正的 dryRun
+  // 且非本地 handoff 不能伪装成已提交。两者都不代表微信已送达。
+  return Boolean(reply && result.ok !== false && outbound && outbound.ok !== false
+    && (outbound.dryRun !== true || outbound.local === true));
+}
 
 function createRuntime({ root = path.resolve(__dirname, '..'), env = process.env, loggerLevel } = {}) {
   const probeT0 = probe.now();   // 探针：createRuntime 整体耗时（listen 之前的关键路径）
@@ -437,7 +447,7 @@ function createRuntime({ root = path.resolve(__dirname, '..'), env = process.env
     try {
       if (!result || result.__pluginDispatched || !runtime.capabilities.hasProviders('chat.dispatched@1', 'all')) return;
       const reply = result.action === 'reply';
-      const sent = reply && result.ok !== false && Boolean(result.outbound && result.outbound.ok !== false);
+      const sent = submittedForDispatch(result);
       const payload = {
         message: runtime.bot.providerMessage(message),
         text: reply ? String(result.reply || '').slice(0, 16000) : '',
@@ -473,13 +483,16 @@ function createRuntime({ root = path.resolve(__dirname, '..'), env = process.env
     return stopPlugins(...args);
   };
 
-  const pluginAllowed = item => runtime.plugins.isApprovedIdHash(item.pluginId, item.pluginHash);
+  const pluginAllowed = (item, callName) =>
+    isPluginTaskAuthorized(runtime.plugins, item, callName || item?.pluginCall);
   runtime.reminders.pluginAllowed = pluginAllowed;
   runtime.stickerService.pluginAllowed = pluginAllowed;
+  runtime.moments.pluginAllowed = pluginAllowed;
+  runtime.momentsPublisher.pluginAllowed = pluginAllowed;
   watchConfigFile(runtime);
   // 探针：createRuntime 结束 = server.js 可以 listen 的时刻，这条就是「启动被堵了多久」
   probe.emit(logger, 'info', `createRuntime 耗时=${probe.ms(probe.now() - probeT0)}ms（listen 之前）`);
   return runtime;
 }
 
-module.exports = { VERSION, createRuntime };
+module.exports = { VERSION, createRuntime, submittedForDispatch };

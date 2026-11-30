@@ -149,6 +149,7 @@ function csproj() {
     <Compile Include="${path.join(root, 'launcher', 'PluginCatalog.cs')}" Link="PluginCatalog.cs" />
     <Compile Include="${path.join(root, 'launcher', 'PluginTrust.cs')}" Link="PluginTrust.cs" />
     <Compile Include="${path.join(root, 'launcher', 'PersonaPackage.cs')}" Link="PersonaPackage.cs" />
+    <Compile Include="${path.join(root, 'launcher', 'RemoteText.cs')}" Link="RemoteText.cs" />
     <EmbeddedResource Include="${path.join(root, 'src', 'services', 'pluginProtocolRegistry.json')}" LogicalName="WhaleLauncher.PluginProtocolRegistry.json" />
   </ItemGroup>
 </Project>`;

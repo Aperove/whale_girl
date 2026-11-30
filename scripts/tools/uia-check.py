@@ -20,10 +20,10 @@ DIAG = os.path.join(ROOT, "scripts", "tools", "uia-diag.py")
 
 def main():
     if not os.path.isfile(PY):
-        print("[错误] 找不到 runtime\\python\\python.exe，请从鲸鱼娘文件夹根目录运行。")
+        print("[错误] 找不到内置 Python：runtime\\python\\python.exe。请重新安装或修复鲸鲸运行时。")
         return 2
     if not os.path.isfile(DIAG):
-        print("[错误] 找不到 scripts\\tools\\uia-diag.py。")
+        print("[错误] 缺少诊断脚本：scripts\\tools\\uia-diag.py。")
         return 2
     env = dict(os.environ)
     env["PYTHONUTF8"] = "1"
@@ -32,11 +32,16 @@ def main():
         env.pop(key, None)
     env["NO_PROXY"] = "*"
     print("正在检查微信的 UIA 控件树（大约 3~15 秒）…\n")
-    code = subprocess.call([PY, DIAG, "--probe"], cwd=ROOT, env=env)
+    try:
+        code = subprocess.call([PY, DIAG, "--probe"], cwd=ROOT, env=env)
+    except Exception as exc:
+        print("[错误] UIA 检查没有启动：" + str(exc))
+        return 2
     print("\n" + "=" * 60)
     if code == 0:
-        print("结论：UIA 正常，可以发送。")
-        print("如果发送仍然失败，问题不在 UIA，请看「微信桥接」窗口里的报错。")
+        print("结论：这次能读到微信 UIA 控件树。")
+        print("这只说明 UIA 诊断本身通过，不代表消息一定能发送或送达。")
+        print("如果发送仍然失败，请看「微信桥接」窗口里的报错。")
     else:
         print("结论：UIA 这次没起来。按顺序试：")
         print("  1) 完全退出微信（托盘图标右键 → 退出），重新登录")

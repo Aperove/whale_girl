@@ -9,6 +9,7 @@
 
 const features = require('../../infra/features');
 const { text } = require('./helpers');
+const { capturePluginAuthorization } = require('../pluginTaskAuthorization');
 
 function create(runtime) {
   return {
@@ -24,7 +25,10 @@ function create(runtime) {
     // 插件调用时记下归属：授权一旦撤回，reconcile 会把还没发出的任务作废。
     'stickers.enqueue@1': (input, plugin) => ({
       queued: runtime.stickerService.enqueue(text(input.emotion, 40), text(input.chat, 160),
-        plugin ? { pluginId: plugin.id, pluginHash: plugin.packageHash } : null),
+        plugin ? {
+          ...capturePluginAuthorization(plugin),
+          pluginCall: 'stickers.enqueue@1',
+        } : null),
     }),
 
     'stickers.pending@1': () => ({ items: runtime.stickerService.pending() }),

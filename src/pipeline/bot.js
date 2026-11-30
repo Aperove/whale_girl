@@ -103,7 +103,10 @@ const GLOBAL_REPLY_CAP_PER_MINUTE = 30;
 const memoryBudget = require('../memory/budget');
 const buildPromptDecision = require('./decisionPrompt').createPromptStage({ persona, features, envInfo, memoryBudget, momentsIntent, separateReplyRe: SEPARATE_REPLY_RE, describeError });
 const usage = require('./usage').createUsage({ memoryBudget, budgetPricing });
-const finalizer = require('./finalize').createFinalizer({ persona, LIMITS, isEcho, stripInternalTimestamps, stripSilenceMark, stripStickerMarks, stripPatMark, isFeatureOn: features.isOn, textMeta, describeError });
+const { createFinalizer, splitActionControlMarks, stripActionControlMarks } = require('./finalize');
+const ACTION_MARK_STRIPPERS = { stripSilenceMark, stripStickerMarks, stripPatMark };
+const HOST_MODEL_ACTIONS = Symbol('hostModelActions');
+const finalizer = createFinalizer({ persona, LIMITS, isEcho, stripInternalTimestamps, stripSilenceMark, stripStickerMarks, stripPatMark, isFeatureOn: features.isOn, textMeta, describeError });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -661,7 +664,28 @@ class Bot {
     }
   }
 
-  /** finalize 之后、交给网关之前改写最终文本；enhance 失败退回原文本。 */
+  sanitizePluginReplyText(text) {
+    return stripActionControlMarks(text, ACTION_MARK_STRIPPERS);
+  }
+
+  /**
+   * 宿主动作只认模型原始文本。插件链开始前先把控制标记收口到不可枚举符号里，
+   * 这样增强链即使把草稿改得面目全非，也不会吞掉宿主模型自己的拍一拍/表情/静默。
+   */
+  captureHostReplyActions(decision, text) {
+    const parsed = splitActionControlMarks(text, ACTION_MARK_STRIPPERS);
+    if (decision) {
+      const prior = decision[HOST_MODEL_ACTIONS] || {};
+      decision[HOST_MODEL_ACTIONS] = {
+        pat: Boolean(prior.pat || parsed.pat),
+        stickerCategory: prior.stickerCategory || parsed.stickerCategory,
+        silenceMinutes: prior.silenceMinutes || parsed.silenceMinutes,
+      };
+    }
+    return parsed.text;
+  }
+
+  /** 最终发送前改写文本；插件结果会清掉宿主动作控制标记，失败退回上一层。 */
   async applyBeforeSend(decision, text, { signal } = {}) {
     if (!this.capabilities?.hasProviders?.('chat.before_send@1')) return text;
     try {
@@ -671,7 +695,7 @@ class Bot {
       }, decision.key);
       const result = await this.capabilities.invoke('chat.before_send@1', input,
         { key: decision.key, signal, chatId: String(decision.msg?.chatId || '').slice(0, 120) });
-      return typeof result?.text === 'string' ? result.text : text;
+      return typeof result?.text === 'string' ? this.sanitizePluginReplyText(result.text) : text;
     } catch (err) {
       if (signal?.aborted) throw err;
       this.logger?.warn('[chat.before_send] 发送前改写失败，保留原文本：' + describeError(err));
@@ -753,14 +777,23 @@ class Bot {
       // 生成插件对「决定要回」的所有普通回复生效，包括固定话术：旧 chat.generate 钩子
       // 就是这样覆盖 canned 的，配额/授权回归依赖它（插件返回空时要能回滚 consent 等草稿）。
       if (decision.action === 'reply' && !decision.mock && this.capabilities.hasProviders('chat.generate@1')) {
+        let builtinExecuted = false;
         const { platform, chatType, chatId, senderId, text } = this.providerMessage(decision.msg);
         const generated = await this.capabilities.invoke('chat.generate@1', {
           message: { platform, chatType, chatId, senderId, text }, system: String(decision.system || ''),
           turns: (Array.isArray(decision.turns) ? decision.turns : []).slice(-100).map(({ role, content }) => ({ role, content })),
-        }, { key: decision.key, signal, builtin: async () => ({ text: await this.completeChat(decision, { signal }) }) });
-        decision.canned = generated.text;
-        decision.text = generated.text;
-        if (!generated.text.trim()) { decision.action = 'ignore'; decision.reason = 'plugin_empty'; }
+        }, { key: decision.key, signal, builtin: async () => {
+          builtinExecuted = true;
+          return { text: await this.completeChat(decision, { signal }) };
+        } });
+        // builtin 是宿主模型结果，保留原文让 finishReply 在统一入口抽取动作；
+        // 插件 provider 的结果则必须先清掉动作控制标记。
+        const generatedText = builtinExecuted
+          ? String(generated.text == null ? '' : generated.text)
+          : this.sanitizePluginReplyText(generated.text);
+        decision.canned = generatedText;
+        decision.text = generatedText;
+        if (!builtinExecuted && !generatedText.trim()) { decision.action = 'ignore'; decision.reason = 'plugin_empty'; }
       }
       if (turn.cancelled) decision = { ...decision, action: 'ignore', reason: 'cancelled' };
       if (decision.action === 'ignore') {
@@ -1343,7 +1376,7 @@ class Bot {
       this.withTurnContext(input, decision.key), {
         key: decision.key, signal, chatId: String(decision.msg?.chatId || '').slice(0, 120),
       });
-    return result.text;
+    return this.sanitizePluginReplyText(result.text);
   }
 
   /**
@@ -1359,19 +1392,19 @@ class Bot {
    * 失败回退不在这里做，接管失败仍按 fail-closed 交给上层处理。
    */
   finishTakeoverReply(rawMsg, output = {}, { signal } = {}) {
+    const text = this.sanitizePluginReplyText(output?.reply == null ? '' : output.reply);
     if (!this.capabilities?.hasProviders?.('chat.before_send@1')) {
-      return this._finishTakeoverReplyCore(rawMsg, output, { signal });
+      return this._finishTakeoverReplyCore(rawMsg, { ...output, reply: text }, { signal });
     }
     const msg = this.normalize(rawMsg);
     const decision = { key: this.sessionKey(msg), msg };
-    const text = String(output?.reply == null ? '' : output.reply).trim();
     return this.applyBeforeSend(decision, text, { signal })
       .then(clean => this._finishTakeoverReplyCore(rawMsg, { ...output, reply: clean }, { signal }));
   }
 
   _finishTakeoverReplyCore(rawMsg, output = {}, { signal } = {}) {
     if (signal?.aborted) return { cancelled: true, action: 'ignore', reason: 'cancelled' };
-    let text = String(output?.reply == null ? '' : output.reply).trim();
+    let text = this.sanitizePluginReplyText(output?.reply == null ? '' : output.reply);
     if (!text) return { action: 'ignore', reason: 'empty_reply' };
     const msg = this.normalize(rawMsg);
     const decision = { key: this.sessionKey(msg), msg, action: 'reply', reason: 'plugin' };
@@ -1507,8 +1540,8 @@ class Bot {
       yield decision.text;
       return;
     }
-    if (decision.canned) {
-      yield decision.canned;
+    if (Object.prototype.hasOwnProperty.call(decision, 'canned')) {
+      yield String(decision.canned == null ? '' : decision.canned);
       return;
     }
     if (decision.mock) {
@@ -1643,9 +1676,10 @@ class Bot {
    */
   async finishReply(decision, text, { signal } = {}) {
     if (signal?.aborted) return { cancelled: true, text: '', bubbles: [] };
+    const hostText = this.captureHostReplyActions(decision, String(text == null ? '' : text).trim());
     let clean;
     try {
-      clean = await this.transformPluginReply(decision, String(text == null ? '' : text).trim(), { signal });
+      clean = await this.transformPluginReply(decision, hostText, { signal });
     } catch (err) {
       // 断开导致的 abort 不是插件故障：不能让迟到结果变成一条错误回复并占用配额。
       if (signal?.aborted) return { cancelled: true, text: '', bubbles: [] };
@@ -1655,7 +1689,7 @@ class Bot {
     if (signal?.aborted) return { cancelled: true, text: '', bubbles: [] };
     clean = await this.applyBeforeSend(decision, clean, { signal });
     if (signal?.aborted) return { cancelled: true, text: '', bubbles: [] };
-    const bubbles = this.finalize(decision, clean);
+    const bubbles = this.finalize(decision, clean, { hostActions: decision[HOST_MODEL_ACTIONS] });
     // finalize 可能把正文清空（例如「米饭」在非吃饭话题里被整条丢弃），此时没有可发内容。
     // 拍一拍没有正文也算有效结果：交回 pat/patId，让网关去执行那一下。
     const pat = decision.pat ? { pat: true, ...(decision.patId ? { patId: decision.patId } : {}) } : {};
@@ -1898,8 +1932,8 @@ class Bot {
     // 结束时按水位累加，只记最后一次会把前几次的钱漏掉。
     const usageMark = Number(this.llm && this.llm.usageSeq) || 0;
     try {
-      if (decision.canned) {
-        text = decision.canned;
+      if (Object.prototype.hasOwnProperty.call(decision, 'canned')) {
+        text = String(decision.canned == null ? '' : decision.canned);
       } else if (decision.mock) {
         text = decision.text;
       } else {

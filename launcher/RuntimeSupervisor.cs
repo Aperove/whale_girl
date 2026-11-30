@@ -15,6 +15,7 @@ namespace WhaleLauncher
     /// <summary>一行日志。Src：K=内核 B=桥接 L=启动器。</summary>
     public sealed class LogLine
     {
+        public long Sequence { get; set; }
         public DateTime At { get; set; }
         public string Src { get; set; }
         public char Level { get; set; }
@@ -796,6 +797,7 @@ namespace WhaleLauncher
 
         private readonly List<LogLine> _history = new List<LogLine>();
         private readonly object _histLock = new object();
+        private long _historySequence;
         private const int HistoryCap = 3000;
 
         public RuntimeSupervisor(string baseDir)
@@ -892,6 +894,7 @@ namespace WhaleLauncher
 
             lock (_histLock)
             {
+                line.Sequence = ++_historySequence;
                 _history.Add(line);
                 if (_history.Count > HistoryCap) _history.RemoveRange(0, _history.Count - HistoryCap);
             }
@@ -939,6 +942,7 @@ namespace WhaleLauncher
         }
 
         public int HistoryCount { get { lock (_histLock) return _history.Count; } }
+        public long HistorySequence { get { lock (_histLock) return _historySequence; } }
 
         // ── 进程 ────────────────────────────────────────────────
         public bool NodeRunning => _node != null && !_node.HasExited;
@@ -975,7 +979,7 @@ namespace WhaleLauncher
             catch { return 0; }
         }
 
-        private string NodeExecutable
+        internal string NodeExecutable
         {
             get
             {
@@ -1349,6 +1353,8 @@ namespace WhaleLauncher
                 _node = null;
             }
         }
+
+        public Task StopAllAsync() => Task.Run(StopAll);
 
         private void Kill(Process p, string src, string what)
         {

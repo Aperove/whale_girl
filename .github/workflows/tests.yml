@@ -189,6 +189,11 @@ jobs:
         shell: pwsh
         run: node scripts/test-tasks.js --task launcher-lifecycle --report artifacts/test-tasks/launcher-lifecycle.json
 
+      - name: 启动器诊断页与维护安全回归
+        if: always()
+        shell: pwsh
+        run: node scripts/test-tasks.js --task launcher-diagnostics-page --report artifacts/test-tasks/launcher-diagnostics-page.json
+
       - name: 配置路径迁移回归（legacy → data/config.json）
         if: always()
         shell: pwsh

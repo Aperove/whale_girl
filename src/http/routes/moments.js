@@ -126,6 +126,17 @@ module.exports = function register(router) {
     local(req);
     return json(res, 200, await hostCall(runtime, 'moments.result@1', { id: info.url.searchParams.get('id') }));
   });
+  const permission = async (runtime, req, res) => {
+    bridge(runtime, req);
+    const body = await readBody(req) || {};
+    const out = await hostCall(runtime, 'moments.claim@1', {
+      id: body.id,
+      account: body.account,
+      begin: true,
+    });
+    return json(res, 200, { ok: true, allowed: out.allowed === true, status: out.status || '' });
+  };
+  router.post('/api/moments/permission', permission);
   router.post('/api/moments/claim', async (runtime, req, res) => {
     bridge(runtime, req);
     const out = await hostCall(runtime, 'moments.claim@1', await readBody(req));

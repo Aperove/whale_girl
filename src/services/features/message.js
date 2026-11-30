@@ -18,6 +18,7 @@
  */
 
 const { error, text } = require('./helpers');
+const { capturePluginAuthorization } = require('../pluginTaskAuthorization');
 
 const MAX_TEXT = 16000;
 
@@ -30,15 +31,15 @@ function create(runtime) {
       const chatId = text(input.chatId, 120).trim();
       const content = String(input.text ?? '').replace(/\u0000/g, '').trim().slice(0, MAX_TEXT);
       if (!chatId || !content) throw error('invalid_host_capability_input');
+      const authorization = capturePluginAuthorization(plugin);
       const item = runtime.reminders.enqueueNow({
         wxid: chatId,
         name: text(input.name, 80),
         chatType: input.chatType === 'group' ? 'group' : 'private',
         text: content,
         kind: 'plugin',
-        pluginId: plugin.id,
-        // 授权绑定用的是安装包摘要：撤销/重装后旧摘要的队列项会被拒绝。
-        pluginHash: plugin.packageHash || plugin.hash,
+        ...authorization,
+        pluginCall: 'message.send@1',
         delivery: input.delivery === 'voice' ? 'voice' : 'text',
       });
       return { id: String(item.id ?? '').slice(0, 80), status: 'queued', confirmed: false };

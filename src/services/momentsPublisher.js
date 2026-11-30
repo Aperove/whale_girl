@@ -5,10 +5,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { EMOTIONS, listImages, invalidateScan } = require('../adapters/stickers');
 const time = require('../infra/time');
+const features = require('../infra/features');
 const { describeError } = require('../infra/errors');
 const { installPresets } = require('../adapters/stickerPresets');
 
 const HOUR = 3600000;
+const RECEIPT_TTL_MS = 10 * 60000;
+const MAX_RECEIPTS = 20;
 const SENSITIVE = /https?:\/\/|www\.|wxid_|@|\d{6,}|电话|住址|身份证|密钥|密码|验证码|订单号|银行卡|患者|病历|转账|私聊/i;
 
 function digest(value) {
@@ -43,6 +46,7 @@ class MomentsPublisher {
     this.file = path.join(config.paths.dataDir, 'moments', 'publish-state.json');
     this.images = path.join(config.paths.dataDir, 'moments', 'post-images');
     this.job = null;
+    this.receipts = new Map();
     this.preview = null;
     this.generating = false;
     this.currentSettings = this.settings();
@@ -61,7 +65,7 @@ class MomentsPublisher {
   settings() {
     const m = this.config.moments || {};
     return {
-      featureEnabled: m.publishFeatureEnabled === true,
+      featureEnabled: m.publishFeatureEnabled === true && features.isOn(this.config, 'momentsPublish'),
       enabled: m.publishEnabled === true,
       withImage: m.publishWithImage === true,
       account: String(m.publishAccount || ''),
@@ -130,13 +134,64 @@ class MomentsPublisher {
     // 否则排队 100 秒后领取，OCR 发表只剩 20 秒，会被误判取消。
     const at = Number(this.job.claimedAt || this.job.at) || 0;
     if (this.now() - at > 120000) {
-      // 已领取时可能已发送，过期也不能归还额度或回退去重游标。
-      this.save({ status: this.job.status === 'sending' ? 'unconfirmed' : 'failed', error: 'job_cancelled' });
+      const job = this.job;
+      if (job.status === 'sending') {
+        // 已领取就可能已经点过发表；超时只能表示未确认，并留回执槽接收迟到结果。
+        const error = job.authorizationRevoked ? 'grant_revoked' : 'job_cancelled';
+        this.save({ status: 'unconfirmed', error });
+        this.rememberReceipt(job, 'unconfirmed', error);
+      } else if (job.status === 'queued') {
+        const revoked = !this.pluginTaskAllowed(job);
+        this.save({ status: revoked ? 'cancelled' : 'failed', error: revoked ? 'grant_revoked' : 'job_cancelled' });
+      } else {
+        this.save({ status: 'cancelled', error: 'grant_revoked' });
+      }
       this.job = null;
     }
   }
 
-  async generate(settings, account, revision, manual = false, withImage = settings.withImage) {
+  pluginTaskAllowed(item, callName = item && item.pluginCall) {
+    if (!item || !item.pluginId) return true;
+    if (typeof this.pluginAllowed !== 'function') return false;
+    try {
+      return this.pluginAllowed(item, callName) === true;
+    } catch {
+      return false;
+    }
+  }
+
+  cancelGeneration(error = 'grant_revoked') {
+    this.preview = null;
+    this.save({ status: 'cancelled', error });
+  }
+
+  rememberReceipt(job, status, error) {
+    if (!job || !job.id) return;
+    this.receipts.set(job.id, {
+      id: job.id,
+      account: job.account,
+      status,
+      error,
+      at: this.now(),
+    });
+    while (this.receipts.size > MAX_RECEIPTS) this.receipts.delete(this.receipts.keys().next().value);
+  }
+
+  receiptFor(body) {
+    const receipt = this.receipts.get(body.id);
+    if (!receipt) return null;
+    if (this.now() - receipt.at > RECEIPT_TTL_MS) {
+      this.receipts.delete(body.id);
+      return null;
+    }
+    return receipt.account === body.account ? receipt : null;
+  }
+
+  async generate(settings, account, revision, manual = false, withImage = settings.withImage, authorization = null) {
+    if (authorization && !this.pluginTaskAllowed(authorization)) {
+      this.cancelGeneration();
+      return;
+    }
     const now = this.now();
     const since = Math.max(now - 24 * HOUR, manual ? 0 : Number(this.state.lastSource) || 0);
     // 会话视图的 lastActiveAt 创建后不会跟着更新，优先按实际消息时间排序。
@@ -167,15 +222,23 @@ class MomentsPublisher {
         signal: controller.signal,
       });
     } finally { clearTimeout(timeout); }
+    if (authorization && !this.pluginTaskAllowed(authorization)) {
+      this.cancelGeneration();
+      return;
+    }
     if (revision !== this.settingsRevision || this.settingsKey !== JSON.stringify(settings)) return;
     const draft = parseDraft(raw, original, identities);
     if (!draft) { this.save({ status: 'filtered' }); return; }
     const hash = digest(normalized(draft.text));
     if (this.state.lastHash === hash) { this.save({ status: 'filtered' }); return; }
     if (withImage) await this.prepareImages();
+    if (authorization && !this.pluginTaskAllowed(authorization)) {
+      this.cancelGeneration();
+      return;
+    }
     this.reconcile();
     if (revision !== this.settingsRevision) return;
-    this.queueDraft(draft, account, settings, { hash, lastSource: entries[0].ts, manual }, withImage);
+    this.queueDraft(draft, account, settings, { hash, lastSource: entries[0].ts, manual }, withImage, authorization);
   }
 
   async prepareImages() {
@@ -187,7 +250,7 @@ class MomentsPublisher {
     return installPresets(presetConfig, this.config.root || path.resolve(__dirname, '../..'), { manual: true });
   }
 
-  queueDraft(draft, account, settings, extra, withImage = settings.withImage) {
+  queueDraft(draft, account, settings, extra, withImage = settings.withImage, authorization = null) {
     const category = EMOTIONS[draft.emotion];
     const folder = path.join(this.images, category);
     // 新建目录或刚放入图片后，要重新检查目录，而不能沿用之前的空目录结果。
@@ -199,20 +262,30 @@ class MomentsPublisher {
     this.preview = { text: draft.text, category, image,
       imageReason: !withImage ? 'disabled' : image ? 'selected' : 'no_usable_image' };
     this.job = { id: randomUUID(), at: this.now(), status: 'queued', account, revision: this.settingsRevision, ...extra, query: { ...this.preview, manual: extra?.manual === true } };
+    if (authorization && authorization.pluginId) {
+      Object.assign(this.job, {
+        pluginId: authorization.pluginId,
+        pluginHash: authorization.pluginHash,
+        pluginEpoch: authorization.pluginEpoch,
+        pluginAuthRevision: authorization.pluginAuthRevision,
+        pluginCall: authorization.pluginCall,
+        pluginCalls: Array.isArray(authorization.pluginCalls) ? authorization.pluginCalls.slice(0, 64) : [],
+      });
+    }
   }
 
   dailyCount() {
     return this.state.day === this.today() ? Number(this.state.count) || 0 : 0;
   }
 
-  queueTest(account, withImage) {
+  queueTest(account, withImage, authorization = null) {
     this.expire();
     this.reconcile();
     const settings = this.settings();
     if (!settings.featureEnabled) return 'feature_disabled';
     if (!account || this.stateError) return 'account_not_verified';
     if (this.job || this.generating) return 'busy';
-    this.startGeneration(settings, account, true, withImage);
+    this.startGeneration(settings, account, true, withImage, authorization);
     return '';
   }
 
@@ -221,6 +294,16 @@ class MomentsPublisher {
     this.reconcile();
     const settings = this.settings();
     if (this.stateError || !settings.featureEnabled || !account) return null;
+    if (this.job && ['queued', 'sending'].includes(this.job.status) && !this.pluginTaskAllowed(this.job)) {
+      if (this.job.status === 'queued') {
+        this.save({ status: 'cancelled', error: 'grant_revoked' });
+        this.job = null;
+      } else {
+        this.job.authorizationRevoked = true;
+        this.job.error = 'grant_revoked';
+      }
+      return null;
+    }
     if (this.job?.status === 'queued') {
       if (this.job.account !== account) return null;
       const today = this.today();
@@ -255,18 +338,22 @@ class MomentsPublisher {
     return null;
   }
 
-  startGeneration(settings, account, manual = false, withImage = settings.withImage) {
+  startGeneration(settings, account, manual = false, withImage = settings.withImage, authorization = null) {
     this.preview = null;
     this.save({ status: 'generating', error: '', lastImage: false, lastImageCategory: '', lastImageReason: '' });
     this.generating = true;
     const revision = this.settingsRevision;
-    this.generate(settings, account, revision, manual, withImage)
+    this.generate(settings, account, revision, manual, withImage, authorization)
       .catch((err) => {
         this.logger?.warn?.('朋友圈草稿生成失败：' + describeError(err));
         try {
-          this.save(revision === this.settingsRevision
-            ? { status: 'failed', error: 'draft_failed' }
-            : { status: 'idle' });
+          if (authorization && !this.pluginTaskAllowed(authorization)) {
+            this.cancelGeneration();
+          } else {
+            this.save(revision === this.settingsRevision
+              ? { status: 'failed', error: 'draft_failed' }
+              : { status: 'idle' });
+          }
         } catch (saveErr) {
           this.logger?.warn?.('朋友圈草稿失败状态保存失败：' + describeError(saveErr));
         }
@@ -278,18 +365,41 @@ class MomentsPublisher {
   allowed(id, account) {
     this.expire();
     this.reconcile();
-    return this.job?.id === id && this.job.account === account && this.job.status === 'sending'
-      && this.settings().featureEnabled && this.job.revision === this.settingsRevision;
+    const job = this.job;
+    const authorized = this.pluginTaskAllowed(job);
+    if (!authorized && job && job.status === 'sending') {
+      job.authorizationRevoked = true;
+      job.error = 'grant_revoked';
+    }
+    return Boolean(job?.id === id && job.account === account && job.status === 'sending'
+      && this.settings().featureEnabled && job.revision === this.settingsRevision && authorized);
   }
 
   complete(body) {
-    if (this.job?.id !== body.id || this.job.account !== body.account || this.job.status !== 'sending') return false;
     const status = body.publishStatus;
     const error = /^[a-z_]{1,36}$/.test(String(body.error || '')) ? body.error : '';
+    const active = this.job?.id === body.id && this.job.account === body.account
+      && ['sending', 'cancelled'].includes(this.job.status) ? this.job : null;
+    const receipt = active ? null : this.receiptFor(body);
+    if (!active && !receipt) return false;
+    if (receipt) {
+      if (status === 'confirmed' || status === 'unconfirmed') {
+        this.save({ status, error });
+      }
+      // 超时后已按未确认处理；迟到的失败不能再反向证明没有外部副作用。
+      this.receipts.delete(body.id);
+      return true;
+    }
+    const authorized = this.pluginTaskAllowed(active);
+    if (status === 'failed' && (!authorized || active.authorizationRevoked || active.status === 'cancelled')) {
+      this.save({ status: 'cancelled', error: 'grant_revoked' });
+      this.job = null;
+      return true;
+    }
     // 只有确定没有点过发表才归还当天额度，未确认或丢失回执仍然占额度。
-    const release = !this.job.manual && status === 'failed' && this.job.day === this.state.day;
+    const release = !active.manual && status === 'failed' && active.day === this.state.day;
     this.save({ ...(release ? { count: Math.max(0, Number(this.state.count) - 1) } : {}),
-      ...(status === 'failed' ? this.job.previousSource : {}),
+      ...(status === 'failed' ? active.previousSource : {}),
       status: ['confirmed', 'unconfirmed', 'failed'].includes(status) ? status : 'unconfirmed', error });
     this.job = null;
     return true;

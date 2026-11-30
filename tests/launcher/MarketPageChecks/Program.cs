@@ -252,12 +252,8 @@ internal static class Program
 
     private static void BackRestoresScroll()
     {
-        // 上一条用例故意停在详情里；先回列表，保证这里测的是「从列表进入详情再返回」。
-        if (_detailPanel.Visibility == Visibility.Visible)
-        {
-            PrivateMethod("OnBack").Invoke(_page, new object[] { _page, new RoutedEventArgs() });
-            Pump();
-        }
+        // 滚动用例独立创建页面，避免前一用例留下的折叠/布局缓存影响滚动前置条件。
+        BuildPage();
         SetCatalog(12);
         Layout(1044, 420);
         _marketScroll.ScrollToVerticalOffset(300);

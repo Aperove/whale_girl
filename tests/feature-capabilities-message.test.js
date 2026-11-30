@@ -27,7 +27,8 @@ function fixture(enqueueNow) {
   return { dispatcher, sent };
 }
 
-const plugin = id => ({ id, packageHash: `hash-${id}`, epoch: `epoch-${id}`, calls: ['message.send@1'] });
+const plugin = id => ({ id, packageHash: `hash-${id}`, epoch: `epoch-${id}`,
+  authRevision: `auth-${id}`, calls: ['message.send@1'] });
 
 test('message.send@1 排进队列，返回 {id,status:"queued",confirmed:false} 且绑定插件身份', async () => {
   const { dispatcher, sent } = fixture();
@@ -38,7 +39,9 @@ test('message.send@1 排进队列，返回 {id,status:"queued",confirmed:false} 
   assert.equal(sent.length, 1);
   assert.deepEqual(sent[0], {
     wxid: 'wxid_fixture', name: '小助手', chatType: 'group', text: '你好，这是插件发的',
-    kind: 'plugin', pluginId: 'sender', pluginHash: 'hash-sender', delivery: 'voice',
+    kind: 'plugin', pluginId: 'sender', pluginHash: 'hash-sender', pluginEpoch: 'epoch-sender',
+    pluginAuthRevision: 'auth-sender', pluginCall: 'message.send@1',
+    pluginCalls: ['message.send@1'], delivery: 'voice',
   });
   // 不是送达：没有 delivered / sent 这类字段，confirmed 只能是 false。
   assert.equal(Object.hasOwn(out, 'delivered'), false);

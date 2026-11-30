@@ -56,6 +56,7 @@ class MomentsReader:
         self.stop_event = threading.Event()
         # 同一个错误只记一次，恢复后才允许记录下一轮；避免内核没启动时刷屏。
         self._claim_error = None
+        self._permission_error = None
         self._complete_error = None
 
     def _account(self):
@@ -67,6 +68,25 @@ class MomentsReader:
         if getattr(self, field) != message:
             setattr(self, field, message)
             self.log(message)
+
+    def _permission_allowed(self, job_id, account):
+        try:
+            response = self.http.post(self.base + '/api/moments/permission',
+                                      json={'id': job_id, 'account': account},
+                                      headers=self.headers, timeout=3)
+        except Exception as exc:
+            self._note('_permission_error', '朋友圈任务执行前复核失败 type=%s' % type(exc).__name__)
+            return False
+        if response.status_code != 200:
+            self._note('_permission_error', '朋友圈任务执行前复核失败 status=%s' % response.status_code)
+            return False
+        try:
+            allowed = response.json().get('allowed') is True
+        except Exception as exc:
+            self._note('_permission_error', '朋友圈复核响应无法解析 type=%s' % type(exc).__name__)
+            return False
+        self._permission_error = None
+        return allowed
 
     def tick(self):
         account = self._account()
@@ -87,6 +107,9 @@ class MomentsReader:
         action = job.get('action', 'read')
         result = {'id': job['id'], 'account': account}
         try:
+            if action != 'publish' and not self._permission_allowed(job['id'], account):
+                # 复核失败时不执行，也不把未执行的取消伪装成互动失败。
+                return
             if action == 'read':
                 result['items'] = collect(self.db, job['query'], self.factory)
             elif action == 'publish':

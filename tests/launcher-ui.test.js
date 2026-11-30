@@ -333,7 +333,7 @@ test('诊断页内置 UIA 自检与数据维护，不用再开 bat', () => {
   }
   assert.ok(code.includes('memory-tool.js'), '备份/恢复应该走 memory-tool.js');
   assert.ok(code.includes('factory-reset.ps1'), '重置全部应该走 factory-reset.ps1');
-  assert.match(code, /_sup\.StopAll\(\)/, '恢复记忆前必须先停内核');
+  assert.match(code, /await _sup\.StopAllAsync\(\)[\s\S]*WaitForPortClosedAsync/, '恢复/重置前必须异步停止并确认端口关闭');
   assert.ok(xaml.includes('uia-check.py') || code.includes('uia-check.py'), 'UIA 自检入口');
   assert.equal((code.match(/AppDialog\.Confirm\(/g) || []).length >= 2, true, '重置全部必须两次应用内确认');
   // 命令行工具要给启动器吐 JSON 列表

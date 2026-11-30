@@ -22,6 +22,8 @@ const requireApp = (rel) => require(path.join(ROOT, rel));
 const { Gateway } = requireApp('src/adapters/gateway');
 const { Bot } = requireApp('src/pipeline/bot');
 const actionEvents = requireApp('src/core/events');
+const capabilitySchema = requireApp('src/services/capabilitySchema');
+const registry = requireApp('src/services/pluginProtocolRegistry.json');
 
 const registerPatRoutes = requireApp('src/http/routes/pat.js');
 
@@ -36,10 +38,21 @@ function capturePatRoute() {
 
 const PAT_ROUTE = capturePatRoute();
 
-function makeRuntime({ bot } = {}) {
+function makeRuntime({ bot, capabilities } = {}) {
   const gateway = { verifyToken: (req, body) => (req.headers['x-bot-token'] === TOKEN) || (body && body.token === TOKEN) };
+  const targetBot = bot || { settlePat: () => false };
   return {
-    bot: bot || { settlePat: () => false },
+    bot: targetBot,
+    capabilities: capabilities || {
+      invokeHost: async (name, input) => {
+        assert.strictEqual(name, 'pat.ack@1');
+        capabilitySchema.validate(registry.calls['pat.ack@1'].inputSchema, input, 'invalid_host_capability_input');
+        return {
+          ok: true,
+          settled: Boolean(targetBot.settlePat(input.patId, input.ok, input.reason || '')),
+        };
+      },
+    },
     gateways: new Map([['wechat', gateway]]),
     logger: { info() {}, warn() {}, error() {}, debug() {} },
   };
@@ -83,6 +96,37 @@ test('回执路由：非 POST 不放行', async () => {
   assert.strictEqual(out.status, 404);
 });
 
+test('回执路由：空 patId 按旧语义返回 settled:false，不报服务不可用', async () => {
+  const out = await callPatRoute(makeRuntime(), {
+    headers: { 'x-bot-token': TOKEN },
+    body: { patId: '', ok: true },
+  });
+  assert.deepStrictEqual(out, { status: 200, json: { ok: true, settled: false } });
+});
+
+test('回执路由：非法输入返回 400', async () => {
+  const out = await callPatRoute(makeRuntime(), {
+    headers: { 'x-bot-token': TOKEN },
+    body: { patId: 'x'.repeat(81), ok: true },
+  });
+  assert.deepStrictEqual(out, { status: 400, json: { ok: false, error: '拍一拍回执参数不正确' } });
+});
+
+test('回执路由：宿主关闭或实现不可用时返回 503', async () => {
+  for (const code of ['capability_shutdown', 'host_capability_unavailable']) {
+    const runtime = makeRuntime({
+      capabilities: {
+        invokeHost: async () => { throw Object.assign(new Error(code), { code }); },
+      },
+    });
+    const out = await callPatRoute(runtime, {
+      headers: { 'x-bot-token': TOKEN },
+      body: { patId: 'pat-1', ok: true },
+    });
+    assert.deepStrictEqual(out, { status: 503, json: { ok: false, error: '拍一拍回执暂不可用' } }, code);
+  }
+});
+
 test('回执路由：把结果交给内核，认不出的单号不算成功', async () => {
   const calls = [];
   const runtime = makeRuntime({ bot: { settlePat: (patId, ok, reason) => { calls.push({ patId, ok, reason }); return patId === 'pat-1'; } } });
@@ -95,6 +139,65 @@ test('回执路由：把结果交给内核，认不出的单号不算成功', as
 
   const miss = await callPatRoute(runtime, { headers: { 'x-bot-token': TOKEN }, body: { patId: 'pat-unknown', ok: true } });
   assert.deepStrictEqual(miss.json, { ok: true, settled: false }, '过期的单号不能假装落账成功');
+});
+
+test('回执路由：通过宿主专用 pat.ack@1 分发，不直接调用 bot', async () => {
+  const calls = [];
+  const runtime = makeRuntime({
+    bot: { settlePat: () => { throw new Error('route must not call bot directly'); } },
+    capabilities: {
+      invokeHost: async (name, input) => {
+        calls.push({ name, input });
+        return { ok: true, settled: input.patId === 'pat-1' };
+      },
+    },
+  });
+  const out = await callPatRoute(runtime, {
+    headers: { 'x-bot-token': TOKEN },
+    body: { patId: 'pat-1', ok: false, reason: 'no_friend_row' },
+  });
+  assert.deepStrictEqual(out.json, { ok: true, settled: true });
+  assert.deepStrictEqual(calls, [{
+    name: 'pat.ack@1',
+    input: { patId: 'pat-1', ok: false, reason: 'no_friend_row' },
+  }]);
+});
+
+test('pat.ack@1 是宿主内部写能力，不进入插件 calls 白名单', () => {
+  assert.equal(registry.calls['pat.ack@1']?.sideEffect, 'local-write');
+  assert.equal(registry.calls['pat.ack@1']?.enabled, true);
+  assert.ok(!registry.levels['4'].calls.includes('pat.ack@1'), '插件不得声明或调用拍一拍回执');
+});
+
+test('插件清单声明 pat.ack@1 会被协议校验拒绝', () => {
+  const { validateManifest } = requireApp('src/services/pluginProtocol.js');
+  const manifest = {
+    format: 'whale-plugin/1',
+    level: 4,
+    id: 'pat-ack-declaration',
+    name: 'pat ack declaration',
+    author: 'test',
+    version: '1.0.0',
+    minAppVersion: '4.3.0',
+    description: 'must be rejected',
+    entry: 'plugin.js',
+    runtime: 'node-full',
+    provides: { 'tool.run@1': { mode: 'tool', scope: 'manual' } },
+    calls: ['pat.ack@1'],
+  };
+  assert.throws(
+    () => validateManifest(Buffer.from(JSON.stringify(manifest))),
+    error => /manifest_calls_invalid/.test(String(error?.message || '')),
+  );
+});
+
+test('pat.ack@1 功能实现只收口到 bot.settlePat', async () => {
+  const seen = [];
+  const { create } = requireApp('src/services/features/pat');
+  const handlers = create({ bot: { settlePat: (...args) => { seen.push(args); return true; } } });
+  assert.deepStrictEqual(await handlers['pat.ack@1']({ patId: 'pat-1', ok: true, reason: 'sent' }),
+    { ok: true, settled: true });
+  assert.deepStrictEqual(seen[0], ['pat-1', true, 'sent']);
 });
 
 function fakeStoreBot() {

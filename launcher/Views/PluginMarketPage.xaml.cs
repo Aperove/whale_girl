@@ -403,6 +403,7 @@ namespace WhaleLauncher.Views
             "settings.read@1" => "settings.read@1（读取设置）",
             "settings.write@1" => "settings.write@1（修改设置）",
             "features.read@1" => "features.read@1（读取功能开关）",
+            "features.control@1" => "features.control@1（临时禁用部分运行时功能；不修改基础配置）",
             "care.decide@1" => "care.decide@1（判定当前是否该主动搭话）",
             "wechat.status@1" => "wechat.status@1（读取微信网关状态）",
             "bridge.status@1" => "bridge.status@1（读取桥接在线状态）",
