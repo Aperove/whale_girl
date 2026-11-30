@@ -16,7 +16,7 @@ const { execFileSync } = require('node:child_process');
 const ROOT = path.resolve(__dirname, '..');
 const visionSrc = fs.readFileSync(path.join(ROOT, 'src', 'adapters', 'vision.js'), 'utf8');
 const bridgeSrc = require('./helpers/bridge-source');
-const mediaSrc = fs.readFileSync(path.join(ROOT, 'examples', 'media_fallback.py'), 'utf8');
+const mediaSrc = fs.readFileSync(path.join(ROOT, 'bridge', 'compat', 'media_fallback.py'), 'utf8');
 
 test('看图：按 URL 协议选 http/https，并且真的把端口传下去', () => {
   assert.match(visionSrc, /const http = require\('node:http'\)/, '要能走 http');
@@ -67,7 +67,7 @@ test('数据库目录：直填账号目录、拍平布局、L: 盘都能认出�
   const code = [
     'import sys, json',
     `sys.path.insert(0, ${JSON.stringify(path.join(ROOT, 'bridge'))})`,
-    `sys.path.insert(0, ${JSON.stringify(path.join(ROOT, 'examples'))})`,
+    `sys.path.insert(0, ${JSON.stringify(path.join(ROOT, 'bridge', 'compat'))})`,
     'import engine as b',
     `print(json.dumps({`,
     `  "account": b.looks_like_db_root(${JSON.stringify(account)}),`,

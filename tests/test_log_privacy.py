@@ -33,10 +33,10 @@ class LogPrivacyTests(unittest.TestCase):
                 self.assertNotIn(pattern, text, '%s 又把隐私写回日志了' % name)
 
     def test_uia_logs_hash_conversation_names(self):
-        compat = (ROOT / 'examples' / 'uia_compat.py').read_text(encoding='utf-8')
+        compat = (ROOT / 'bridge' / 'compat' / 'uia_compat.py').read_text(encoding='utf-8')
         self.assertIn('def _log_name(', compat)
         self.assertNotIn('log.info("uia_compat: 会话列表 %d 项：%s", len(rows),\n                     " | ".join(n[:16]', compat)
-        selftest = (ROOT / 'examples' / 'uia_selftest.py').read_text(encoding='utf-8')
+        selftest = (ROOT / 'bridge' / 'tools' / 'uia_selftest.py').read_text(encoding='utf-8')
         self.assertIn('def _log_name(', selftest)
         self.assertNotIn('log.info("  最近消息[%d] = %r", i, c[:60])', selftest)
 

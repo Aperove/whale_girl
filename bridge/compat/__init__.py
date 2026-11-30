@@ -1,0 +1,1 @@
+"""WeChat bridge compatibility patches."""

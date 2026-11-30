@@ -60,36 +60,44 @@ def test_same_chat_order():
 def test_cross_chat_parallel():
     print("[parallel] different chats should overlap")
     p = MessagePipeline(workers=2)
-    t0 = time.time()
+    started = [threading.Event(), threading.Event()]
+    release = threading.Event()
 
-    def slow():
-        time.sleep(0.30)
+    def blocked(event):
+        event.set()
+        release.wait(3)
 
-    p.submit("A", slow)
-    p.submit("B", slow)
-    p.close(wait=True)
-    elapsed = time.time() - t0
-    check_true("two chats 0.30s each finish under 0.55s", elapsed < 0.55,
-               "%.2fs" % elapsed)
+    p.submit("A", blocked, started[0])
+    p.submit("B", blocked, started[1])
+    try:
+        overlapped = started[0].wait(2) and started[1].wait(2)
+    finally:
+        release.set()
+        p.close(wait=True)
+    check_true("two chats start at the same time", overlapped)
 
 
 def test_queue_limit():
     print("[limit] per-chat backlog drops the oldest")
     p = MessagePipeline(workers=1, per_chat_limit=3)
+    started = threading.Event()
     gate = threading.Event()
     ran = []
 
     def blocked(i):
         ran.append(i)
+        started.set()
         gate.wait(3)
 
     for i in range(6):
         p.submit("A", blocked, i)
-    time.sleep(0.15)          # 让第一条开始跑、其余进队列
+    began = started.wait(2)
+    dropped = p.stats["dropped"]
     gate.set()
     p.close(wait=True)
     # 第 0 条已经在跑；队列里最多留 3 条 → 最终跑 0 + 最后 3 条
-    check("dropped count", p.stats["dropped"], 2)
+    check_true("first task started", began)
+    check("dropped count", dropped, 2)
     check("ran", ran, [0, 3, 4, 5])
 
 

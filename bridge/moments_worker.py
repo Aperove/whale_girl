@@ -14,7 +14,7 @@ STAGES = ('starting', 'foreground', 'timeline', 'camera', 'menu', 'image_dialog'
 
 def bootstrap_paths():
     directory = os.path.dirname(os.path.abspath(__file__))
-    for location in (directory, os.path.join(os.path.dirname(directory), 'examples')):
+    for location in (directory, os.path.join(directory, 'compat')):
         if location not in sys.path:
             sys.path.insert(0, location)
 
@@ -239,7 +239,7 @@ def worker_main(input_stream, protocol):
 
 if __name__ == '__main__' and sys.argv[1:] == ['--publish']:
     # 便携 Python 的 ._pth 隔离模式不会自动加入脚本所在目录。
-    # 与主桥接入口一致：兼容层位于 examples，不在 bridge 目录内。
+    # 与主桥接入口一致：兼容层位于 bridge/compat。
     bootstrap_paths()
     try:
         worker_main(sys.stdin, sys.stdout)

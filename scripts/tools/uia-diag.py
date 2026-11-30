@@ -18,7 +18,7 @@ import sys
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.join(ROOT, "examples"))
+sys.path.insert(0, os.path.join(ROOT, "bridge", "compat"))
 sys.path.insert(0, os.path.join(ROOT, "bridge"))
 from ffmpeg_runtime import find_ffmpeg
 from uia_boot import is_wechat_main_title

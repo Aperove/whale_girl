@@ -9,7 +9,6 @@
   "scripts": {
     "start": "node server.js",
     "doctor": "node server.js --doctor",
-    "plugin": "node scripts/plugin-cli.js",
     "test": "node --test --test-concurrency=4 \"tests/*.test.js\"",
     "check-layers": "node scripts/check-layers.js",
     "check-legacy": "node scripts/check-legacy.js",

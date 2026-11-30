@@ -289,8 +289,8 @@ test('配对、数据白名单、指定操作和内核离线', async t => {
     assert.equal(state.javascriptPlugins, true);
     assert.equal((await command('javascript-plugins-toggle', { enabled: false })).status, 200);
     assert.equal(state.javascriptPlugins, false);
-    assert.equal((await post('/console/identity', { newBehavior: true, masterRoast: false })).status, 200);
-    assert.equal((await post('/console/identity', { newBehavior: 'true' })).status, 400);
+    assert.equal((await post('/console/identity', { masterRoast: false })).status, 200);
+    assert.equal((await post('/console/identity', { masterRoast: 'true' })).status, 400);
   });
 
   await t.test('内核返回错误或无效 JSON 时不显示为离线', async () => {

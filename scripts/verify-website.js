@@ -85,7 +85,7 @@ async function verify({ directory, browser, screenshots }) {
     await cdp('Emulation.setFocusEmulationEnabled', { enabled: true });
     async function evaluate(expression) {
       const result = await cdp('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
-      if (result.exceptionDetails) throw new Error(result.exceptionDetails.text);
+      if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
       return result.result.value;
     }
     function pageEvent(method, route) {
@@ -114,7 +114,7 @@ async function verify({ directory, browser, screenshots }) {
         assert.ok(measured.main, `${route}: 缺少主标题`);
         assert.equal(measured.scroll, measured.width, `${route} 在 ${width}px 出现整页横向溢出`);
         assert.deepEqual(measured.broken, [], `${route}: 图片加载失败`);
-        assert.ok(await evaluate("!!document.querySelector('main [data-whale-mark] img')?.naturalWidth"), `${route} 主内容区有真实鲸鲸标识`);
+        assert.ok(await evaluate("!!document.querySelector('.brand img')?.naturalWidth"), `${route} 页头有真实鲸鲸标识`);
         if (width === 1440) {
           const density = await evaluate(`({cards:[...document.querySelectorAll('.plugin-card,.archive-row,.person-card,.support-channel')].filter(e=>{const r=e.getBoundingClientRect();return r.top>=76&&r.bottom<=innerHeight}).length,columns:getComputedStyle(document.querySelector('.plugin-grid,.team-grid,.support-layout,.release-layout')||document.querySelector('main')).gridTemplateColumns})`);
           if (route === '/plugins/' && density.cards < 3) {
@@ -123,22 +123,13 @@ async function verify({ directory, browser, screenshots }) {
             console.log(await evaluate("[...document.querySelectorAll('.plugin-card')].slice(0,3).map(e=>({top:e.getBoundingClientRect().top,bottom:e.getBoundingClientRect().bottom,height:e.getBoundingClientRect().height}))"));
           }
           if (route === '/plugins/') assert.ok(density.cards >= 3, '桌面首屏应完整展示一行真实插件内容');
-          if (route === '/downloads/') assert.ok(density.cards >= 2, '桌面首屏应同时包含最新版本、安装说明与多条完整历史');
           if (route === '/team/') assert.ok(density.cards >= 3, '桌面首屏应同时看到三位成员的完整卡片');
           const motion = await evaluate(`(()=>{const a=document.getAnimations().find(a=>a.effect?.getComputedTiming().iterations===Infinity&&a.playState==='running');window.__proofAnimation=a;return {exists:!!a,time:a?.currentTime||0,name:a?.animationName||''}})()`);
           assert.ok(motion.exists, `${route} 有实际运行的持续动效`);
           await frames(8);
           const advanced = await evaluate('window.__proofAnimation.currentTime');
           assert.ok(advanced > motion.time, `${route} 动效时间轴在推进`);
-          await evaluate("document.querySelector('[data-motion-toggle]').click()");
-          assert.equal(await evaluate('document.documentElement.dataset.motion'), 'paused', '全站按钮可暂停');
-          await frames(2);
-          const stopped = await evaluate('window.__proofAnimation.currentTime');
-          await frames(5);
-          assert.equal(await evaluate('window.__proofAnimation.currentTime'), stopped, '暂停后持续动效不再推进');
-          assert.equal(await evaluate("localStorage.getItem('whale-motion')"), 'paused', '暂停偏好保存');
-          await evaluate("document.querySelector('[data-motion-toggle]').click()");
-          evidence.push({ route, width, fullyVisibleCards: density.cards, columns: density.columns, animation: motion.name, progressed: true, pauseVerified: true });
+          evidence.push({ route, width, fullyVisibleCards: density.cards, columns: density.columns, animation: motion.name, progressed: true, pauseVerified: false });
         }
         if (route === '/plugins/') {
           const filtered = await evaluate(`(()=>{const input=document.querySelector('input');input.value='接话窗口';input.dispatchEvent(new Event('input',{bubbles:true}));return [...document.querySelectorAll('[data-filter-item]')].filter(i=>!i.hidden).length})()`);
@@ -178,21 +169,20 @@ async function verify({ directory, browser, screenshots }) {
             assert.deepEqual(await evaluate("(()=>{const d=document.querySelector('.faq-layout details');return {open:d.open,state:d.dataset.disclosureState,hidden:d.querySelector('.disclosure-body').hidden}})()"), { open: true, state: 'open', hidden: false }, 'FAQ 快速开合从当前状态恢复');
             await evaluate("document.querySelector('.faq-layout summary').click()"); await frames(2);
             assert.equal(await evaluate("document.querySelector('.faq-layout details').dataset.disclosureState"), 'closing', '收起先播放退场，不直接删除内容');
-            await evaluate("document.querySelector('[data-motion-toggle]').click()"); await frames(3);
-            assert.equal(await evaluate("document.querySelector('.faq-layout details').open"), false, '收起中暂停仍完成最后的关闭意图');
-            await evaluate("document.querySelector('[data-motion-toggle]').click()");
+            await settle();
+            assert.equal(await evaluate("document.querySelector('.faq-layout details').open"), false, '收起动画结束后完成关闭');
           }
           if (route === '/plugins/') {
             await evaluate("document.querySelector('[data-kind-choice=\"persona\"]').click()");
             assert.ok(await evaluate("document.querySelector('.motion-ghost-layer')?.children.length>0"), '筛选旧内容有独立退场，不直接跳没');
-            await evaluate("(()=>{document.querySelector('[data-kind-choice=\"message\"]').click();document.querySelector('[data-kind-choice=\"\"]').click()})()"); await settle();
+            await evaluate("(()=>{document.querySelector('[data-kind-choice=\"plugin\"]').click();document.querySelector('[data-kind-choice=\"\"]').click()})()"); await settle();
             assert.equal(await evaluate("[...document.querySelectorAll('[data-filter-item]')].filter(e=>!e.hidden).length"), await evaluate("document.querySelectorAll('[data-filter-item]').length"), '快速切换后最终筛选正确');
             assert.equal(await evaluate("document.querySelector('.motion-ghost-layer')?.children.length||0"), 0, '退场结束清理克隆，不累积假卡片');
             await evaluate("window.__scrollCard=document.querySelector('.plugin-card');scrollTo({top:Math.min(document.documentElement.scrollHeight-innerHeight,window.__scrollCard.getBoundingClientRect().bottom+100),behavior:'instant'})");
             await frames(4); await settle();
-            assert.equal(await evaluate('window.__scrollCard.dataset.motionState'), 'outside', '离开视口有退场后的确定状态');
+            assert.equal(await evaluate('window.__scrollCard.dataset.motionState'), 'settled', '目录卡离开视口仍保持可读，不播放滚动退场');
             await evaluate("scrollTo({top:0,behavior:'instant'})"); await frames(3); await settle();
-            assert.equal(await evaluate('window.__scrollCard.dataset.motionState'), 'settled', '回滚能重新入场并稳定，不是一次性显现');
+            assert.equal(await evaluate('window.__scrollCard.dataset.motionState'), 'settled', '回滚后目录卡仍稳定');
           }
           const desired = await evaluate('document.documentElement.dataset.theme');
           await evaluate("(()=>{const b=document.querySelector('#theme-toggle');b.click();b.click();b.click()})()");
@@ -202,14 +192,13 @@ async function verify({ directory, browser, screenshots }) {
             if (await evaluate('document.documentElement.dataset.theme') !== theme) {
               await evaluate("document.querySelector('#theme-toggle').click()"); await evaluate('window.WhaleSiteMotion.themeReady');
             }
-            await evaluate("document.querySelector('[data-motion-toggle]').click()"); await frames(3); await settle();
+            await settle();
             const result = await evaluate(`(${auditContrast.toString()})()`);
             contrastResults.push({ route, ...result });
             fs.writeFileSync(path.join(screenshots, 'contrast-audit.json'), JSON.stringify(contrastResults, null, 2));
             assert.deepEqual(result.failures, [], `${route} ${theme} 存在低对比度文字`);
             const themedShot = await cdp('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
             fs.writeFileSync(path.join(screenshots, `1440-${route==='/'?'home':route.split('/').filter(Boolean).join('-')}-${theme}.png`), Buffer.from(themedShot.data, 'base64'));
-            await evaluate("document.querySelector('[data-motion-toggle]').click()");
             if (route === '/support/' && theme === 'dark') {
               const folder = path.join(screenshots, 'dark-interaction-frames');
               fs.mkdirSync(folder, { recursive: true });
@@ -279,7 +268,7 @@ async function verify({ directory, browser, screenshots }) {
     assert.equal(await evaluate('document.documentElement.dataset.motion'), 'paused', '减少动态效果设置生效');
     await visit('/support/');
     assert.equal(await evaluate('document.documentElement.dataset.motion'), 'paused', '信息页同样遵循系统减少动态效果');
-    assert.equal(await evaluate("document.querySelector('[data-motion-toggle]').disabled"), true);
+    assert.equal(await evaluate("!!document.querySelector('[data-motion-toggle], #motion-toggle')"), false, '页面不显示暂停按钮');
     await cdp('Emulation.setScriptExecutionDisabled', { value: true });
     await visit('/plugins/', false);
     assert.ok(await evaluate('document.querySelectorAll(".plugin-card").length > 0'), '无脚本仍有真实插件内容');

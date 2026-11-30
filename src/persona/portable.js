@@ -4,7 +4,7 @@
 const NUMBERS = Object.freeze({
   age: [1, 120], privateMaxChars: [40, 800], groupMaxChars: [20, 300],
   historyTurns: [4, 400], groupHistoryTurns: [2, 300], maxBubbles: [1, 8],
-  discussionMaxChars: [20, 4000], emojiChance: [0, 1],
+  emojiChance: [0, 1],
 });
 const STRINGS = Object.freeze({
   personaName: 40, job: 80, appearance: 400, personality: 500, background: 500,

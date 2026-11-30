@@ -15,11 +15,16 @@ function ciTaskIds(workflow) {
   return [...String(workflow).matchAll(/^\s*(?:run:\s*)?node scripts\/test-tasks\.js --task ([a-z0-9-]+)(?:\s|$)/gm)].map((m) => m[1]);
 }
 
+function ciPlanTaskIds(plan) {
+  return plan.tasks.filter((task) => task.ci !== false).map((task) => task.id);
+}
+
 function validatePlan(plan, root = ROOT) {
   const errors = [], ids = new Set(), listed = new Set();
   if (plan.schemaVersion !== 1 || !Array.isArray(plan.tasks) || !plan.tasks.length) return ['invalid test task manifest'];
   for (const task of plan.tasks) {
     if (!/^[a-z0-9-]+$/.test(task.id) || ids.has(task.id)) errors.push(`invalid or duplicate task ${task.id}`);
+    if ('ci' in task && typeof task.ci !== 'boolean') errors.push(`invalid ci flag for ${task.id}`);
     ids.add(task.id);
     if (!Array.isArray(task.commands) || !task.commands.length || task.commands.some((command) =>
       !Array.isArray(command) || !command.length || command.some((part) => typeof part !== 'string' || !part))) {
@@ -129,7 +134,7 @@ function main(argv) {
   const plan = loadPlan();
   const errors = validatePlan(plan);
   const ciIds = ciTaskIds(fs.readFileSync(path.join(ROOT, '.github/workflows/tests.yml'), 'utf8'));
-  if (JSON.stringify(ciIds) !== JSON.stringify(plan.tasks.map((task) => task.id))) errors.push('CI task IDs/order differ from the shared manifest');
+  if (JSON.stringify(ciIds) !== JSON.stringify(ciPlanTaskIds(plan))) errors.push('CI task IDs/order differ from the shared manifest');
   if (errors.length) throw new Error(errors.join('\n'));
   if (check || list) { console.log(JSON.stringify(list ? plan : { status: 'checked', tasks: plan.tasks.map((task) => task.id) }, null, 2)); return 0; }
   const result = runTasks(plan, { ids: ids.length ? ids : undefined, python, actionlint });
@@ -142,7 +147,7 @@ function main(argv) {
   return result.exitCode;
 }
 
-module.exports = { loadPlan, validatePlan, ciTaskIds, runTasks };
+module.exports = { loadPlan, validatePlan, ciTaskIds, ciPlanTaskIds, runTasks };
 if (require.main === module) {
   try { process.exitCode = main(process.argv.slice(2)); }
   catch (error) { console.error(error.message); process.exitCode = 1; }

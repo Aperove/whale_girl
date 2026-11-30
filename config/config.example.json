@@ -66,7 +66,6 @@
     "maxBubbles": 2,
     "historyTurns": 200,
     "groupHistoryTurns": 150,
-    "discussionMaxChars": 600,
     "emojiChance": 0,
     "messageSettleMs": 1500,
     "groupMaxBatchWaitMs": 5000,
@@ -112,7 +111,7 @@
     "allowOthers": false
   },
   "wechat": {
-    "_说明": "微信桥接（examples/wechatauto_bridge.py）的参数。桥接是独立进程，backgroundSend=不抢前台直接发送（默认 true，实测微信最小化/被遮挡也能发，电脑可照常用；设 false 则每次先把微信拉到前台）。改完这里要在启动器「微信桥接」页点「重启桥接」才生效。account=固定用哪个微信号（微信双开/多账号时一定要选，填账号目录名 / wxid / 昵称都行；留空=自动选「最近活跃」，可能选到另一个号）——一般不用手填，在启动器「微信桥接」页点一下账号卡就行；accountGuard=认不出哪个窗口是所选账号时宁可不发（默认 true）；windowHwnd=手动钉微信主窗句柄（调试用，0=自动）；staleAfterSec=多久没新消息就当她去忙了（3.9 起没有游戏休息/离开回来/排队补发的开关了）；ignoreSenders=这些会话永不回复；dbDir=微信文件保存位置（留空会自动找：先看正在运行的微信打开了哪些文件，再扫各个盘根目录；找不到时把微信「设置→文件管理」里的路径填这里）；bgSend=零焦点发送通道（默认开：用窗口消息打字+点按钮，全程不抢前台；失败才退回前面的通道）；pipelineWorkers=同时处理几个会话（默认 4；同一会话永远串行，改 1 = 全部串行）；pipelineQueueLimit=单个会话最多积压几条（超出丢最早的）",
+    "_说明": "微信桥接（bridge/__main__.py）的参数。桥接是独立进程，backgroundSend=不抢前台直接发送（默认 true，实测微信最小化/被遮挡也能发，电脑可照常用；设 false 则每次先把微信拉到前台）。改完这里要在启动器「微信桥接」页点「重启桥接」才生效。account=固定用哪个微信号（微信双开/多账号时一定要选，填账号目录名 / wxid / 昵称都行；留空=自动选「最近活跃」，可能选到另一个号）——一般不用手填，在启动器「微信桥接」页点一下账号卡就行；accountGuard=认不出哪个窗口是所选账号时宁可不发（默认 true）；windowHwnd=手动钉微信主窗句柄（调试用，0=自动）；staleAfterSec=多久没新消息就当她去忙了（3.9 起没有游戏休息/离开回来/排队补发的开关了）；ignoreSenders=这些会话永不回复；dbDir=微信文件保存位置（留空会自动找：先看正在运行的微信打开了哪些文件，再扫各个盘根目录；找不到时把微信「设置→文件管理」里的路径填这里）；bgSend=零焦点发送通道（默认开：用窗口消息打字+点按钮，全程不抢前台；失败才退回前面的通道）；pipelineWorkers=同时处理几个会话（默认 4；同一会话永远串行，改 1 = 全部串行）；pipelineQueueLimit=单个会话最多积压几条（超出丢最早的）",
     "dbDir": "",
     "account": "",
     "accountGuard": true,
@@ -154,7 +153,7 @@
     }
   },
   "websearch": {
-    "_说明": "聊天使用 DeepSeek 官方 deepseek-flash 时走模型内建搜索，不自动调用独立搜索。其他聊天模型问天气/新闻等实时问题时可使用独立搜索；api.enabled 只控制是否调用第三方搜索 API，关闭后仍可用 Bing/360。city 可填所在城市（比如「上海」）。",
+    "_说明": "搜索路线随聊天模型自动锁定：DeepSeek Flash 用原生搜索；DeepSeek Pro 强制跟随 DeepSeek 搜索 API；千问 3.7/3.8/4.0 使用千问官方搜索。其他聊天模型才读取 api.enabled、providers 和已保存的 DS/千问 Key；关闭 API 后仍可用 Bing/360。city 可填所在城市（比如「上海」）。",
     "enabled": true,
     "city": "",
     "timeoutMs": 8000,

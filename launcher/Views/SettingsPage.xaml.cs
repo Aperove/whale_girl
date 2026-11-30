@@ -1845,6 +1845,7 @@ namespace WhaleLauncher.Views
             Button vcopy = null;
 
             JsonElement currentPreset = default;   // 当前服务商预设（判断「聊天模型自己能不能看图」用）
+            Action syncSearchPolicy = null;
 
             void FillChatOptions(JsonElement pv)
             {
@@ -2031,6 +2032,7 @@ namespace WhaleLauncher.Views
                 }
                 finally { suppressAuto = false; }
                 SyncVisionTip();
+                syncSearchPolicy?.Invoke();
                 await AutoSaveChatAsync();
                 if (wasAuto && !VisionIsAuto()) await AutoSaveVisionAsync();
             };
@@ -2068,7 +2070,7 @@ namespace WhaleLauncher.Views
             };
             // 输入/选择完离开控件就自动保存；手点「保存」仍然可用（老习惯不用改）
             baseUrl.LostFocus += async (s, e) => await AutoSaveChatAsync();
-            model.LostFocus += async (s, e) => await AutoSaveChatAsync();
+            model.LostFocus += async (s, e) => { syncSearchPolicy?.Invoke(); await AutoSaveChatAsync(); };
             key.LostFocus += async (s, e) => { if (key.Password.Length > 0) await AutoSaveChatAsync(); };
             visionModel.LostFocus += async (s, e) => await AutoSaveVisionAsync();
             visionKey.LostFocus += async (s, e) => { if (visionKey.Password.Length > 0) await AutoSaveVisionAsync(); };
@@ -2480,7 +2482,7 @@ namespace WhaleLauncher.Views
                 Style = (Style)FindResource("Small"),
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 0, 0, 8),
-                Text = "聊天使用 DeepSeek 官方 deepseek-flash 时，走模型内建搜索，不会自动调用下方独立搜索服务。其他聊天模型才使用这些设置。",
+                Text = "搜索路线随聊天模型自动锁定：DeepSeek Flash 用原生搜索；DeepSeek Pro 强制跟随 DeepSeek 搜索 API；千问 3.7/3.8/4.0 使用千问官方搜索。其他模型才按下方的搜索 API 与本地兜底执行。",
             });
             var apiEnabled = new CheckBox { VerticalAlignment = VerticalAlignment.Center };
             searchPanel.Children.Add(Row("启用搜索 API", apiEnabled,
@@ -2514,6 +2516,8 @@ namespace WhaleLauncher.Views
                 new ProviderItem { Key = "zhihu", Label = "知乎搜索" },
             };
             var apiProviders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var searchPolicyLocked = false;
+            var searchPolicyApiOn = false;
             // BuildApiRow 在构造期就会被调用，没法直接引用后面才定义的 RefreshApiUi。
             Action refreshApi = null;
 
@@ -2572,19 +2576,51 @@ namespace WhaleLauncher.Views
 
             void RefreshApiUi()
             {
-                var on = apiEnabled.IsChecked == true;
-                var manual = searchFollow.IsChecked != true;
+                var on = searchPolicyLocked ? searchPolicyApiOn : apiEnabled.IsChecked == true;
+                var manual = !searchPolicyLocked && searchFollow.IsChecked != true;
                 apiBody.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
                 var selected = (apiAdd.SelectedItem as ProviderItem)?.Key ?? apiProviders.FirstOrDefault();
                 apiDeepseekRow.Visibility = on && manual && selected == "deepseek" ? Visibility.Visible : Visibility.Collapsed;
                 apiZhihuRow.Visibility = on && manual && selected == "zhihu" ? Visibility.Visible : Visibility.Collapsed;
                 if (apiAdd.ItemsSource == null) apiAdd.ItemsSource = apiChoices;
                 apiAddRow.Visibility = on && manual ? Visibility.Visible : Visibility.Collapsed;
+                apiEnabled.IsEnabled = !searchPolicyLocked;
+                searchFollow.IsEnabled = !searchPolicyLocked;
             }
+
+            void SyncSearchPolicy()
+            {
+                var provider = (cmb.SelectedItem as ProviderItem)?.Key ?? "";
+                var modelName = (model.Text ?? "").Trim().ToLowerInvariant();
+                var dsFlash = provider == "deepseek" && modelName == "deepseek-flash";
+                var dsOther = provider == "deepseek" && modelName.Length > 0 && !dsFlash;
+                var qwenNative = provider == "qwen"
+                    && (modelName.StartsWith("qwen3.7") || modelName.StartsWith("qwen3.8")
+                        || modelName.StartsWith("qwen4.") || modelName.StartsWith("qwen4-"));
+                searchPolicyLocked = dsFlash || dsOther || qwenNative;
+                searchPolicyApiOn = dsOther;
+                if (!searchPolicyLocked) return;
+
+                _loading = true;
+                try
+                {
+                    apiEnabled.IsChecked = dsOther;
+                    searchFollow.IsChecked = dsOther;
+                    if (dsOther)
+                    {
+                        apiProviders.Clear();
+                        apiProviders.Add("deepseek");
+                        apiAdd.SelectedItem = apiChoices.FirstOrDefault(x => x.Key == "deepseek");
+                    }
+                }
+                finally { _loading = false; }
+                RefreshApiUi();
+            }
+            syncSearchPolicy = SyncSearchPolicy;
 
             searchFollow.Click += async (s, e) =>
             {
-                if (_loading) return;
+                if (_loading || searchPolicyLocked) return;
                 var on = searchFollow.IsChecked == true;
                 if (!await PatchAsync("websearch.api.followChat", on)) searchFollow.IsChecked = !on;
                 RefreshApiUi();
@@ -2608,7 +2644,7 @@ namespace WhaleLauncher.Views
 
             apiEnabled.Click += async (s, e) =>
             {
-                if (_loading) return;
+                if (_loading || searchPolicyLocked) return;
                 var on = apiEnabled.IsChecked == true;
                 if (!on && !AppDialog.Confirm(Window.GetWindow(this),
                     "关闭搜索 API 会：\n\n• 清空已添加的 API\n• 删除 DeepSeek 搜索 Key 和知乎 Access Secret\n\n下次开启需要重新添加并填写。继续吗？",
@@ -2769,6 +2805,7 @@ namespace WhaleLauncher.Views
                         && set.TryGetProperty("thinking", out var th) && th.ValueKind == JsonValueKind.True;
                 ApplyVisionMode();
                 SyncVisionTip();
+                syncSearchPolicy?.Invoke();
                 _loading = false;
             };
 

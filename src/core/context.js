@@ -1,7 +1,7 @@
 'use strict';
 
 const { createHash } = require('node:crypto');
-const { sanitizeForModel, formatStamp } = require('./text');
+const { formatStamp } = require('./text');
 const { stripMasterDispute } = require('./identity');
 const time = require('../infra/time');
 const historyTools = require('./history');
@@ -66,7 +66,7 @@ function buildTurns(msg, history, memoryBlock = '', tailBlock = '', timeZone = '
       if (!event.text || event.error) continue;
       const record = {
         发言人: speaker(event),
-        内容: sanitizeForModel(String(event.text).slice(0, MAX_TURN_CHARS)),
+        内容: String(event.text).slice(0, MAX_TURN_CHARS),
       };
       if (event.addressedToBot) record.叫到鲸鲸 = true;
       if (event.mentionedNames?.length) record.其他提及对象 = event.mentionedNames;
@@ -76,7 +76,7 @@ function buildTurns(msg, history, memoryBlock = '', tailBlock = '', timeZone = '
     }
     const current = JSON.stringify({
       发言人: speaker(msg),
-      内容: sanitizeForModel(msg.cleanText || msg.text).slice(0, MAX_TURN_CHARS),
+      内容: String(msg.cleanText || msg.text || '').slice(0, MAX_TURN_CHARS),
       叫到鲸鲸: Boolean(msg.addressedToBot || msg.atMe || msg.replyToBot),
       其他提及对象: msg.mentionedNames || [],
       ...(msg.replyToName ? { 引用对象: msg.replyToName } : {}),
@@ -135,12 +135,12 @@ function buildTurns(msg, history, memoryBlock = '', tailBlock = '', timeZone = '
       push('assistant', m.text);
       if (m.server_tool_calls && turns.at(-1)?.role === 'assistant') turns.at(-1).server_tool_calls = m.server_tool_calls;
     } else {
-      push('user', sanitizeForModel(m.text));
+      push('user', m.text);
     }
   }
   // 保证最后一条是当前用户消息，并明确这是当前事件而非历史。
   const current = msg.cleanText || msg.text;
-  const currentBody = sanitizeForModel(current);
+  const currentBody = String(current || '');
   // 收集等待只读桥接计时器，不把内部接收时间拼进模型正文。
   push('user', currentBody);
   // 记忆块和本轮状态都不参与上面 1,800 字的单条截断（预算由 memory / persona 层控制）

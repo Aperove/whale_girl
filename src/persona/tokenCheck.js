@@ -36,10 +36,10 @@ function previewConfig(config, patch = {}) {
   const c = preview.chat || {};
   const g = preview.group || {};
   const direct = ['name', 'age', 'job', 'appearance', 'personality', 'background', 'customPrompt',
-    'proactive', 'opinions', 'masterRoast', 'sourcePreset', 'ownerName', 'aliases', 'newBehavior'];
+    'proactive', 'opinions', 'masterRoast', 'sourcePreset', 'ownerName', 'aliases'];
   for (const key of direct) if (patch[key] !== undefined) p[key] = patch[key];
   if (patch.emoji !== undefined) p.emojiLevel = patch.emoji;
-  for (const key of ['privateMaxChars', 'groupMaxChars', 'historyTurns', 'groupHistoryTurns', 'maxBubbles', 'discussionMaxChars', 'emojiChance']) {
+  for (const key of ['privateMaxChars', 'groupMaxChars', 'historyTurns', 'groupHistoryTurns', 'maxBubbles', 'emojiChance']) {
     if (patch[key] !== undefined) c[key] = patch[key];
   }
   for (const key of ['freeChat', 'mutedGroups']) if (patch[key] !== undefined) g[key] = patch[key];

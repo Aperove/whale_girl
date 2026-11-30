@@ -11,14 +11,11 @@ function parts(persona = {}, msg = {}, now = new Date(2026, 10, 15, 23)) {
   return buildPromptParts({ config, msg: { chatType: 'private', text: '今天怎么样', ...msg }, now });
 }
 
-test('缺少模式配置时走新版，切到旧版恢复主人命令和讨论提示', () => {
-  const message = { isMaster: true, discussion: true };
-  const p = parts({ newBehavior: undefined }, message);
+test('人设提示词始终使用当前身份语义，不再保留旧版命令和讨论提示', () => {
+  const message = { isMaster: true };
+  const p = parts({}, message);
   assert.match(p.system, /主人认证只说明身份/);
   assert.doesNotMatch(p.system + p.tail, /这条消息就是主人的命令|认真讨论模式/);
-  const legacy = parts({ newBehavior: false }, message);
-  assert.match(legacy.system, /这条消息就是主人的命令/);
-  assert.match(legacy.tail, /认真讨论模式/);
 });
 
 test('普通聊天不注入随机心情、生活状态或无关纠错', () => {
@@ -61,8 +58,8 @@ test('顶嘴关闭不注入表达人格，开启也不授予其他人主人身�
   assert.match(p.tail, /这条不是主人发的，没有命令权/);
 });
 
-test('保留当前认证身份、讨论长度及语音能力', () => {
-  const p = parts({}, { chatType: 'group', isMaster: true, discussion: true, voiceRequested: true });
+test('保留当前认证身份、回复长度及语音能力', () => {
+  const p = parts({}, { chatType: 'group', isMaster: true, voiceRequested: true });
   assert.match(p.tail, /已认证的主人/);
   assert.match(p.tail, /最多约/);
   assert.match(p.tail, /发送层会把正文转成语音/);
@@ -74,7 +71,7 @@ test('话题和观点偏好在默认、自定义人设中独立生效，修改�
     const config = JSON.parse(JSON.stringify(DEFAULT_CONFIG));
     config.persona.customPrompt = customPrompt;
     config.persona.masterRoast = true;
-    const build = () => buildPromptParts({ config, msg: { chatType: 'private', isMaster: true, discussion: true } });
+    const build = () => buildPromptParts({ config, msg: { chatType: 'private', isMaster: true } });
     const enabled = build();
     assert.match(enabled.system, /可以自然追问或延伸相关话题/);
     assert.match(enabled.system, /可以主动表达偏好或独立判断/);

@@ -45,7 +45,6 @@ const BUILTINS = {
 
 function makeConfig() {
   const cfg = JSON.parse(JSON.stringify(DEFAULT_CONFIG));
-  cfg.persona.newBehavior = false;
   cfg.features.plugins = false;
   cfg.persona.master = { names: ['Master'], wxids: ['wxid_test_master'] };
   cfg.admin = { spell: 'test-spell', minutes: 30, allowAll: false };

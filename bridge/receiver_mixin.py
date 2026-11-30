@@ -206,7 +206,7 @@ class ReceiverMixin:
             except Exception as _e:
                 G.log('图片密钥扫描护栏没装上（不影响其它识别）：', repr(_e))
             try:
-                from media_fallback import install_media_fallback
+                from compat.media_fallback import install_media_fallback
                 installed = install_media_fallback(dl, self.db, log=G.log, root_names=G.DB_ROOT_NAMES)
                 if installed:
                     G.log('图片目录兜底已就位（%d 处补丁）' % installed)

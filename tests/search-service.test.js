@@ -21,11 +21,11 @@ function fixture(route = {}) {
     }])),
     places: { geocodeCity: async () => null, ipCity: async () => '' },
   };
-  const run = (text, extra = {}) => search({ text, config: { semanticRoute: true, timeoutMs: 1000 }, ...extra }, deps);
+  const run = (text, extra = {}) => search({ text, config: { timeoutMs: 1000 }, ...extra }, deps);
   return { calls, deps, run };
 }
 
-test('路由完整意图直接驱动数据源，旧格式仍能回退规则', async () => {
+test('路由完整意图直接驱动数据源，旧格式仍能解析', async () => {
   const parsed = parseRoute('{"need":true,"kind":"weather","query":"北京 降水","city":"北京","timeRange":"tomorrow"}');
   assert.equal(parsed.kind, 'weather');
   assert.equal(parsed.timeRange, 'tomorrow');
@@ -42,7 +42,7 @@ test('API 开启时先走 API，成功就不再跑本地', async (t) => {
   const f = fixture();
   const api = t.mock.method(apiSearch, 'apiSearch', async () => evidence('deepseek'));
   const value = await f.run('查一下最新消息', {
-    config: { semanticRoute: true, timeoutMs: 1000, api: { enabled: true, providers: ['deepseek'] } },
+    config: { timeoutMs: 1000, api: { enabled: true, providers: ['deepseek'] } },
   });
   assert.equal(api.mock.callCount(), 1);
   assert.deepEqual(f.calls.map(x => x.method), []);
@@ -54,7 +54,7 @@ test('API 开启但没有结果时回退本地', async (t) => {
   const f = fixture();
   const api = t.mock.method(apiSearch, 'apiSearch', async () => result([], { status: 'failed', reason: 'no_results' }));
   const value = await f.run('查一下最新消息', {
-    config: { semanticRoute: true, timeoutMs: 1000, api: { enabled: true, providers: ['deepseek'] } },
+    config: { timeoutMs: 1000, api: { enabled: true, providers: ['deepseek'] } },
   });
   assert.equal(api.mock.callCount(), 1);
   assert.deepEqual(f.calls.map(x => x.method), ['searchResult']);
@@ -63,38 +63,31 @@ test('API 开启但没有结果时回退本地', async (t) => {
 
 test('空气质量、台风、远期和指定日期不拿今明天气冒充答案', async () => {
   for (const text of ['北京空气质量', '北京台风路径', '北京后天天气', '北京周末天气', '北京2027年1月1日天气']) {
-    const f = fixture({ kind: 'weather', city: '北京' });
+    const f = fixture({ kind: 'web', city: '北京', query: text });
     await f.run(text);
     assert.deepEqual(f.calls.map(x => x.method), ['searchResult'], text);
   }
 });
 
-test('模型明确要求普通检索时不再用关键词覆盖为热榜', async () => {
+test('模型明确要求普通检索时按路由结果执行', async () => {
   const f = fixture({ kind: 'web', site: 'weibo', query: '微博 某事件 热搜 原因' });
   await f.run('微博某事件为什么上热搜');
   assert.equal(f.calls[0].method, 'searchResult');
   assert.match(f.calls[0].args[0], /site:weibo\.com$/);
 });
 
-test('路由失败时具体主题新闻仍查主题，不取全站榜单', async () => {
+test('路由失败时不猜关键词，直接跳过搜索', async () => {
   const f = fixture({ need: false, failed: true });
-  await f.run('今天小米汽车的新闻有哪些');
-  assert.equal(f.calls[0].method, 'searchResult');
-  assert.match(f.calls[0].args[0], /小米汽车/);
+  const value = await f.run('今天小米汽车的新闻有哪些');
+  assert.equal(value.status, 'skipped');
+  assert.equal(value.reason, 'router_failed');
+  assert.equal(f.calls.length, 0);
 });
 
-test('问题地点优先于默认城市，无法解析也不偷偷换成默认城市', async () => {
-  const f = fixture({ kind: 'weather', query: '杭州 明天 天气' });
-  const place = { name: '杭州', latitude: 30, longitude: 120, timezone: 'Asia/Shanghai' };
-  f.deps.places.geocodeCity = async name => { assert.equal(name, '杭州'); return place; };
+test('模型给出的地点优先于配置城市', async () => {
+  const f = fixture({ kind: 'weather', city: '杭州', query: '杭州 明天 天气' });
   await f.run('杭州明天会下雨吗', { config: { city: '上海' } });
   assert.equal(f.calls[0].args[0], '杭州');
-  assert.equal(f.calls[0].args[1].place, place, '已解析地点不重复地理编码');
-  f.calls.length = 0;
-  f.deps.places.geocodeCity = async () => null;
-  await f.run('杭州明天会下雨吗', { config: { city: '上海' } });
-  assert.equal(f.calls[0].method, 'searchResult');
-  assert.doesNotMatch(f.calls[0].args[0], /上海/);
 });
 
 test('省略地点时使用配置或 IP，天气失败保留明天需求', async () => {
@@ -176,4 +169,60 @@ test('模型识别出的时间范围不会在改写查询后丢失', async () =>
   const f = fixture({ kind: 'web', timeRange: 'today', fresh: 'any', query: '发布会 新闻' });
   await f.run('今儿有什么发布会消息');
   assert.equal(f.calls[0].args[1].maxAgeDays, 2);
+});
+
+test('默认先让语义路由器判断，不靠关键词门禁拦截少见的说法', async () => {
+  const f = fixture({ need: true, query: '小蓝鲸 是什么梗' });
+  let routed = 0;
+  f.deps.route = async () => { routed++; return { need: true, query: '小蓝鲸 是什么梗', fresh: 'normal' }; };
+  const value = await search({ text: '小蓝鲸到底哪来的', config: { timeoutMs: 1000 } }, f.deps);
+  assert.equal(routed, 1);
+  assert.equal(value.status, 'ok');
+  assert.equal(f.calls[0].method, 'searchResult');
+});
+
+test('语义路由器明确说不用搜时，不再被正则关键词强行唤醒', async () => {
+  const f = fixture({ need: false });
+  f.deps.route = async () => ({ need: false, query: '', fresh: 'normal' });
+  const value = await search({ text: '最新显卡多少钱，但只是在开玩笑', config: { timeoutMs: 1000 } }, f.deps);
+  assert.equal(value.status, 'skipped');
+  assert.equal(value.reason, 'router_not_needed');
+  assert.equal(f.calls.length, 0);
+});
+
+test('模型问时间时由搜索 Agent 返回本地系统时间，不跑网络', async () => {
+  const f = fixture({ need: true, kind: 'time', query: '当前时间' });
+  const value = await search({
+    text: '现在几点了',
+    now: new Date('2026-12-01T04:05:00Z'),
+    timeZone: 'Asia/Shanghai',
+    config: { timeoutMs: 1000, searchPolicy: { mode: 'deepseek-native' } },
+  }, f.deps);
+  assert.equal(value.status, 'ok');
+  assert.equal(value.kind, 'time');
+  assert.match(value.text, /2026年12月1日 周二 12:05/);
+  assert.equal(f.calls.length, 0);
+});
+
+test('模型问城市时由搜索 Agent 返回路由收到的已知城市', async () => {
+  const f = fixture({ need: true, kind: 'place', city: '杭州', query: '当前城市' });
+  const value = await search({
+    text: '你现在在哪个城市',
+    config: { timeoutMs: 1000, searchPolicy: { mode: 'deepseek-native' } },
+  }, f.deps);
+  assert.equal(value.status, 'ok');
+  assert.equal(value.kind, 'place');
+  assert.match(value.text, /杭州/);
+  assert.equal(f.calls.length, 0);
+});
+
+test('原生搜索模型遇到普通网页问题时交给原生工具，不跑独立搜索', async () => {
+  const f = fixture({ need: true, kind: 'web', query: '最新显卡价格' });
+  const value = await search({
+    text: '显卡现在多少钱',
+    config: { timeoutMs: 1000, searchPolicy: { mode: 'deepseek-native' } },
+  }, f.deps);
+  assert.equal(value.status, 'skipped');
+  assert.equal(value.reason, 'native_search_available');
+  assert.equal(f.calls.length, 0);
 });

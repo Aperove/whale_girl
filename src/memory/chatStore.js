@@ -49,7 +49,6 @@ function defaultState() {
     lastReplyAt: 0,
     consecutiveReplies: 0,
     adminUntil: 0,
-    discussUntil: 0,
     engagedUntil: 0,
     engagedBy: '',
     silentUntil: 0,

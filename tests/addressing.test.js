@@ -70,7 +70,7 @@ test('群里句尾叫她，会真的接话', async () => {
   cleanup();
 });
 
-test('被骂但没 @，只要她刚说过话就回怼', async () => {
+test('被骂但没 @，只要她刚说过话就正常回应', async () => {
   const { bot, cleanup } = makeBot();
   // 先让她在群里说一句，制造「刚说过话」的上下文
   const first = await bot.decide(g('@鲸鲸 在吗', { atMe: true }));

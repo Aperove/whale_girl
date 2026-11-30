@@ -539,6 +539,10 @@ class DeepSeekClient {
     return this.supportsNativeProtocol() && String(this.model || '').trim().toLowerCase() === 'deepseek-flash';
   }
 
+  supportsNativeReadUrl() {
+    return this.supportsWebSearch();
+  }
+
   formatTurns(turns = [], latestReminder) {
     const source = Array.isArray(turns) ? turns.slice() : [];
     if (latestReminder && source.length && source[source.length - 1]?.role === 'user') {

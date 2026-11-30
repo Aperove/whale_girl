@@ -233,7 +233,7 @@ test('实现开关唯一收纳到设置高级组，已有专页能力不再重�
   assert.doesNotMatch(settings, /Path = "features\.(stickers|plugins|javascriptPlugins)"/);
 });
 
-test('所有人设可编辑和打包分享，新版开关默认打开，说明默认折叠', () => {
+test('所有人设可编辑和打包分享，不再显示新旧版行为开关', () => {
   const xaml = readLauncher('Views/PersonaPage.xaml');
   const code = readLauncher('Views/PersonaPage.xaml.cs');
   const dialog = readLauncher('AppDialog.cs');
@@ -248,9 +248,8 @@ test('所有人设可编辑和打包分享，新版开关默认打开，说明�
   assert.match(code, /\/api\/persona\/preset\/rename/, '改名要走预设重命名接口');
   assert.match(code, /\/api\/persona\/preset\/delete/, '删除要走预设删除接口');
   assert.doesNotMatch(code, /_locked|ApplyPersonaEditState/);
-  assert.match(xaml, /x:Name="ChkNewBehavior"[^>]*IsChecked="True"/);
-  assert.match(xaml, /小贴士 · 新旧版区别" IsExpanded="False"/);
-  assert.match(code, /newBehavior = ChkNewBehavior\.IsChecked == true/);
+  assert.doesNotMatch(xaml, /ChkNewBehavior|小贴士 · 新旧版区别|新版人设行为/);
+  assert.doesNotMatch(code, /ChkNewBehavior|newBehavior/);
   assert.match(xaml, /Content="打包分享".*Click="OnExportPersona"/);
   assert.match(xaml, /Content="仅分享提示词".*Click="OnExportPrompt"/);
   assert.match(code, /OnExportPrompt[\s\S]*ExportPersonaAsync\(true\)/);

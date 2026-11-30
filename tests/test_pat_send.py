@@ -234,15 +234,22 @@ class PatSendTests(unittest.TestCase):
 
     # ---- 契约 2：判行探测期间不能占着全局 send_lock ----
     def test_row_probe_does_not_hold_the_global_send_lock(self):
+        probe_started = threading.Event()
         release = threading.Event()
         u = _FakeUIA()
         bridge = _new_bridge(u, self.logs)
-        bridge._pat_friend_row = lambda uu: (release.wait(60), None)[1]
+
+        def blocked_row(_uia):
+            probe_started.set()
+            release.wait(60)
+            return None
+
+        bridge._pat_friend_row = blocked_row
         worker = threading.Thread(target=lambda: bridge.send_pat('目标昵称', 'peer_wxid'),
                                   name='pat-under-test', daemon=True)
         worker.start()
         try:
-            time.sleep(1.0)
+            self.assertTrue(probe_started.wait(3), '判行探测没有进入，测试无法验证锁状态')
             got = bridge.send_lock.acquire(timeout=0.5)
             if got:
                 bridge.send_lock.release()

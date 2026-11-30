@@ -37,12 +37,12 @@ test('a later successful command never replaces an earlier failed command', () =
   assert.deepEqual(result.tasks[0].commands.map((c) => c.exitCode), [23, 0]);
 });
 
-test('local and CI use the same ordered required tasks, including every C# project', () => {
-  const { loadPlan, validatePlan, ciTaskIds } = require(runner);
+test('local keeps every C# project while CI uses the ordered required tasks', () => {
+  const { loadPlan, validatePlan, ciTaskIds, ciPlanTaskIds } = require(runner);
   const plan = loadPlan(ROOT);
   assert.deepEqual(validatePlan(plan, ROOT), []);
   const workflow = fs.readFileSync(path.join(ROOT, '.github/workflows/tests.yml'), 'utf8');
-  assert.deepEqual(ciTaskIds(workflow), plan.tasks.map((t) => t.id));
+  assert.deepEqual(ciTaskIds(workflow), ciPlanTaskIds(plan));
   const local = fs.readFileSync(path.join(ROOT, 'scripts/ci-local.ps1'), 'utf8');
   assert.match(local, /scripts[\\/]test-tasks\.js/);
   assert.doesNotMatch(local, /function Step\(/);
@@ -62,7 +62,7 @@ test('local and CI use the same ordered required tasks, including every C# proje
   assert.match(workflow, /name: 测试 \/ 分层 \/ 编译/);
   assert.match(workflow, /needs: \[checks\]/);
   assert.match(workflow, /if: always\(\)/);
-  for (const task of plan.tasks) {
+  for (const task of plan.tasks.filter((task) => task.ci !== false)) {
     const command = `run: node scripts/test-tasks.js --task ${task.id} `;
     const offset = workflow.indexOf(command);
     const step = workflow.slice(workflow.lastIndexOf('      - name:', offset), offset);

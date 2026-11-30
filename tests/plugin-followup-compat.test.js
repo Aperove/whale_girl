@@ -108,7 +108,6 @@ function installPlugin(root, id, manifest, wasmFile) {
 
 function makeConfig(root) {
   const config = JSON.parse(JSON.stringify(DEFAULT_CONFIG));
-  config.persona.newBehavior = false;
   config.features.plugins = false;
   config.persona.master = { names: ['Master'], wxids: ['wxid_test_master'] };
   config.admin = { spell: 'test-spell', minutes: 30, allowAll: false };

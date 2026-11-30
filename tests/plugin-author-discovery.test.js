@@ -12,16 +12,17 @@ const skillUrl = `https://github.com/Banan1cee/whale-girl-plugins/tree/main/${sk
 
 async function main() {
   const guide = read('docs/插件作者入门.md');
-  for (const file of ['AGENTS.md', 'docs/插件作者入门.md']) {
-    assert.ok(read(file).includes(skillPath), `${file} 缺少正式 skill 路径`);
-  }
+  assert.ok(guide.includes(skillPath), '作者入门缺少正式 skill 路径');
+  assert.doesNotMatch(read('AGENTS.md'), /whale-plugin-author|插件任务入口/);
   assert.match(guide, /不覆盖|不要覆盖/);
-  assert.match(guide, /不自动安装|不安装或启用/);
+  assert.match(guide, /skill-installer/);
+  assert.match(guide, /只安装 skill/);
+  assert.doesNotMatch(guide, /whale-plugin\/1|插件协议|npm run plugin/);
   assert.match(read('README.md'), /docs\/插件作者入门\.md/);
-  assert.match(read('docs/README.zh-CN.md'), /交给 AI|AI 制作/);
+  assert.match(read('docs/README.zh-CN.md'), /下载官方插件作者 skill/);
   assert.match(read('launcher/WhaleLauncher.csproj'), /插件作者入门\.md.*WhaleLauncher\.PluginAuthorGuide\.md/);
   assert.match(read('launcher/Views/PluginMarketPage.xaml.cs'), /OnAuthorGuide[^\n]*ShowGuide\("PluginAuthorGuide"\)/);
-  assert.match(read('launcher/Views/PluginMarketPage.xaml'), /插件作者入门.*AI|AI.*插件作者入门/);
+  assert.match(read('launcher/Views/PluginMarketPage.xaml'), /下载插件作者 Skill/);
 
   const output = fs.mkdtempSync(path.join(os.tmpdir(), 'whale-author-discovery-'));
   const latest = { tag_name: 'v4.2.1', published_at: '2026-11-28T00:00:00Z', assets: [] };

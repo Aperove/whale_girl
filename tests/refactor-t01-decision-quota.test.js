@@ -191,10 +191,10 @@ test('cancellation discards a late model result and releases exactly one slot', 
   assert.equal(f.bot.globalReplyTimes.length, 30);
 });
 
-test('normal denied decisions do not apply speculative engagement or consent effects', async t => {
+test('normal denied decisions do not apply speculative engagement effects', async t => {
   for (const kind of ['global', 'session', 'plugin-empty', 'muted', 'plugin-skip']) {
     const f = fixture(t);
-    const msg = message('effects-' + kind, { atMe: true, text: '可以骂我' });
+    const msg = message('effects-' + kind, { atMe: true, text: '在吗' });
     const current = state(f, msg);
     if (kind === 'global') f.bot.globalReplyTimes = Array(30).fill(f.now());
     if (kind === 'session') current.replyTimes = Array(30).fill(f.now());
@@ -204,7 +204,7 @@ test('normal denied decisions do not apply speculative engagement or consent eff
     const before = structuredClone(current);
     const d = await f.bot.decide(msg);
     assert.equal(d.action, 'ignore', kind);
-    for (const field of ['engagedUntil', 'engagedBy', 'silentUntil', 'consent']) assert.deepEqual(current[field], before[field], kind + ':' + field);
+    for (const field of ['engagedUntil', 'engagedBy', 'silentUntil']) assert.deepEqual(current[field], before[field], kind + ':' + field);
   }
 });
 
@@ -240,7 +240,7 @@ test('silent/muted/plugin and early reminder/dismiss/admin lane precedence remai
   for (const [kind, expectedAction, expectedReason] of [
     ['silent-peer', 'ignore', 'silent'], ['silent-owner', 'reply', 'addressed'],
     ['muted-owner', 'ignore', 'muted'], ['plugin-wake-muted', 'ignore', 'muted'],
-    ['dismiss', 'reply', 'dismissed'], ['reminder', 'reply', 'reminder_list'], ['admin', 'command', 'admin'],
+    ['dismiss', 'ignore', 'dismissed'], ['reminder', 'reply', 'reminder_list'], ['admin', 'command', 'admin'],
     ['admin-peer', 'ignore', 'muted'],
   ]) {
     const f = fixture(t);
@@ -263,7 +263,6 @@ test('silent/muted/plugin and early reminder/dismiss/admin lane precedence remai
     assert.equal(result.action, expectedAction, kind); assert.equal(result.reason, expectedReason, kind);
     if (kind === 'admin') assert.equal(result.commandType, 'admin');
     if (kind === 'admin-peer') {
-      assert.equal(result.msg.newPersonaBehavior, true);
       assert.equal(result.commandType, undefined);
     }
     if (['dismiss', 'reminder', 'admin'].includes(kind)) assert.ok(!f.hooks.includes('chat.generate@1') && !f.hooks.includes('chat.handle@1'), kind);

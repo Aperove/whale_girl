@@ -1,16 +1,16 @@
 # -*- coding: utf-8 -*-
 """`python -m bridge` 入口。
 
-把 bridge/ 和 examples/ 都放进 sys.path：
-  - bridge/    -> engine 本体
-  - examples/  -> media_fallback 等薄模块
+把 bridge/ 和 bridge/compat/ 放进 sys.path：
+  - bridge/         -> engine 本体
+  - bridge/compat/  -> uia_compat / media_fallback
 """
 
 import os
 import sys
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-for _p in (os.path.join(_ROOT, "bridge"), os.path.join(_ROOT, "examples")):
+for _p in (os.path.join(_ROOT, "bridge"), os.path.join(_ROOT, "bridge", "compat")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 

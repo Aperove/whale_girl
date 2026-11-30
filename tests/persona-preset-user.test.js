@@ -41,26 +41,23 @@ const post = async (app, route, body) => {
 };
 const get = async (app, route) => (await fetch(app.url + route)).json();
 
-test('人设模式默认开启，关闭后离线重读和切换预设都保留；内置人设可原位修改', async (t) => {
+test('人设修改离线重读和切换预设都会保留；内置人设可原位修改', async (t) => {
   const app = await boot(t);
   const route = '/api/persona';
   const first = await get(app, route);
-  assert.equal(first.persona.newBehavior, true);
+  assert.equal(Object.hasOwn(first.persona, 'newBehavior'), false);
   const builtins = (await get(app, '/api/persona/presets')).presets.filter(x => x.source === 'builtin');
   assert.ok(builtins.length >= 2);
   const originalFile = path.join(app.root, 'assets', 'personas', builtins[0].file);
   const original = fs.readFileSync(originalFile, 'utf8');
   assert.equal((await post(app, '/api/persona/preset', { id: builtins[0].id })).ok, true);
-  const edited = await post(app, route, { newBehavior: false, customPrompt: '用更平静的方式说话。' });
+  const edited = await post(app, route, { customPrompt: '用更平静的方式说话。' });
   assert.equal(edited.ok, true, edited.error);
-  assert.equal(edited.persona.newBehavior, false);
   assert.deepEqual(edited.warnings, []);
-  assert.equal(readSnapshot(app.root, {})[route].persona.newBehavior, false);
   assert.equal((await post(app, '/api/persona/preset', { id: builtins[1].id })).ok, true);
   assert.equal((await post(app, '/api/persona/preset', { id: builtins[0].id })).ok, true);
   const reapplied = (await get(app, route)).persona;
   assert.equal(reapplied.customPrompt, '用更平静的方式说话。');
-  assert.equal(reapplied.newBehavior, false);
   assert.equal(fs.readFileSync(originalFile, 'utf8'), original);
 });
 

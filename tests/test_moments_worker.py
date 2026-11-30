@@ -13,7 +13,7 @@ from send_state import SEND_STATE, _SendStateScope
 
 
 class WorkerTests(unittest.TestCase):
-    def test_embedded_entry_resolves_both_bridge_and_examples_modules(self):
+    def test_embedded_entry_resolves_bridge_and_compat_modules(self):
         from importlib.machinery import PathFinder
         bridge = str(Path(__file__).resolve().parents[1] / 'bridge')
         with patch.object(sys, 'path', [bridge]):

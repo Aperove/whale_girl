@@ -9,7 +9,7 @@ const { assemblePrompt } = require('./support/prompt');
 
 const config = {
   ...DEFAULT_CONFIG,
-  persona: { ...DEFAULT_CONFIG.persona, newBehavior: false, name: '鲸鲸', aliases: ['鲸鲸', '鲸娘', '小鲸'], ownerName: '主人', master: { names: ['Master'], wxids: ['wxid_test_master'] } },
+  persona: { ...DEFAULT_CONFIG.persona, name: '鲸鲸', aliases: ['鲸鲸', '鲸娘', '小鲸'], ownerName: '主人', master: { names: ['Master'], wxids: ['wxid_test_master'] } },
   chat: { ...DEFAULT_CONFIG.chat },
 };
 
@@ -199,8 +199,8 @@ test('主人设定：Master 被当成唯一的主人/家人', () => {
     now: new Date('2024-05-01T14:30:00'),
   }).prompt;
   assert.match(sys, /【主人】/);
-  assert.match(sys, /唯一|主人/);
-  assert.match(sys, /父母|养大/);
+  assert.match(sys, /主人认证只说明身份/);
+  assert.doesNotMatch(sys, /父母|养大|无条件执行/);
 
   const other = assemblePrompt({
     config,
@@ -245,14 +245,14 @@ test('别名是其他昵称的前缀时不能误删', () => {
   assert.equal(plainOther.text, '小鲸鱼好可爱');
 });
 
-test('认真讨论保留观点要求，但不绕过私聊字数设置', () => {
+test('认真问题按需要展开，但不绕过私聊字数设置', () => {
   const sys = assemblePrompt({
     config,
-    msg: { chatType: 'private', senderName: '小海', discussion: true },
+    msg: { chatType: 'private', senderName: '小海' },
     now: new Date('2024-05-01T14:30:00'),
   }).prompt;
-  assert.match(sys, /认真讨论模式/);
-  assert.match(sys, /说清观点和必要理由/);
+  assert.match(sys, /认真问题按需要展开/);
+  assert.doesNotMatch(sys, /认真讨论模式/);
   assert.match(sys, new RegExp(`最多约 ${config.chat.privateMaxChars} 字`));
   const plain = assemblePrompt({
     config,
@@ -299,22 +299,6 @@ test('吵架大赛预设存在，且能切过去（火力全开但不碰四条�
     await inst.close();
     fs2.rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 80 });
   }
-});
-
-test('吵架大赛模式用加辣回怼库，普通模式不受影响', () => {
-  const persona = require('../src/persona');
-  const fightCfg = { persona: { sourcePreset: 'persona-fight' } };
-  const normalCfg = { persona: { sourcePreset: 'persona-v3' } };
-  const fightLines = [];
-  const normalLines = [];
-  for (let i = 0; i < 60; i += 1) {
-    fightLines.push(persona.clapbackPick(['重', '爹味', '反问'], () => i / 60, fightCfg));
-    normalLines.push(persona.clapbackPick(['重', '爹味', '反问'], () => i / 60, normalCfg));
-  }
-  // 加辣库里存在默认库没有的狠句
-  assert.ok(fightLines.some((l) => /脑子|废物|小丑|爹|破防/.test(l)), '吵架模式要能取到加辣台词');
-  assert.ok(normalLines.every((l) => !/你妈生你的时候|我他妈|杂碎/.test(l)), '普通模式不能出现加辣库的句子');
-  assert.notDeepEqual(fightLines.slice(0, 5), normalLines.slice(0, 5), '两个模式的台词池应该不同');
 });
 
 test('吵架预设支持「一句话一条」：maxBubbles 会写进 config.chat', async () => {

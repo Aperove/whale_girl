@@ -15,7 +15,7 @@ const path = require('node:path');
 const { main, validateFeed } = require('../scripts/announce.js');
 
 const ROOT = path.resolve(__dirname, '..');
-const SAMPLE = path.join(ROOT, 'examples', 'announcements-sample.json');
+const SAMPLE = path.join(ROOT, 'tests', 'fixtures', 'announcements-sample.json');
 const quiet = { log() {}, warn() {}, error() {} };
 
 function withDir(run) {

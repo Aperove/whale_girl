@@ -2,7 +2,7 @@
 
 function createPromptStage({ persona, features, envInfo, memoryBudget, momentsIntent, separateReplyRe, describeError }) {
   return async function buildPromptDecision(bot, input) {
-    const { msg, key, clean, atMe, isGroup, isMaster, mentionedNames, voiceRequested, now, nowMs, session, profile, displayName, appended, triggerResult, linkText, discussion, state, relationsOn, modelInfo, trimScale } = input;
+    const { msg, key, clean, atMe, isGroup, isMaster, mentionedNames, voiceRequested, now, nowMs, session, profile, displayName, appended, triggerResult, linkText, state, relationsOn, modelInfo, trimScale } = input;
     // mem 必须可重新赋值：超硬上限时会原地换成「没有记忆块」的版本（见下面 catch）。
     // 从 input 解构成 const 会让那次赋值抛 TypeError，结果整条消息被当成超预算拒掉。
     let mem = input.mem;
@@ -65,7 +65,7 @@ function createPromptStage({ persona, features, envInfo, memoryBudget, momentsIn
     // （心情、说话人、字数、@、梗、联网资料、动作账本……），前缀缓存才不会被每轮打断。
     const promptParts = persona.buildPromptParts({
       config: bot.config,
-      msg: { ...msg, senderName: displayName, chatTitle: msg.chatTitle || session.title, isMaster, atMe, addressedToBot: Boolean(atMe || msg.replyToBot), mentionedNames, groupParticipants, linkText, discussion, groupStyleText, voiceRequested, replyToName: msg.replyToName, ts: nowMs },
+      msg: { ...msg, senderName: displayName, chatTitle: msg.chatTitle || session.title, isMaster, atMe, addressedToBot: Boolean(atMe || msg.replyToBot), mentionedNames, groupParticipants, linkText, groupStyleText, voiceRequested, replyToName: msg.replyToName, ts: nowMs },
       profile,
       // 记忆不再进 system：人物卡/事件/摘要统一放最后一条 user 消息（mem.block）
       notes: [],

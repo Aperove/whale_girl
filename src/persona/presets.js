@@ -253,7 +253,7 @@ function fromConfig(config) {
     opinions: p.opinions !== false,
   };
   if (!['关', '少', '正常', '多'].includes(out.emoji)) out.emoji = '正常';
-  for (const key of ['privateMaxChars', 'groupMaxChars', 'historyTurns', 'groupHistoryTurns', 'maxBubbles', 'discussionMaxChars', 'emojiChance']) {
+  for (const key of ['privateMaxChars', 'groupMaxChars', 'historyTurns', 'groupHistoryTurns', 'maxBubbles', 'emojiChance']) {
     const n = Number(c[key]);
     if (Number.isFinite(n) && n >= 0) out[key] = n;
   }
@@ -440,7 +440,7 @@ function toPatch(preset) {
   if (preset.groupHistoryTurns) patch.groupHistoryTurns = Math.max(2, Math.min(100, Number(preset.groupHistoryTurns)));
   if (preset.maxBubbles) patch.maxBubbles = Math.max(1, Math.min(8, Number(preset.maxBubbles)));
   const portable = portableFields(preset, { local: true });
-  for (const key of ['ownerName', 'aliases', 'masterRoast', 'proactive', 'opinions', 'emojiChance', 'discussionMaxChars']) {
+  for (const key of ['ownerName', 'aliases', 'masterRoast', 'proactive', 'opinions', 'emojiChance']) {
     if (Object.hasOwn(portable, key)) patch[key] = portable[key];
   }
   // 新包允许显式空值，切换时不能残留上一份人设的正文与外观。

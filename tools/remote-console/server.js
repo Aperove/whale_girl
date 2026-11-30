@@ -21,7 +21,7 @@ const assets = new Map([
 const identityFields = new Map([
   ['name', 40], ['age', 24], ['job', 80], ['appearance', 400],
   ['personality', 500], ['background', 1000], ['customPrompt', 24000],
-  ['newBehavior', true], ['proactive', false], ['opinions', false], ['masterRoast', false], ['ownerName', 80],
+  ['proactive', false], ['opinions', false], ['masterRoast', false], ['ownerName', 80],
 ]);
 
 const settings = new Map([

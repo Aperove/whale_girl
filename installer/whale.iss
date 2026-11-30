@@ -98,9 +98,8 @@ Source: "..\docs\NOTICE.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "..\src\*"; DestDir: "{app}\src"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "__pycache__\*,*.pyc"
 Source: "..\bridge\*"; DestDir: "{app}\bridge"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "__pycache__\*,*.pyc"
 Source: "..\assets\personas\*"; DestDir: "{app}\assets\personas"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "persona-fight.json,persona-tieba.json"
-Source: "..\assets\*.txt"; DestDir: "{app}\assets"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "clapback-fight.txt"
+      Source: "..\assets\*.txt"; DestDir: "{app}\assets"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\assets\stickers\*"; DestDir: "{app}\assets\stickers"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "..\examples\*"; DestDir: "{app}\examples"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "__pycache__\*,*.pyc"
 Source: "..\tools\remote-console\1 - 下载或安装 Tailscale.cmd"; DestDir: "{app}\手机远程控制"; Flags: ignoreversion; Tasks: phoneconsole
 Source: "..\tools\remote-console\2 - 一键打开控制台.cmd"; DestDir: "{app}\手机远程控制"; Flags: ignoreversion; Tasks: phoneconsole
 Source: "..\tools\remote-console\3 - 一键复制手机访问地址.cmd"; DestDir: "{app}\手机远程控制"; Flags: ignoreversion; Tasks: phoneconsole
@@ -132,6 +131,13 @@ Filename: "{app}\{#AppExe}"; Description: "启动{#AppName}"; Flags: postinstall
 [UninstallDelete]
 ; 安装标记只在安装目录存在；卸载时清掉，避免残留目录被误认成安装态。
 Type: files; Name: "{app}\.whale-installed.json"
+; 安装时排除了 __pycache__，运行时又会生成其他文件；卸载器不认安装清单外的东西，
+; 所以应用自有代码、资源和 runtime 目录必须在卸载时递归清理。
+Type: filesandordirs; Name: "{app}\runtime"
+Type: filesandordirs; Name: "{app}\bridge"
+Type: filesandordirs; Name: "{app}\examples"
+Type: filesandordirs; Name: "{app}\src"
+Type: filesandordirs; Name: "{app}\assets"
 ; 安装目录内的 data 属于用户数据：卸载时保留，只清运行时垃圾
 Type: filesandordirs; Name: "{app}\data\media-cache"
 ; .NET 运行时安装包（约 60MB）在安装目录里留着，用户重装/修复时还能手动再跑；

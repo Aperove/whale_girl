@@ -77,7 +77,7 @@ class BridgeStartupReadyTests(unittest.TestCase):
         app = (root / 'bridge' / 'app.py').read_text(encoding='utf-8')
         code = [line for line in app.splitlines() if not line.lstrip().startswith('#')]
         self.assertFalse([line for line in code if 'WHALE_STEPLOG' in line], '启动流程不再默认打开逐步日志')
-        compat = (root / 'examples' / 'uia_compat.py').read_text(encoding='utf-8')
+        compat = (root / 'bridge' / 'compat' / 'uia_compat.py').read_text(encoding='utf-8')
         self.assertIn('os.environ.get("WHALE_STEPLOG")', compat, '逐步日志仍要能按需打开')
         self.assertIn('"since": 0.0', compat, '步骤与耗时始终记录，供卡死时排查')
 

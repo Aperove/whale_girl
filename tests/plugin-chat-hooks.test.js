@@ -13,7 +13,6 @@ const { submittedForDispatch } = require('../src/app');
 
 function makeConfig() {
   const cfg = JSON.parse(JSON.stringify(DEFAULT_CONFIG));
-  cfg.persona.newBehavior = false;
   cfg.features.plugins = false;
   cfg.persona.master = { names: ['Master'], wxids: ['wxid_test_master'] };
   cfg.admin = { spell: 'test-spell', minutes: 30, allowAll: false };
@@ -256,8 +255,8 @@ test('chat.generate builtin 回退纯 [[pat]] 仍只拍一次，不误调第二�
   const { bot, cleanup } = makeBot({ mock: false });
   try {
     let modelCalls = 0;
-    bot.llm.complete = async () => {
-      modelCalls += 1;
+    bot.llm.complete = async ({ purpose } = {}) => {
+      if (purpose === 'chat') modelCalls += 1;
       return '[[pat]]';
     };
     bot.capabilities = {

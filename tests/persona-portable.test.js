@@ -33,7 +33,7 @@ const fields = {
   background: '', customPrompt: '', ownerName: '老大', aliases: ['小鱼儿'],
   masterRoast: true, proactive: false, opinions: false, emoji: '少', emojiChance: 0.8,
   privateMaxChars: 188, groupMaxChars: 88, historyTurns: 350, groupHistoryTurns: 250,
-  maxBubbles: 4, discussionMaxChars: 600,
+  maxBubbles: 4,
 };
 
 test('单文件完整保存表达设置，导出白名单不包含账号与运行配置', async t => {

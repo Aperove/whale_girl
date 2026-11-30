@@ -1,8 +1,8 @@
 'use strict';
 
 // 只暂存普通回复路径会写的字段；旁听、去重、提醒和管理员路径不回滚。
-const FIELDS = ['silentUntil', 'engagedUntil', 'engagedBy', 'consent', 'discussUntil', 'seriousByUser'];
-const MAP_FIELDS = new Set(['consent', 'seriousByUser']);
+const FIELDS = ['silentUntil', 'engagedUntil', 'engagedBy', 'seriousByUser'];
+const MAP_FIELDS = new Set(['seriousByUser']);
 const copy = value => value === undefined ? undefined : structuredClone(value);
 
 function draftReplyState(state) {

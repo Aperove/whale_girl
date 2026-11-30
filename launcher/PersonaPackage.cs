@@ -21,7 +21,7 @@ internal static class PersonaPackage
     {
         ["age"] = (1,120), ["privateMaxChars"] = (40,800), ["groupMaxChars"] = (20,300),
         ["historyTurns"] = (4,400), ["groupHistoryTurns"] = (2,300), ["maxBubbles"] = (1,8),
-        ["discussionMaxChars"] = (20,4000), ["emojiChance"] = (0,1)
+        ["emojiChance"] = (0,1)
     };
 
     internal static Dictionary<string, object> Read(JsonElement data)

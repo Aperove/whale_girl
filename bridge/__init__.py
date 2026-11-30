@@ -4,7 +4,7 @@
 入口：
 
     python -m bridge
-    python examples/wechatauto_bridge.py    # 兼容旧路径的薄壳
+    python bridge/__main__.py
 
 运行时已拆成：
 - `engine.py`：模块级配置、兼容函数、`main()` 转发；
