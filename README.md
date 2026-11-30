@@ -86,6 +86,10 @@ Most settings live in the launcher's **Settings** page. Advanced users can edit 
 
 The full field list is in [`docs/设置说明.md`](docs/设置说明.md). Owner and admin rules are explained there as well.
 
+## Make a plugin with AI
+
+Use the official [whale-plugin-author skill](https://github.com/Banan1cee/whale-girl-plugins/tree/main/scripts/skills/whale-plugin-author) with a coding AI. The [author guide](docs/插件作者入门.md) includes an installation prompt, scope and permission boundaries. Start with the lowest sufficient level; installing a skill does not install or enable a Whale Girl plugin. The launcher exposes the same guide under **Plugin market → Documents → Plugin author guide**.
+
 ## Documentation
 
 Current documentation is listed below. Superseded 4.0 plans and audit snapshots have been removed; use Git history for historical source and [CHANGELOG](docs/CHANGELOG.md) for release history.

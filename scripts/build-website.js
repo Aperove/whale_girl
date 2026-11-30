@@ -282,9 +282,23 @@ function pluginCards(plugins, prefix = './') {
   return `<div class="plugin-grid" data-motion-list>${plugins.map((item, index) => `<article class="plugin-card" data-filter-item data-order="${index}" data-name="${e(item.Name)}" data-author="${e(item.Author)}" data-kind="${pluginKind(item)}" data-search="${e([item.Name, item.Id, item.Author, item.Description].join(' '))}"><div class="card-top"><span class="plugin-emblem" aria-hidden="true">${pluginKind(item) === 'persona' ? 'P' : 'W'}<i></i></span><span class="tag">${kinds[pluginKind(item)]}</span><span class="plugin-api">等级 ${e(String(item.Level ?? "-"))}</span></div><h${prefix === './' ? '2' : '3'}><a href="${prefix}${item.Id}/">${e(item.Name)}</a></h${prefix === './' ? '2' : '3'}><p class="plugin-id">${e(item.Id)}</p><p class="plugin-description">${e(item.Description)}</p><dl class="plugin-meta"><div><dt>作者</dt><dd>${e(item.Author)}</dd></div><div><dt>版本</dt><dd>${e(item.Version)}</dd></div><div><dt>最低客户端</dt><dd>${e(item.MinAppVersion)}</dd></div></dl><a class="text-link" href="${prefix}${item.Id}/">了解与下载 <span aria-hidden="true">↗</span></a></article>`).join('')}</div>`;
 }
 
+function pluginAuthorEntry() {
+  const prompt = "从 Banan1cee/whale-girl-plugins 的 scripts/skills/whale-plugin-author 安装鲸鲸插件作者 skill。\n先解析 main 的完整提交并记录，优先使用现有 skill-installer，不覆盖已有版本，不安装或启用任何插件。\n安装后用 $whale-plugin-author 帮我制作：【填写你的需求】。\n先明确制作范围，优先 0–3 级，必要能力确实不足才用 4 级；4 级仍不足时才定向调查源码，不擅自修改宿主。\n交付源码、构建方式、测试、安装 ZIP、权限说明和未验证事项，不自动真实发送或投稿。";
+  return `<section id="author-skill" class="page-section author-skill" aria-labelledby="author-skill-title">
+    <div><h2 id="author-skill-title">让 AI 帮你制作插件。</h2><p>把需求交给编码 AI，用官方 whale-plugin-author 从模板开始，完成构建、测试和打包。默认不需要下载鲸鲸宿主源码。</p>
+    <p>优先 0–3 级，必要能力不足才用 4 级；4 级仍不足，先列缺口再定向调查，不擅自修改宿主。</p>
+    <div class="inline-links">${link('https://github.com/Banan1cee/whale-girl-plugins/tree/main/scripts/skills/whale-plugin-author', '查看官方 Skill')}${link(`${APP}/blob/main/docs/插件作者入门.md`, '阅读作者入门')}</div></div>
+    <div class="author-skill-start"><h3>复制提示词，填写你的需求。</h3><p>Skill 是编码 AI 的作者工具，不是安装到鲸鲸的插件。需支持文件和构建工具的编码 AI；不是给聊天机器人发消息。</p>
+    <details open><summary>安装与制作提示词</summary><pre id="author-skill-prompt">${e(prompt)}</pre></details>
+    <button type="button" class="button secondary" data-copy-prompt="author-skill-prompt" hidden>复制安装与制作提示词</button><p class="copy-status" data-copy-status role="status" aria-live="polite"></p>
+    <p>只制作，不自动启用、真实发送或投稿。whale-plugin/1 需 4.3.0 及兼容客户端，正式发行以<a href="../downloads/">下载中心</a>为准。</p></div>
+  </section><script src="../author-skill.js" defer></script>`;
+}
+
 function pluginsPage(plugins, data) {
   const categories = [['', '全部插件'], ...Object.entries(kinds)];
   return intro('DISCOVER / COMMUNITY PLUGINS', '给鲸鲸，更多可能。', '人设、工具与消息扩展。找到适合自己的那一款，在桌面客户端中安装与管理。')
+    + pluginAuthorEntry()
     + `<div class="catalog-layout"><aside class="catalog-sidebar"><p class="eyebrow">EXPLORE</p><h2>插件市场 <span>${plugins.length}</span></h2><div class="category-choices">${categories.map(([key, label]) => `<button type="button" data-kind-choice="${key}" aria-pressed="${key === ''}"><span>${label}</span><span>${key ? plugins.filter(item => pluginKind(item) === key).length : plugins.length}</span></button>`).join('')}</div><div class="sidebar-note"><span class="live-dot"></span> 同一来源快照<p>版本、作者与下载包均可追溯；收录不等于安全保证。</p></div>${link(`${MARKET}/blob/main/README.md`, '提交你的插件')}</aside><section class="catalog-content" aria-label="插件目录">`
     + searchFilters('搜索插件', '名称、用途、作者或插件 ID', selectFilter('插件类型', 'kind', Object.entries(kinds)) + '<label>排序<select data-sort><option value="catalog">目录顺序</option><option value="name">名称 A–Z</option><option value="author">作者 A–Z</option></select></label>')
     + (plugins.length ? pluginCards(plugins) : '<p class="empty-state">暂时没有已收录插件，欢迎提交你的作品。</p>')
