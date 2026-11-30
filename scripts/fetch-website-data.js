@@ -39,6 +39,23 @@ async function getJson(url, token) {
   return response.json();
 }
 
+function catalogEntry(item, index) {
+  if (index !== 'index-v5.json') return { ...item, SourceIndex: index };
+  const manifest = item?.manifest;
+  const archive = item?.package;
+  if (!manifest || manifest.format !== 'whale-plugin/1' || !archive) {
+    throw new Error('统一插件目录缺少 manifest/package');
+  }
+  // 官网展示层沿用平铺字段；只转换目录元数据，不执行插件或改变下载校验。
+  return {
+    Id: manifest.id, Name: manifest.name, Author: manifest.author,
+    Version: manifest.version, MinAppVersion: manifest.minAppVersion,
+    Description: manifest.description, Api: 5, Level: manifest.level, Kind: 'plugin',
+    Provides: manifest.provides, Calls: manifest.calls, DataAccess: manifest.dataAccess || [],
+    Download: archive.download, Sha256: archive.sha256, SourceIndex: index,
+  };
+}
+
 async function fetchData(token = process.env.GH_TOKEN) {
   const api = name => `https://api.github.com/repos/${name}`;
   const [latest, releases, head, repository] = await Promise.all([
@@ -53,11 +70,11 @@ async function fetchData(token = process.env.GH_TOKEN) {
     try { items = await getJson(`https://raw.githubusercontent.com/${MARKET}/${head.sha}/${index}`); }
     catch (error) {
       // 市场尚未发布 index-v5.json 时官网仍可发布人设目录；v5 一旦存在就必须是合法数组。
-      if (index === 'index-v5.json') return [];
+      if (index === 'index-v5.json' && error.status === 404) return [];
       throw error;
     }
     if (!Array.isArray(items)) throw new Error(`插件目录格式无效：${index}`);
-    return items.map(item => ({ ...item, SourceIndex: index }));
+    return items.map(item => catalogEntry(item, index));
   }));
   if (!Number.isSafeInteger(repository.stargazers_count) || repository.stargazers_count < 0) throw new Error('GitHub Star 数量无效');
   return { latest, releases, stars: repository.stargazers_count, plugins: catalogs.flat(), sourceCommit: head.sha, fetchedAt: new Date().toISOString() };
