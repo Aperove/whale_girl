@@ -192,6 +192,11 @@ jobs:
         shell: pwsh
         run: node scripts/test-tasks.js --task plugin-market --report artifacts/test-tasks/plugin-market.json
 
+      - name: 旧版 Wasm 插件兼容映射回归
+        if: always()
+        shell: pwsh
+        run: node scripts/test-tasks.js --task legacy-wasm-mapper --report artifacts/test-tasks/legacy-wasm-mapper.json
+
       - name: 启动器进程生命周期回归（模拟桥接）
         if: always()
         shell: pwsh

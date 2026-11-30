@@ -48,9 +48,14 @@ test('local and CI use the same ordered required tasks, including every C# proje
   assert.doesNotMatch(local, /function Step\(/);
   for (const project of ['tests/launcher/UpdateChecks/UpdateChecks.csproj',
     'tests/voice-send/VoiceSendChecks.csproj', 'tests/plugin-market/Checks.csproj',
+    'tests/legacy-wasm-mapper/Checks.csproj',
     'tests/launcher/Checks/Checks.csproj']) {
     assert.ok(plan.tasks.some((t) => (t.projects || []).includes(project)), project);
   }
+  const legacyWasm = plan.tasks.find((task) => task.id === 'legacy-wasm-mapper');
+  assert.ok(legacyWasm);
+  assert.ok(legacyWasm.commands.some((command) =>
+    command.includes('tests/legacy-wasm-mapper/Checks.csproj')), 'legacy mapper project must be executed');
   assert.ok(plan.tasks.some((t) => t.id === 'actionlint'));
   assert.ok(plan.tasks.findIndex((t) => t.id === 'python-dependencies') < plan.tasks.findIndex((t) => t.id === 'node-tests'));
   assert.ok(plan.tasks.findIndex((t) => t.id === 'privacy') < plan.tasks.findIndex((t) => t.id === 'launcher-build'));
