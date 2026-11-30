@@ -91,7 +91,7 @@ function wiringErrors({ workflow, metadata, plan, projectText, testSource }) {
   catch (error) { return ['shared CI task runner is missing: ' + error.message]; }
   errors.push(...runner.validatePlan(plan, root));
 
-  const taskIds = plan.tasks.map(task => task.id);
+  const taskIds = plan.tasks.filter(task => task.ci !== false).map(task => task.id);
   if (JSON.stringify(runner.ciTaskIds(workflow)) !== JSON.stringify(taskIds))
     errors.push('workflow shared-task discovery/order differs from scripts/test-tasks.json');
   if (!metadata.scripts || typeof metadata.scripts.test !== 'string') errors.push('npm test entry is missing');

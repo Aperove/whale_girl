@@ -61,7 +61,7 @@ if (Test-Path $publishedLauncher) {
 }
 
 # 本地活动用的东西不进包：吵架大赛预设（避免别人一下载就拿去开骂）
-$localOnly = @('assets\personas\persona-fight.json', 'assets\personas\persona-tieba.json', 'assets\clapback-fight.txt')
+$localOnly = @('assets\personas\persona-fight.json', 'assets\personas\persona-tieba.json')
 foreach ($rel in $localOnly) {
   $p = Join-Path $stage $rel
   if (Test-Path $p) {

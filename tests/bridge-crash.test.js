@@ -78,6 +78,6 @@ test('桥接由启动器守护：崩溃后自动拉起，且刹车交给 Runtime
 
 test('一键部署（deploy.ps1）不再自己拉桥接，也不靠脚本文件守护', () => {
   assert.equal(deploy.includes('.' + 'bat'), false, '启动脚本已删除，deploy 不该再引用');
-  assert.doesNotMatch(deploy, /examples\\wechatauto_bridge\.py"\)/, '部署不该裸跑 python（桥接归启动器管）');
+  assert.doesNotMatch(deploy, /bridge\\__main__\.py"\)/, '部署不该裸跑 python（桥接归启动器管）');
   assert.match(deploy, /RuntimeSupervisor/, '要说明桥接归启动器守护');
 });

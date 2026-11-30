@@ -103,8 +103,10 @@ class BridgeRuntime(AccountMixin, WindowMixin, SenderMixin, StickerMixin, VoiceM
             except Exception as _wxlog_err:
                 G.log_warn('关闭 wechatauto 文件日志失败 type=%s' % type(_wxlog_err).__name__)
             _here = G.os.path.dirname(G.os.path.abspath(__file__))
-            if _here not in G.sys.path:
-                G.sys.path.insert(0, _here)
+            _compat = G.os.path.join(_here, 'compat')
+            for _path in (_here, _compat):
+                if _path not in G.sys.path:
+                    G.sys.path.insert(0, _path)
             # 这里不再默认打开 WHALE_STEPLOG：每步耗时日志只给排查卡死用，
             # 常开会把诊断日志刷满。步骤名与耗时始终记在 _STEP 里，
             # 看门狗真卡住时照样能报出停在哪一步；要逐步日志时自己设这个环境变量。
@@ -113,16 +115,7 @@ class BridgeRuntime(AccountMixin, WindowMixin, SenderMixin, StickerMixin, VoiceM
                 import uia_compat
                 G.boot('uia_compat.apply() = %r' % (uia_compat.apply(),))
             except Exception as _compat_err:
-                try:
-                    import importlib.util as _ilu
-                    _spec = _ilu.spec_from_file_location('uia_compat', G.os.path.join(G.ROOT, 'examples', 'uia_compat.py'))
-                    _mod = _ilu.module_from_spec(_spec)
-                    G.sys.modules['uia_compat'] = _mod
-                    _spec.loader.exec_module(_mod)
-                    _mod.apply()
-                    G.boot('uia_compat 已按文件路径加载并生效')
-                except Exception:
-                    G.boot('uia_compat 未生效: %r' % (_compat_err,))
+                G.boot('uia_compat 未生效: %r' % (_compat_err,))
             G.boot('应用 moment_compat 补丁')
             try:
                 import moment_compat

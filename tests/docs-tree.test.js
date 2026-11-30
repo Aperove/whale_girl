@@ -26,11 +26,11 @@ const REQUIRED = [
   '.gitattributes', '.gitignore', 'AGENTS.md', 'CONTRIBUTING.md',
   'LICENSE', 'README.md', 'WhaleLauncher.exe', 'package.json',
   'release-manifest.json', 'server.js',
-  '.github', 'assets', 'bridge', 'config', 'docs', 'examples', 'installer', 'launcher', 'scripts',
+  '.github', 'assets', 'bridge', 'config', 'docs', 'installer', 'launcher', 'scripts',
   'src', 'tests', 'vendor', 'website',
 ];
 
-const FORBIDDEN = ['data', 'runtime', 'artifacts', 'config.json', 'web', 'tools', 'personas', 'resources'];
+const FORBIDDEN = ['data', 'runtime', 'artifacts', 'config.json', 'web', 'tools', 'examples', 'personas', 'resources'];
 
 /** 取出「## Project structure」这一节里第一个代码块的行 */
 function treeLines() {

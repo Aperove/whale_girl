@@ -6,7 +6,7 @@ const presets = require('../persona/presets');
 const { checkPersonaTokens } = require('../persona/tokenCheck');
 const { LIMITS } = require('../memory/constants');
 const { describeError } = require('../infra/errors');
-const { identityPatch, usesNewPersona } = require('../persona/profile');
+const { identityPatch } = require('../persona/profile');
 const { portableFields } = require('../persona/portable');
 const { legacyPatch } = require('../persona/legacy');
 const { checkCustomPrompt } = require('../persona/conflict');
@@ -32,7 +32,7 @@ function conflictInput(config, patch = {}) {
 
 /** 读取人设页时也要显示已存在的冲突，不能只在保存后提示。 */
 function currentPersonaWarnings(config) {
-  return usesNewPersona(config) ? checkCustomPrompt(conflictInput(config)) : [];
+  return checkCustomPrompt(conflictInput(config));
 }
 
 async function applyPersonaPatch(runtime, body) {
@@ -42,10 +42,9 @@ async function applyPersonaPatch(runtime, body) {
     return { ok: true, persona: personaStore.summary(runtime.config) };
   }
   const patch = identityPatch(body);
-  if (typeof body.newBehavior === 'boolean') patch.newBehavior = body.newBehavior;
   Object.assign(patch, legacyPatch(body, runtime.config.persona.customPrompt || ''));
   const portable = portableFields(body);
-  for (const key of ['ownerName', 'aliases', 'masterRoast', 'proactive', 'opinions', 'emojiChance', 'maxBubbles', 'discussionMaxChars']) {
+  for (const key of ['ownerName', 'aliases', 'masterRoast', 'proactive', 'opinions', 'emojiChance', 'maxBubbles']) {
     if (Object.hasOwn(portable, key)) patch[key] = portable[key];
   }
   const str = (v, max) => String(v == null ? '' : v).trim().slice(0, max);
@@ -62,8 +61,7 @@ async function applyPersonaPatch(runtime, body) {
   if (body.sourcePreset !== undefined) patch.sourcePreset = str(body.sourcePreset, 80);
   // 人设保存/导入时才做精确 token 校验；每轮聊天仍然用轻量估算。
   const tokenCheck = await checkPersonaTokens(runtime, patch);
-  const warnings = (patch.newBehavior ?? usesNewPersona(runtime.config))
-    ? checkCustomPrompt(conflictInput(runtime.config, patch)) : [];
+  const warnings = checkCustomPrompt(conflictInput(runtime.config, patch));
   if (tokenCheck.overLimit) {
     runtime.logger.warn(
       `人设太长，拒绝保存：${tokenCheck.tokens} token（上限 ${tokenCheck.limit}，${tokenCheck.exact ? '官方计数' : '估算'}）`

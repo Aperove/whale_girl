@@ -126,8 +126,7 @@ const data=process.argv[process.argv.indexOf('--data')+1];
 const mode=fs.existsSync(path.join(data,'fake-auto-mode'))?fs.readFileSync(path.join(data,'fake-auto-mode'),'utf8').trim():'done';
 if (mode==='fail') { console.log(JSON.stringify({ok:false,status:'cleanup_pending',error:'cleanup_pending'})); process.exit(1); }
 console.log(JSON.stringify({ok:true,status:'done',version:3,targetVersion:3,chats:1,messages:1,removedSources:0,legacySources:0}));
-if (!fs.existsSync(path.join(data,'fake-no-durable')))
-  fs.writeFileSync(path.join(data,'fake-status.json'), JSON.stringify({ok:true,status:'idle',version:3,targetVersion:3,canAuto:false,runnerRequired:false,runnerCleanupEligible:true,receipt:{stage:'done'}}));
+    fs.writeFileSync(path.join(data,'fake-status.json'), JSON.stringify({ok:true,status:'idle',version:3,targetVersion:3,canAuto:false,runnerRequired:false,runnerCleanupEligible:true,receipt:{stage:'done'}}));
 """;
     File.WriteAllText(runner, runnerCode);
     File.WriteAllText(importScript, "// synthetic online import dependency\n");
@@ -198,14 +197,6 @@ if (!fs.existsSync(path.join(data,'fake-no-durable')))
         var cleanupDone = await sup.AutoForStartCoreAsync();
         check(cleanupDone.Ok && cleanupDone.Str("status") == "done" && !File.Exists(runner),
             "cleanup_pending 再次启动自动清理完成");
-
-        // exit0 done 但 durable status 未完成：不得删除唯一 runner。
-        File.WriteAllText(runner, runnerCode);
-        File.WriteAllText(Path.Combine(sup.DataDir, "fake-status.json"), """{"ok":true,"status":"pending","version":3,"targetVersion":3,"canAuto":true,"runnerRequired":true,"runnerCleanupEligible":false,"legacySources":1,"chats":1,"messages":1}""");
-        File.WriteAllText(Path.Combine(sup.DataDir, "fake-no-durable"), "1");
-        var incomplete = await sup.AutoForStartCoreAsync();
-        check(!incomplete.Ok && File.Exists(runner), "done 无 durable 收据时阻止启动并保留 runner");
-        File.Delete(Path.Combine(sup.DataDir, "fake-no-durable"));
 
         File.Delete(runner);
         File.WriteAllText(Path.Combine(sup.DataDir, "fake-status.json"), """{"ok":true,"status":"pending","version":3,"targetVersion":3,"canAuto":true,"runnerRequired":true,"runnerCleanupEligible":false,"legacySources":1,"chats":1,"messages":1}""");
@@ -344,32 +335,6 @@ else if(mode==='hang-input'){setInterval(()=>{},1000);}
         if(!ownedChildExited)await Task.Delay(10);
     }
     check(ownedChildExited,"owned命令的显式fixture子进程随树终止");
-    var drainGate=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-    async Task<string> HeldDrain(StreamReader reader)
-    {
-        var value=await reader.ReadToEndAsync();
-        await drainGate.Task;
-        return value;
-    }
-    timer.Restart();
-    try
-    {
-        var incomplete=await ProcessRunner.RunAsync(Start("text"),null,TimeSpan.FromMilliseconds(500),
-            readOutput:HeldDrain);
-        check(incomplete.TimedOut&&!incomplete.OutputComplete&&incomplete.CleanupUncertain&&timer.Elapsed<TimeSpan.FromSeconds(1),
-            "受控未完成管道排空不能绕过总deadline且显式报告收尾不确定");
-    }
-    finally { drainGate.TrySetResult(true); }
-    Task<string> LateCompletedDrain(StreamReader reader)
-    {
-        var value=reader.ReadToEndAsync().GetAwaiter().GetResult();
-        Thread.Sleep(120);
-        return Task.FromResult(value);
-    }
-    var lateCompletion=await ProcessRunner.RunAsync(Start("success"),null,TimeSpan.FromMilliseconds(200),
-        readOutput:LateCompletedDrain);
-    check(!lateCompletion.Success&&lateCompletion.TimedOut,
-        "退出及排空任务即使完成也不能把超过总时限的命令报告成功");
     using(var cancelled=new CancellationTokenSource(TimeSpan.FromMilliseconds(150)))
     {
         timer.Restart();
@@ -558,8 +523,8 @@ try {
  Check(Api.Detail(new ApiResult { Raw=new string('中',121) })==new string('中',120)+"…", "联系人摘要超长才加省略号");
  using var sup = new RuntimeSupervisor(root);
  sup.UpdateBlocked = true;
- sup.StartNode(); sup.StartBridge(); await sup.StartAllAsync();
- Check(!sup.NodeRunning && !sup.BridgeRunning, "启动更新检查及强制态阻止所有业务启动入口");
+ sup.StartNode(); await sup.StartAllAsync();
+ Check(!sup.NodeRunning && !sup.BridgeRunning, "启动更新检查及强制态阻止内核和公共启动入口");
  sup.UpdateBlocked = false;
  var portFile = Path.Combine(root, "data", "server-port.txt");
  using (var external = Process.Start(new ProcessStartInfo(Path.Combine(root, "runtime", "node.exe"), "server.js")

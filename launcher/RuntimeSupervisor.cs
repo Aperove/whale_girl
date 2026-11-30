@@ -1066,7 +1066,7 @@ namespace WhaleLauncher
                 try { File.Delete(Path.Combine(DataDir, "PAUSED")); } catch { }
                 _bridgeWanted = true;
                 _bridgeStartedAt = DateTime.UtcNow;
-                _bridge = Launch(exe, "-u examples\\wechatauto_bridge.py", "B", "桥接");
+                _bridge = Launch(exe, "-u bridge\\__main__.py", "B", "桥接");
             }
         }
 

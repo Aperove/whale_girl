@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { loadPlan, ciTaskIds } = require('../scripts/test-tasks');
+const { loadPlan, ciTaskIds, ciPlanTaskIds } = require('../scripts/test-tasks');
 
 test('CI 在 Node 调用桥接回归之前安装 Python 测试依赖', () => {
   const workflow = fs.readFileSync(path.join(__dirname, '..', '.github/workflows/tests.yml'), 'utf8');
@@ -21,7 +21,7 @@ test('CI 在 Node 调用桥接回归之前安装 Python 测试依赖', () => {
   for (const dependency of ['pillow', 'cryptography', 'requests']) {
     assert.match(command, new RegExp(`\\b${dependency}\\b`));
   }
-  assert.deepEqual(ids, plan.tasks.map((task) => task.id), 'CI 必须按共同清单执行全部任务');
+  assert.deepEqual(ids, ciPlanTaskIds(plan), 'CI 必须按共同清单执行全部 CI 任务');
   const preflight = ids.indexOf('python-dependencies');
   assert.ok(preflight >= 0 && preflight < ids.indexOf('node-tests') && preflight < ids.indexOf('python-tests'),
     '本地与 CI 都必须在两组回归前核验 Python 依赖');

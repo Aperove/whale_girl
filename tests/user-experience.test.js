@@ -68,9 +68,9 @@ test('大于2MB的合法图片请求可以进入视觉服务，超限请求保�
 
 test('账号扫描子进程失败时，不把以前的账号缓存冒充刷新成功',async t=>{
  const root=fixture(t),cfg=loadConfig({root,env:{}});
- fs.mkdirSync(path.join(root,'runtime/python'),{recursive:true});fs.mkdirSync(path.join(root,'examples'));
+ fs.mkdirSync(path.join(root,'runtime/python'),{recursive:true});fs.mkdirSync(path.join(root,'bridge'),{recursive:true});
  fs.mkdirSync(cfg.paths.dataDir,{recursive:true});
- fs.writeFileSync(path.join(root,'examples/wechatauto_bridge.py'),'');
+ fs.writeFileSync(path.join(root,'bridge/__main__.py'),'');
  fs.writeFileSync(path.join(cfg.paths.dataDir,'accounts.json'),JSON.stringify({accounts:[{account:'old'}]}));
  fs.copyFileSync(process.execPath,path.join(root,'runtime/python/python.exe'));
  const out=await refreshWechatAccounts({config:cfg,logger:{info(){}}},3000);

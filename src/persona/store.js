@@ -6,7 +6,7 @@
  */
 const fs = require('node:fs');
 const path = require('node:path');
-const { IDENTITY_FIELDS, usesNewPersona } = require('./profile');
+const { IDENTITY_FIELDS } = require('./profile');
 const { upgradeLegacyPersona } = require('./legacy');
 
 const FILE_NAME = 'persona.json';
@@ -38,9 +38,7 @@ const CONFIG_PATHS = {
   ownerName: 'persona.ownerName',
   aliases: 'persona.aliases',
   emojiChance: 'chat.emojiChance',
-  discussionMaxChars: 'chat.discussionMaxChars',
   masterRoast: 'persona.masterRoast',
-  newBehavior: 'persona.newBehavior',
   privateMaxChars: 'chat.privateMaxChars',
   groupMaxChars: 'chat.groupMaxChars',
   maxBubbles: 'chat.maxBubbles',
@@ -52,7 +50,6 @@ const CONFIG_PATHS = {
 };
 
 function normalized(key, value) {
-  if (key === 'newBehavior') return typeof value === 'boolean' ? value : undefined;
   if (key === 'ownerName') return String(value || '').trim().slice(0, 24) || '主人';
   if (key === 'aliases') return Array.isArray(value) ? value.filter(v => typeof v === 'string').map(v => v.trim()).filter(Boolean).slice(0, 30) : undefined;
   if (key === 'links' || key === 'freeChat' || key === 'masterRoast') return Boolean(value);
@@ -169,7 +166,6 @@ const DEFAULTS = {
   ownerName: '主人',
   aliases: ['鲸鲸', '小鲸娘', '鲸娘', '深鲸娘', '鲸鱼娘', '小鲸'],
   emojiChance: 0,
-  discussionMaxChars: 400,
   masterRoast: false,
   emoji: '正常',
   // 必须和 DEFAULT_CONFIG.chat 保持同一套值，否则「恢复默认」会写回另一套数。
@@ -283,7 +279,6 @@ function summary(config) {
     proactive: config.persona.proactive !== false,
     opinions: config.persona.opinions !== false,
     masterRoast: Boolean(config.persona.masterRoast),
-    newBehavior: usesNewPersona(config),
     name: config.persona.name,
     age: config.persona.age,
     job: config.persona.job,

@@ -17,7 +17,6 @@ const RUDE = /(你妈|你爹|你他妈|傻逼|狗东西|废物|滚蛋)/;
 
 function makeBot({ reply, roast = false }) {
   const config = JSON.parse(JSON.stringify(DEFAULT_CONFIG));
-  config.persona.newBehavior = false;
   config.persona.master = { names: ['Master'], wxids: ['wxid_boss'] };
   config.persona.masterRoast = roast;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'whale-boss-'));
@@ -64,7 +63,7 @@ test('同一个人不是主人时，反击照旧', async () => {
 test('提示词里写明挨主人骂不许还口', async () => {
   const { bot, cleanup } = makeBot({ reply: '好的' });
   const d = await bot.decide(fromMaster('在吗'));
-  assert.match(d.system, /不许骂回去|挨骂就受着/);
+  assert.match(d.system, /不要回骂/);
   cleanup();
 });
 

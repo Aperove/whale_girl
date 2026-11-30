@@ -25,8 +25,8 @@ test('市场右侧可打开随启动器打包的规范', () => {
   assert.match(read('launcher/Views/PluginMarketPage.xaml'), /Content="插件市场规范".*Click="OnRulesGuide"/);
   assert.match(read('launcher/WhaleLauncher.csproj'), /LogicalName="WhaleLauncher\.PluginRulesGuide\.md"/);
   const rules = read('docs/插件市场规范.md');
-  assert.match(rules, /whale-plugin\/1/);
-  assert.match(rules, /完整系统权限/);
+  assert.match(rules, /普通用户/);
+  assert.match(rules, /不是沙箱/);
 });
 
 test('本地安装提示来源和替换版本，启用须确认完整权限', () => {
@@ -106,10 +106,11 @@ test('开发者入口链接官方材料并提供只读 ZIP 校验', () => {
   const page = read('launcher/Views/PluginMarketPage.xaml.cs');
   const links = read('launcher/PluginDeveloperLinks.cs');
   assert.match(xaml, /x:Name="DocumentsToggle"/);
-  assert.match(xaml, /Content="插件作者入门（含 AI 制作）"/);
-  assert.match(xaml, /Click="OnProtocolGuide"/);
+  assert.match(xaml, /Content="下载插件作者 Skill"/);
+  assert.doesNotMatch(xaml, /插件协议|OnProtocolGuide/);
+  assert.doesNotMatch(page, /PluginProtocolGuide|OnProtocolGuide/);
   assert.match(page, /SetDocumentsExpanded/);
-  assert.match(page, /ShowGuide\("PluginProtocolGuide"\)/);
+  assert.match(page, /ShowGuide\("PluginAuthorGuide"\)/);
   assert.match(links, /https:\/\/github\.com\/Banan1cee\/whale-girl-plugins/);
   assert.match(links, /\/pulls/);
 });

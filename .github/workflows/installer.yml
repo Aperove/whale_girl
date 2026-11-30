@@ -5,11 +5,8 @@ name: installer
 # Actions runner，这样才能挂代码签名证书，也让「这个包是谁出的」有据可查。
 #
 # 触发：
-#   · 测试分支：推 test/** 就构建（只出 Artifact，**不会**建 Release）
-#   · 手动：Actions → installer → Run workflow（产物在本次运行的 Artifacts 里）
-#   · PR：改动落在打包相关路径（installer/**、launcher/**、构建脚本）才构建 + 真装真卸，
-#         只出 Artifact、不建 Release。目的是让「装不上 / 覆盖升级丢数据」在合并前暴露，
-#         而不是等发版那天才发现——#65 那次就是烟测漏建 data 目录，PR 阶段完全没跑过。
+#   · main：推送 main 后执行版本判断和必要构建
+#   · PR：只接收合向 main 的 PR；由版本判断决定是否真打包，PR 不上传构建产物
 #   · tag：生成含安装包、校验值、更新清单的 Release 资产包，维护者账号校验后发布
 #
 # 签名：仓库配了 WINDOWS_SIGNING_PFX_BASE64 / WINDOWS_SIGNING_PFX_PASSWORD 就签，
@@ -19,26 +16,17 @@ name: installer
 # 把下面的 RUNTIME_CACHE_VERSION 加一，强制重建运行环境缓存。
 
 on:
-  workflow_dispatch:
-    inputs:
-      version:
-        description: '版本号（如 4.0.0；留空 = tag 去 v，否则读 package.json）'
-        required: false
-        default: ''
   push:
-    branches:
-      # 测试分支：推送即构建，便于在没有 tag 的情况下验证流水线。
-      # 发版动作只在 tag 上执行（见文件末尾 Release 步骤的 if 条件），这里不会发版。
-      - 'test/**'
+    branches: [main]
     tags:
       - 'v*'
-  # PR 也跑：只改打包/安装器/启动器的 PR 必须证明「装得上、覆盖升级不丢数据」。
+  # PR 也跑：合向 main 的 PR 必须证明「装得上、覆盖升级不丢数据」。
   # 这里不能加 paths 过滤：main 的必需检查「构建安装包」要求每个 PR 都有上报，
   # 被 paths 挡掉的工作流会让检查一直停在「预期检查」，PR 永远合不了。
   # 会不会真打包仍由 version-gate 按版本号判定：补丁版 PR 的 installer 任务
   # 被 if 跳过，跳过的必需检查算通过，不会白跑十几分钟。
-  # feat/4.3（4.3.0）合向 main（4.2.x）时次版本升高，会完整构建安装包。
   pull_request:
+    branches: [main]
 
 permissions:
   contents: write
@@ -100,7 +88,7 @@ jobs:
   installer:
     name: 构建安装包
     needs: version-gate
-    # tag / 手动触发 / test/** 仍由 version-gate 输出 true；PR 只在主/次版本升高时构建。
+    # main / tag 仍由 version-gate 输出 true；PR 只在主/次版本升高时构建。
     if: needs.version-gate.outputs.build == 'true'
     runs-on: windows-2022
     timeout-minutes: 90
@@ -137,14 +125,11 @@ jobs:
         id: ver
         shell: pwsh
         env:
-          INPUT_VERSION: ${{ inputs.version }}
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
         run: |
           $pkg = (Get-Content package.json -Raw -Encoding utf8 | ConvertFrom-Json).version
-          $v = $env:INPUT_VERSION
-          if (-not $v -and $env:REF_TYPE -eq 'tag') { $v = $env:REF_NAME }
-          if (-not $v) { $v = $pkg }
+          $v = if ($env:REF_TYPE -eq 'tag') { $env:REF_NAME } else { $pkg }
           $requestedJson = node scripts/version-policy.js $v
           if ($LASTEXITCODE -ne 0) { throw '请求版本不合法' }
           $requested = $requestedJson | ConvertFrom-Json
@@ -269,7 +254,7 @@ jobs:
 
       - name: 上传未签名启动器（SignPath 取件用）
         id: upload-unsigned-launcher
-        if: env.SIGNING_MODE == 'signpath'
+        if: github.event_name != 'pull_request' && env.SIGNING_MODE == 'signpath'
         uses: actions/upload-artifact@v4
         with:
           name: unsigned-launcher
@@ -282,7 +267,7 @@ jobs:
 
       - name: 签启动器（SignPath）
         id: signpath-launcher
-        if: env.SIGNING_MODE == 'signpath'
+        if: github.event_name != 'pull_request' && env.SIGNING_MODE == 'signpath'
         uses: signpath/github-action-submit-signing-request@v3
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
@@ -300,7 +285,7 @@ jobs:
             version: ${{ toJSON(env.version) }}
 
       - name: 换上签好名的启动器
-        if: env.SIGNING_MODE == 'signpath'
+        if: github.event_name != 'pull_request' && env.SIGNING_MODE == 'signpath'
         shell: pwsh
         run: |
           $signed = @(Get-ChildItem signed/launcher -Recurse -Filter 'WhaleLauncher.exe' -File)
@@ -356,7 +341,7 @@ jobs:
 
       - name: 上传未签名安装包（SignPath 取件用）
         id: upload-unsigned-setup
-        if: env.SIGNING_MODE == 'signpath'
+        if: github.event_name != 'pull_request' && env.SIGNING_MODE == 'signpath'
         uses: actions/upload-artifact@v4
         with:
           name: unsigned-setup
@@ -367,7 +352,7 @@ jobs:
 
       - name: 签安装包（SignPath）
         id: signpath-setup
-        if: env.SIGNING_MODE == 'signpath'
+        if: github.event_name != 'pull_request' && env.SIGNING_MODE == 'signpath'
         uses: signpath/github-action-submit-signing-request@v3
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
@@ -383,7 +368,7 @@ jobs:
             version: ${{ toJSON(env.version) }}
 
       - name: 换上签好名的安装包
-        if: env.SIGNING_MODE == 'signpath'
+        if: github.event_name != 'pull_request' && env.SIGNING_MODE == 'signpath'
         shell: pwsh
         run: |
           $signed = @(Get-ChildItem signed/setup -Recurse -Filter '*.exe' -File)
@@ -733,6 +718,7 @@ jobs:
           }
 
       - name: 上传安装包
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: whale-girl-setup-${{ steps.ver.outputs.version }}

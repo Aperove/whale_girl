@@ -60,7 +60,7 @@ const PROVIDERS = {
     // 默认用免费额度最稳的 flash 档；plus / max 作为能力升级项。
     model: 'qwen3.8-flash',
     needsKey: true,
-    hint: '阿里云百炼开通后拿 Key（sk- 开头）。qwen3.8-flash / qwen3.7-flash / qwen3.7-plus / qwen3.8-max 支持图像输入；语音转写使用专用 qwen3-asr-flash。报 429 请检查额度和限流',
+    hint: '阿里云百炼开通后拿 Key（sk- 开头）。qwen3.7 / qwen3.8 支持官方搜索；qwen4.0 系列可在模型框直接填写。语音转写使用专用 qwen3-asr-flash。报 429 请检查额度和限流',
     models: ['qwen3.8-flash', 'qwen3.7-flash', 'qwen3.7-plus', 'qwen3.8-max'],
     // 百炼当前图文模型均走多模态能力，不能把 Flash 系列误标为仅文本。
     visionModels: ['qwen3.8-flash', 'qwen3.7-flash', 'qwen3.7-plus', 'qwen3.8-max'],
@@ -172,11 +172,10 @@ const DEFAULT_CONFIG = {
     },
     // 主人骂她时能不能还嘴（默认关：只许委屈不许骂回去）
     masterRoast: false,
-    newBehavior: true,
   },
   chat: {
     privateMaxChars: 100, groupMaxChars: 70, historyTurns: 120, groupHistoryTurns: 100,
-    maxBubbles: 2, discussionMaxChars: 400, emojiChance: 0,
+    maxBubbles: 2, emojiChance: 0,
     // 连续消息收集：最后一条后安静多久再处理；群聊另有从首条开始的最大等待。
     messageSettleMs: 1500, groupMaxBatchWaitMs: 5000,
     // 单轮对话预算（毫秒）：网关给每轮建一个 AbortController 并在这个时间后取消本轮。
@@ -740,7 +739,10 @@ function resolveVoiceConfig(cfg) {
 
 function resolveSearchConfig(cfg) {
   const w = cfg.websearch || {};
-  return w.api?.followChat === true ? require('./modelFollow').followSearch(resolveRuntime(cfg), w) : w;
+  // 搜索路线由当前聊天模型能力强制决定。跟随开关只决定“没有原生能力的模型”
+  // 是否借用用户曾经保存的 DS/千问 Key，不能覆盖 DS Flash / DS Pro / 千问的
+  // 固定规则，否则界面与运行时容易再次分叉。
+  return require('./modelFollow').followSearch(resolveRuntime(cfg), w, loadSettings(cfg));
 }
 
 module.exports = {

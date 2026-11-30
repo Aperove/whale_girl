@@ -28,20 +28,6 @@
                 <StackPanel x:Name="SectionsHost">
                     <Border x:Name="SecPreset" Style="{StaticResource Card}" Padding="16,12" Margin="0,0,0,12">
                         <StackPanel>
-                            <Grid Margin="0,0,0,14">
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                                <CheckBox x:Name="ChkNewBehavior" Content="使用新版人设行为" IsChecked="True"
-                                          Click="OnToggleField" VerticalAlignment="Top" />
-                                <Expander Grid.Column="1" Header="小贴士 · 新旧版区别" IsExpanded="False"
-                                          HorizontalAlignment="Right" Foreground="{DynamicResource Text}">
-                                    <StackPanel Margin="10,8,0,0" MaxWidth="390">
-                                        <TextBlock Style="{StaticResource Small}" TextWrapping="Wrap"
-                                                   Text="新版（默认）更依赖你填写的人设。主人认证只确认身份，按本条内容回应，不自动进入对喷或认真讨论模式；回复长度按私聊与群聊设置，提示词有可能冲突时会提示。" />
-                                        <TextBlock Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,8,0,0"
-                                                   Text="旧版沿用原有的主人命令提示、自动对喷、讨论长度和文字润色。关闭开关即可切回。两种模式下都可以编辑所有人设，已保存的人设会继续使用。" />
-                                    </StackPanel>
-                                </Expander>
-                            </Grid>
                             <TextBlock Text="人设与预设" Style="{StaticResource H2}" />
                             <TextBlock x:Name="CurrentPreset" Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,6,0,12" />
                             <Grid>
@@ -127,7 +113,7 @@
                                 <StackPanel Margin="0,0,12,0"><Label Content="私聊字数上限" Target="{Binding ElementName=TxtPrivate}" /><ui:NumberField x:Name="TxtPrivate" Minimum="40" Maximum="800" Fallback="100" Label="私聊字数上限" LostFocus="OnFieldLostFocus" /><TextBlock x:Name="HintPrivate" Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,6,0,0" /></StackPanel>
                                 <StackPanel Grid.Column="1"><Label Content="群聊字数上限" Target="{Binding ElementName=TxtGroup}" /><ui:NumberField x:Name="TxtGroup" Minimum="20" Maximum="300" Fallback="70" Label="群聊字数上限" LostFocus="OnFieldLostFocus" /><TextBlock x:Name="HintGroup" Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,6,0,0" /></StackPanel>
                             </Grid>
-                            <TextBlock Text="私聊和群聊分别使用上面的字数上限。旧版认真讨论还有独立上限。" Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,6,0,12" />
+                            <TextBlock Text="私聊和群聊分别使用上面的字数上限。" Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,6,0,12" />
                             <Label Content="颜文字用量" Target="{Binding ElementName=SldEmoji}" />
                             <Slider x:Name="SldEmoji" Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="OnEmojiChanged" AutomationProperties.Name="颜文字用量百分比" />
                             <TextBlock x:Name="HintEmoji" Style="{StaticResource Small}" Margin="0,6,0,12" />

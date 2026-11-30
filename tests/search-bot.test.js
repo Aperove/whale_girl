@@ -25,22 +25,26 @@ function fixture(t, nativeSearch = true) {
     async *stream(options) { calls.push(options); yield '这里是核实后的比分。'; },
   };
   const bot = new Bot({ config, store, llm });
-  return { bot, calls, message: {
+  const chatCalls = () => calls.filter(options => options.purpose === 'chat');
+  return { bot, calls, chatCalls, message: {
     platform: 'web', chatId: 'search-test', chatType: 'private', senderId: 'user', senderName: '小海', text: '帮我查一下今天的比分',
   } };
 }
 
-test('回复决策不调用搜索模型，最终聊天请求才启用内置搜索', async t => {
-  const { bot, calls, message } = fixture(t);
-  t.mock.method(searchService, 'search', async () => assert.fail('不应执行独立搜索'));
+test('Flash 先生成搜索路由，普通网页不跑独立搜索，最终聊天请求启用内置搜索', async t => {
+  const { bot, chatCalls, message } = fixture(t);
+  const route = t.mock.method(searchService, 'search', async () => ({ status: 'skipped', reason: 'native_search_available', text: '', items: [] }));
   bot.plugins.supports = () => true;
   const decision = await bot.decide(message);
   assert.equal(decision.action, 'reply');
+  assert.equal(route.mock.callCount(), 1);
+  const calls = chatCalls();
   assert.equal(calls.length, 0);
   for await (const piece of bot.generate(decision)) assert.ok(piece);
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].webSearch, true);
-  assert.match(calls[0].turns.at(-1).content, /今天的比分/);
+  const chat = chatCalls();
+  assert.equal(chat.length, 1);
+  assert.equal(chat[0].webSearch, true);
+  assert.match(chat[0].turns.at(-1).content, /今天的比分/);
 });
 
 test('官方 Flash 有链接时只声明读网页，标题与日期随请求处理', async t => {
@@ -94,13 +98,14 @@ test('复读重写沿用原生审核，只保存采用的标题', async t => {
   const attempts = [];
   bot.llm.complete = async options => {
     attempts.push(options);
-    const rewriting = attempts.length > 1;
+    const rewriting = attempts.filter(options => options.purpose === 'chat').length > 1;
     options.onTitle(rewriting ? '采用的标题' : '丢弃的标题');
     return rewriting ? '目前还没查到可靠的比分' : message.text;
   };
   assert.equal((await bot.handle(message)).action, 'reply');
-  assert.equal(attempts.length, 2);
-  assert.ok(attempts.every(options => options.safetyCheck && options.webSearch && options.latestReminder));
+  const chatAttempts = attempts.filter(options => options.purpose === 'chat');
+  assert.equal(chatAttempts.length, 2);
+  assert.ok(chatAttempts.every(options => options.safetyCheck && options.webSearch && options.latestReminder));
   assert.equal(bot.store.ensureSession(bot.sessionKey(message)).title, '采用的标题');
 });
 
@@ -113,7 +118,7 @@ test('官方 Flash 的配额错误不会切换到外部模型', async t => {
 });
 
 test('其他模型继续使用独立搜索，搜索资料进入回复上下文', async t => {
-  const { bot, calls, message } = fixture(t, false);
+  const { bot, chatCalls, message } = fixture(t, false);
   const search = t.mock.method(searchService, 'search', async ({ text }) => {
     assert.match(text, /今天的比分/);
     return { status: 'ok', text: 'STANDALONE_SOURCE 比分 2:1', items: [] };
@@ -121,13 +126,14 @@ test('其他模型继续使用独立搜索，搜索资料进入回复上下文',
   const result = await bot.handle(message);
   assert.equal(result.action, 'reply');
   assert.equal(search.mock.callCount(), 1);
+  const calls = chatCalls();
   assert.equal(calls.length, 1);
   assert.equal(calls[0].webSearch, false);
   assert.match(JSON.stringify(calls[0].turns), /STANDALONE_SOURCE/);
 });
 
 test('其他模型使用插件资料时不重复调用独立搜索', async t => {
-  const { bot, calls, message } = fixture(t, false);
+  const { bot, chatCalls, message } = fixture(t, false);
   t.mock.method(searchService, 'search', async () => assert.fail('不应重复搜索'));
   const plugin = { id: 'search-fixture', provides: { 'chat.search@1': { mode: 'replace', scope: 'all' } } };
   t.mock.method(bot.pluginRuntime, 'installed', () => [plugin]);
@@ -137,13 +143,14 @@ test('其他模型使用插件资料时不重复调用独立搜索', async t => 
   });
   const result = await bot.handle(message);
   assert.equal(result.action, 'reply');
+  const calls = chatCalls();
   assert.equal(calls.length, 1);
   assert.equal(calls[0].webSearch, false);
   assert.match(JSON.stringify(calls[0].turns), /PLUGIN_SOURCE/);
 });
 
 test('搜索插件失败时安全回退宿主内置搜索，不把整轮回复判死', async t => {
-  const { bot, calls, message } = fixture(t, false);
+  const { bot, chatCalls, message } = fixture(t, false);
   t.mock.method(bot.pluginRuntime, 'installed', () => [
     { id: 'broken-search', provides: { 'chat.search@1': { mode: 'replace', scope: 'all' } }, settings: {} },
   ]);
@@ -154,7 +161,7 @@ test('搜索插件失败时安全回退宿主内置搜索，不把整轮回复�
   const result = await bot.handle(message);
   assert.equal(result.action, 'reply', '搜索插件故障不能让本轮变成 ignore/error');
   assert.equal(fallback.mock.callCount(), 1, '只读搜索失败后可以安全回退一次内置搜索');
-  assert.match(JSON.stringify(calls[0].turns), /BUILTIN_FALLBACK/);
+  assert.match(JSON.stringify(chatCalls()[0].turns), /BUILTIN_FALLBACK/);
 });
 
 test('搜索插件和内置搜索都失败时降级为无联网资料，仍正常回复', async t => {

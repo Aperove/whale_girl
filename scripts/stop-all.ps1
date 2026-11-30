@@ -37,7 +37,7 @@ try {
 }
 
 $patterns = @(
-  @{ Match = 'wechatauto_bridge.py'; Label = '微信桥接' },
+  @{ Match = 'bridge\__main__.py'; Label = '微信桥接' },
   @{ Match = 'server.js';            Label = '鲸鲸服务' }
 )
 

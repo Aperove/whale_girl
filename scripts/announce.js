@@ -333,7 +333,7 @@ function usage() {
 示例：
   node scripts/announce.js "域名已更新" "官网正式域名为 bot.zyyc.cc" --level warn
   node scripts/announce.js --list
-  node scripts/announce.js --seed-local examples/announcements-sample.json
+  node scripts/announce.js --seed-local tests/fixtures/announcements-sample.json
 `;
 }
 

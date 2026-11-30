@@ -35,7 +35,7 @@ test('默认跟随聊天服务，切换服务商立即解析新地址、模型�
   assert.equal(JSON.stringify(cfg), before);
 });
 
-test('手动模型、独立 Key 和关闭开关不被跟随覆盖', t => {
+test('千问 3.7/3.8 走官方搜索，不被旧手动关闭状态覆盖', t => {
   const { cfg, write } = fixture(t, { provider: 'qwen', apiKey: 'unit-main', model: 'qwen3.7-plus', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', visionManual: true, visionAuto: false, visionModel: 'manual-vl', visionBaseUrl: 'https://images.example/v1', visionProvider: 'custom' });
   cfg.voice = { enabled: false, provider: 'custom', baseUrl: 'https://asr.example/recognize', model: 'manual-asr', apiKey: 'unit-manual' };
   cfg.websearch.api = { enabled: false, followChat: false, providers: ['zhihu'] };
@@ -44,8 +44,10 @@ test('手动模型、独立 Key 和关闭开关不被跟随覆盖', t => {
     assert.equal(resolveVoiceConfig(cfg).model, 'manual-asr');
     assert.equal(resolveVoiceConfig(cfg).enabled, false);
     assert.equal(resolveVisionConfig(cfg).model, 'manual-vl');
-    assert.deepEqual(resolveSearchConfig(cfg).api.providers, ['zhihu']);
-    assert.equal(resolveSearchConfig(cfg).api.enabled, false);
+    assert.deepEqual(resolveSearchConfig(cfg).api.providers, ['qwen']);
+    assert.equal(resolveSearchConfig(cfg).api.enabled, true);
+    assert.equal(resolveSearchConfig(cfg).searchPolicy.mode, 'qwen-native');
+    assert.equal(resolveSearchConfig(cfg).searchPolicy.uiApiEnabled, false);
   };
   check(); write({ provider: 'deepseek', apiKey: 'unit-different' });
   assert.equal(resolveVoiceConfig(cfg).baseUrl, 'https://asr.example/recognize');
@@ -111,8 +113,9 @@ test('升级保留旧版手动语音和搜索设置，新安装默认开启跟�
   assert.equal(DEFAULT_CONFIG.voice.provider, 'follow'); assert.equal(DEFAULT_CONFIG.voice.enabled, true);
 });
 
-test('搜索跟随进入实际服务调用，关闭总闸后不调用搜索 API', async t => {
-  const { cfg } = fixture(t, { provider: 'deepseek', apiKey: 'unit-ds', baseUrl: 'https://api.deepseek.com' });
+test('DeepSeek Pro 强制进入搜索 API，Flash 交给原生搜索', async t => {
+  const { cfg, write } = fixture(t, { provider: 'deepseek', apiKey: 'unit-ds', baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-pro' });
+  cfg.websearch.api = { enabled: false, followChat: false, providers: ['zhihu'] };
   const api = require('../src/adapters/search/apiSearch');
   const original = api.apiSearch; t.after(() => { api.apiSearch = original; });
   let calls = 0;
@@ -125,6 +128,35 @@ test('搜索跟随进入实际服务调用，关闭总闸后不调用搜索 API'
   const args = { text: '查一下新闻', force: true, llm: { config: cfg }, config: cfg.websearch };
   const deps = { route: async () => ({ need: true, query: '新闻' }), providers: { searchResult: async () => ({ items: [], status: 'empty' }) } };
   const out = await search(args, deps); assert.equal(out.status, 'ok'); assert.equal(calls, 1);
-  cfg.websearch.api.enabled = false;
-  await search(args, deps); assert.equal(calls, 1);
+  write({ provider: 'deepseek', apiKey: 'unit-ds', baseUrl: 'https://api.deepseek.com', model: 'deepseek-flash' });
+  const native = resolveSearchConfig(cfg);
+  assert.equal(native.api.enabled, false);
+  assert.equal(native.searchPolicy.mode, 'deepseek-native');
+  assert.equal(native.searchPolicy.nativeWebSearch, true);
+  assert.equal(native.searchPolicy.nativeReadUrl, true);
+});
+
+test('千问 4.0 支持能力锁定，3.6 不冒充原生搜索', t => {
+  const { cfg, write } = fixture(t, { provider: 'qwen', apiKey: 'unit-qw', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen4.0-flash' });
+  const q40 = resolveSearchConfig(cfg);
+  assert.equal(q40.searchPolicy.mode, 'qwen-native');
+  assert.deepEqual(q40.api.providers, ['qwen']);
+  write({ provider: 'qwen', apiKey: 'unit-qw', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen3.6-plus' });
+  const q36 = resolveSearchConfig(cfg);
+  assert.notEqual(q36.searchPolicy.mode, 'qwen-native');
+});
+
+test('其他主模型跟随搜索时可借用已保存的 DS/千问 Key', t => {
+  const { cfg } = fixture(t, {
+    provider: 'zhipu', apiKey: 'unit-zp', model: 'glm-4.7-flash',
+    keys: { zhipu: 'unit-zp', deepseek: 'unit-ds-saved', qwen: 'unit-qw-saved' },
+  });
+  cfg.websearch.api = { enabled: true, followChat: true, providers: [] };
+  const ds = resolveSearchConfig(cfg);
+  assert.deepEqual(ds.api.providers, ['deepseek']);
+  assert.equal(ds.deepseek.apiKey, 'unit-ds-saved');
+  cfg.websearch.api.followChat = false;
+  cfg.websearch.api.providers = ['zhihu'];
+  const manual = resolveSearchConfig(cfg);
+  assert.deepEqual(manual.api.providers, ['zhihu']);
 });

@@ -157,8 +157,8 @@ function refreshWechatAccounts(runtime, timeoutMs = 30000) {
   const { config, logger } = runtime;
   const bundled = path.join(config.root, 'runtime', 'python', 'python.exe');
   const exe = fs.existsSync(bundled) ? bundled : 'python';
-  const script = path.join(config.root, 'examples', 'wechatauto_bridge.py');
-  if (!fs.existsSync(script)) return Promise.resolve({ ok: false, error: '找不到 examples/wechatauto_bridge.py' });
+  const script = path.join(config.root, 'bridge', '__main__.py');
+  if (!fs.existsSync(script)) return Promise.resolve({ ok: false, error: '找不到 bridge/__main__.py' });
   return new Promise((resolve) => {
     let settled = false;
     const env = { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' };

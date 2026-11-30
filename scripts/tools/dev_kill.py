@@ -4,7 +4,7 @@ import sys
 
 import psutil
 
-MARKERS = ("wechatauto_bridge.py", "server.js", "WhaleLauncher.exe")
+MARKERS = ("bridge\\__main__.py", "server.js", "WhaleLauncher.exe")
 
 
 def wanted(p):

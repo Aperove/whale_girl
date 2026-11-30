@@ -95,7 +95,7 @@ function createStickerOps({ stickers }) {
       return true;
     }
     const serious = this.updateSeriousState(state || {}, uid, clean, nowMs);
-    // 只拦真正的难过/求助；对喷和“认真讨论”不拦：讨论状态会持续 10 分钟，拿它当闸门会把整段闲聊都压成 0。
+    // 只拦真正的难过/求助；普通闲聊和认真问题不拦。
     if (serious) return false;
     const raw = Number(this.config.sticker && this.config.sticker.demandChance);
     const chance = Number.isFinite(raw) ? Math.min(1, Math.max(0, raw)) : 0.7;

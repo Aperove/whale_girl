@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """鲸鲸 · 微信发送通道自检（UIA 这条路）
 
-运行 python examples\\uia_selftest.py 就会跑这个脚本。它做五件事：
+运行 python bridge\\tools\\uia_selftest.py 就会跑这个脚本。它做五件事：
 
   1. 列出微信进程的所有窗口（含托盘/最小化，标题可能是账号昵称）
   2. 把主窗从托盘/最小化状态「还原 + 摆到固定尺寸」
@@ -25,8 +25,11 @@ import time
 import traceback
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(HERE)
-sys.path.insert(0, HERE)
+BRIDGE = os.path.dirname(HERE)
+COMPAT = os.path.join(BRIDGE, "compat")
+ROOT = os.path.dirname(os.path.dirname(HERE))
+for _path in (BRIDGE, COMPAT):
+    sys.path.insert(0, _path)
 
 os.environ.setdefault("WECHATAUTO_RHYTHM", "off")
 os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")

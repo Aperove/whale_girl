@@ -28,7 +28,6 @@ const NOW = new Date(2026, 10, 3, 15, 48, 7); // 2026-11-03 周二（本地时�
 
 function config(patch = {}) {
   const base = JSON.parse(JSON.stringify(DEFAULT_CONFIG));
-  base.persona.newBehavior = false;
   base.root = path.join(os.tmpdir(), 'whale-prompt-layout');
   base.paths = { ...base.paths, root: base.root, dataDir: path.join(base.root, 'data') };
   const cfg = { ...base, ...patch };
@@ -63,7 +62,6 @@ test('system 里只有静态块：说话人/字数/@/联网/链接/动作账本�
     groupParticipants: ['阿螈', '小海'], mentionedNames: ['小海'], addressedToBot: true,
     replyToName: '小海', groupStyleText: '这个群平均每句约 12 个字。',
     webText: '【北京 实时天气】现在 10.7°C', linkText: '链接正文：猫猫跳舞',
-    discussion: true,
   });
   const events = [{ ts: NOW.getTime(), type: 'sticker', detail: '开心/wave.gif', status: 'confirmed' }];
   const parts = assemblePrompt({ config: cfg, msg, events, now: NOW });
@@ -99,7 +97,7 @@ test('日期行只在 system 里出现一次，跟着 now 走（不写死年份�
   assert.doesNotMatch(sys1, /15:48|23:59/, 'system 里不该出现具体时刻');
   // 静态规则要告诉模型时间怎么看
   assert.match(sys1, /时间怎么看/);
-  assert.match(sys1, /按下面那行「今天是…」回答/);
+  assert.match(sys1, /具体时间和所在地由本轮搜索 Agent 提供/);
 });
 
 test('历史与当前消息不注入时间戳，跨天也只保留消息顺序', () => {

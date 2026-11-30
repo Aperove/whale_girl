@@ -11,11 +11,20 @@ const { API_KEY_SPEC, checkValue } = require('../infra/configSchema');
 function followStatus(config) {
   const v = resolveVoiceConfig(config);
   const w = resolveSearchConfig(config);
+  const p = w.searchPolicy || {};
   return {
     voice: { enabled: v.enabled, auto: v.auto, supported: v.supported, provider: v.provider,
       model: v.model, baseUrl: v.baseUrl, hint: v.hint || '手动语音服务：使用已保存的语音配置。',
       hasKey: v.auto ? Boolean(v.apiKey) : Boolean(require('./apiProbe').voiceKey(config, v.baseUrl)) },
-    search: { auto: w.api?.followChat === true, hint: w.followHint || '使用手动添加的搜索 API；搜索判定沿用聊天模型。' },
+    search: {
+      auto: w.api?.followChat === true,
+      mode: p.mode || 'manual',
+      locked: p.locked === true,
+      uiApiEnabled: p.uiApiEnabled === true,
+      nativeWebSearch: p.nativeWebSearch === true,
+      nativeReadUrl: p.nativeReadUrl === true,
+      hint: p.hint || w.followHint || '使用手动添加的搜索 API；搜索判定沿用聊天模型。',
+    },
   };
 }
 

@@ -161,7 +161,7 @@ test('桥接源码里必须留着「钉账号」的关键代码（别被后来�
   assert.match(bridge, /os\._exit\(7\)/, '账号设置变了要 exit 7，交给启动器重新拉起');
   assert.match(bridge, /['"]account['"]: db\.account/, '心跳要上报当前账号');
 
-  const compat = fs.readFileSync(path.join(__dirname, '..', 'examples', 'uia_compat.py'), 'utf8');
+  const compat = fs.readFileSync(path.join(__dirname, '..', 'bridge', 'compat', 'uia_compat.py'), 'utf8');
   assert.match(compat, /def pin_window/, 'uia_compat 要能把引擎钉在指定窗口');
   assert.match(compat, /def pinned_window/, '要能查当前钉住哪个窗口');
   assert.match(compat, /_pinned_hwnd/, '_find_main 要先认钉住的窗口');

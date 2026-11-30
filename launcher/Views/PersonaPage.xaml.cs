@@ -133,8 +133,6 @@ namespace WhaleLauncher.Views
                 var p = res.Prop("persona");
                 if (p.ValueKind == JsonValueKind.Object)
                 {
-                    ChkNewBehavior.IsChecked = !p.TryGetProperty("newBehavior", out var behavior) ||
-                        behavior.ValueKind != JsonValueKind.False;
                     TxtName.Text = S(p, "name");
                     TxtAge.Text = L(p, "age").ToString();
                     TxtJob.Text = S(p, "job");
@@ -676,7 +674,6 @@ namespace WhaleLauncher.Views
 
             var res = await _sup.SaveConfigurationAsync("/api/persona", new
             {
-                newBehavior = ChkNewBehavior.IsChecked == true,
                 name = TxtName.Text.Trim(),
                 age,
                 job = TxtJob.Text.Trim(),

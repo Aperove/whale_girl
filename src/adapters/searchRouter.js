@@ -13,7 +13,7 @@
 const time = require('../infra/time');
 
 const SCHEMA_HINT = `只输出 JSON，不要解释、不要代码块围栏。格式：
-{"need":true,"kind":"web|weather|hotlist","query":"简短检索词（保留完整专名和型号）","site":"bilibili|weibo|toutiao|","city":"地名原文或空","fresh":"strict|normal|any","timeRange":"current|today|tomorrow|week|history|future|any"}
+{"need":true,"kind":"web|weather|hotlist|time|place","query":"简短检索词（保留完整专名和型号）","site":"bilibili|weibo|toutiao|","city":"地名原文或空","fresh":"strict|normal|any","timeRange":"current|today|tomorrow|week|history|future|any"}
 或
 {"need":false}`;
 
@@ -37,6 +37,7 @@ const SYSTEM = `你是一个检索路由器。判断用户这句话是否需要�
 site 字段：明确提到 B站/哔哩哔哩 用 bilibili；明确提到微博 用 weibo；不指定留空。
 
 kind 字段：普通具体事实用 web；今明两天常规天气用 weather；要求整个平台榜单或泛热点新闻用 hotlist。
+问当前时间、当前日期或星期几用 time；问所在地、城市或当前定位用 place。
 具体人物/产品/事件的新闻用 web，不要用整个平台热榜替代。空气质量、台风路径、历史/远期天气用 web。
 timeRange 字段：按用户要求填 current（现在）、today、tomorrow、week、history、future 或 any（没要求）。
 
@@ -65,7 +66,7 @@ const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '�
 const { remaining, errorInfo, report, searchError } = require('./search/transport');
 
 /** 把「现在是什么时间」告诉路由器：不然它判「今天/最新」只能凭训练数据。 */
-function systemFor(now = new Date(), timeZone = 'Asia/Shanghai') {
+function systemFor(now = new Date(), timeZone = 'Asia/Shanghai', place = '') {
   const day = now instanceof Date && !Number.isNaN(now.getTime()) ? now : new Date();
   // 不传 = 保持旧行为（北京时间）；显式传空串 = 跟随系统时区。
   const zone = timeZone === undefined || timeZone === null ? 'Asia/Shanghai' : String(timeZone);
@@ -73,9 +74,11 @@ function systemFor(now = new Date(), timeZone = 'Asia/Shanghai') {
   const weekday = new Date(Date.UTC(p.year, p.month - 1, p.day)).getUTCDay();
   const stamp = `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')} ${WEEKDAYS[weekday]} ${String(p.hour).padStart(2, '0')}:${String(p.minute).padStart(2, '0')}`;
   const label = zone === 'Asia/Shanghai' ? '北京时间' : (zone ? `时区 ${zone}` : '系统时区');
+  const knownPlace = String(place || '').trim();
   return `${SYSTEM}
 
-现在是 ${stamp}（${label}）。判断「今天 / 最新 / 这周」时以这个时间为基准；检索词里不要自己加年份，除非用户原话提到了。`;
+现在是 ${stamp}（${label}）。判断「今天 / 最新 / 这周 / 当前时间」时以这个时间为基准；检索词里不要自己加年份，除非用户原话提到了。
+当前已知城市：${knownPlace || '未知'}。用户问所在地时，优先返回这个城市。`;
 }
 
 function parseRoute(raw) {
@@ -90,8 +93,11 @@ function parseRoute(raw) {
   // 缺失/损坏的判断不是明确的“不查”，必须让调用方走规则兜底。
   if (![true, false, 'true', 'false'].includes(obj.need)) return null;
   const need = obj.need === true || obj.need === 'true';
-  if (need && typeof obj.query !== 'string') return null;
-  const query = String(obj.query || '').trim().slice(0, 100);
+  const rawKind = obj.kind == null ? '' : String(obj.kind).trim();
+  if (rawKind && !['web', 'weather', 'hotlist', 'time', 'place'].includes(rawKind)) return null;
+  if (need && typeof obj.query !== 'string' && !['time', 'place'].includes(rawKind)) return null;
+  const query = String(obj.query || '').trim().slice(0, 100)
+    || (rawKind === 'time' ? '当前时间' : rawKind === 'place' ? '当前城市' : '');
   const site = ['bilibili', 'weibo', 'toutiao'].includes(String(obj.site || '').trim())
     ? String(obj.site).trim() : '';
   // 地名保留用户写法（不翻译）；只做长度和空白收敛
@@ -101,10 +107,7 @@ function parseRoute(raw) {
   if (!need) return { need: false, query: '', site: '', city, fresh };
   if (!query) return null;
   const intent = {};
-  if (obj.kind != null) {
-    if (!['web', 'weather', 'hotlist'].includes(obj.kind)) return null;
-    intent.kind = obj.kind;
-  }
+  if (rawKind) intent.kind = rawKind;
   if (obj.timeRange != null) {
     if (!['current', 'today', 'tomorrow', 'week', 'history', 'future', 'any'].includes(obj.timeRange)) return null;
     intent.timeRange = obj.timeRange;
@@ -134,7 +137,7 @@ async function route(llm, text, opts = {}) {
     if (opts.signal?.aborted || timeoutMs <= 0) throw searchError(opts.signal?.aborted ? 'aborted' : 'deadline_exceeded');
     const raw = await Promise.race([
       Promise.resolve().then(() => llm.complete({
-        system: systemFor(opts.now, opts.timeZone),
+        system: systemFor(opts.now, opts.timeZone, opts.place),
         turns: [{ role: 'user', content: `最近的对话：\n${history}\n\n这句话：${said}` }],
         maxTokens: 240,
         signal: controller.signal,

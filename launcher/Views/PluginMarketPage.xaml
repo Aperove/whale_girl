@@ -75,10 +75,8 @@
                             Click="OnDisclaimer" Margin="0,2,0,0" />
                     <Border Height="1" Background="{StaticResource Line}" Margin="8,8" />
                     <TextBlock Text="插件开发" Style="{StaticResource Label}" Margin="8,0,8,4" />
-                    <Button Content="插件作者入门（含 AI 制作）" Style="{StaticResource Ghost}" HorizontalContentAlignment="Left"
+                    <Button Content="下载插件作者 Skill" Style="{StaticResource Ghost}" HorizontalContentAlignment="Left"
                             Click="OnAuthorGuide" Margin="0,2,0,0" />
-                    <Button Content="插件协议（whale-plugin/1）" Style="{StaticResource Ghost}" HorizontalContentAlignment="Left"
-                            Click="OnProtocolGuide" Margin="0,2,0,0" />
                     <Border Height="1" Background="{StaticResource Line}" Margin="8,8" />
                     <TextBlock Text="投稿与审核" Style="{StaticResource Label}" Margin="8,0,8,4" />
                     <Button Content="插件市场规范" Style="{StaticResource Ghost}" HorizontalContentAlignment="Left" Click="OnRulesGuide" Margin="0,2,0,0" />

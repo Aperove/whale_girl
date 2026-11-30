@@ -360,7 +360,7 @@ class Gateway {
     };
     const lines = this.options.sendBubbles && Array.isArray(bubbles) && bubbles.length > 1 ? bubbles : [text];
     if (!this.options.outboundUrl) {
-      // 本地桥接（examples/wechatauto_bridge.py）模式下，回复是通过这个 HTTP 响应交还给桥接、
+      // 本地桥接（bridge/__main__.py）模式下，回复是通过这个 HTTP 响应交还给桥接、
       // 由桥接用 UIA 发出去的 —— 没配 outboundUrl 属于正常。以前这里一律打 WARN「只打印在控制台」，
       // 害得用户以为没发出去（实际发了，或者根本没开桥接）。
       if (local) {

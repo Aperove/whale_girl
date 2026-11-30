@@ -247,7 +247,7 @@ class LoopMixin:
             u = self.gui._get_uia()
             self.UIA_CACHE['u'] = u
             if u is None:
-                G.log('发送通道预热：UIA 不可用（只剩 OCR 兜底，先跑 examples/uia_selftest.py，它会往文件传输助手发一条）')
+                G.log('发送通道预热：UIA 不可用（只剩 OCR 兜底，先跑 bridge/tools/uia_selftest.py，它会往文件传输助手发一条）')
                 self.explain_uia_failure()
             else:
                 win = getattr(u, '_win', None)

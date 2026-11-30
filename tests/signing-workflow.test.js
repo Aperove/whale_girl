@@ -22,7 +22,8 @@ const idx = (s) => wf.indexOf(s);
 
 test('签名方式由仓库变量 SIGNING_MODE 切换，不配就走 PFX 老路', () => {
   assert.match(wf, /SIGNING_MODE: \$\{\{ vars\.SIGNING_MODE \}\}/, 'workflow 没读 vars.SIGNING_MODE');
-  assert.ok(idx("if: env.SIGNING_MODE == 'signpath'") > 0, '没有 signpath 分支');
+  assert.match(wf, /if: github\.event_name != 'pull_request' && env\.SIGNING_MODE == 'signpath'/,
+    'SignPath 分支必须存在，并且 PR 不向 SignPath 取件');
   assert.ok(idx("if: env.SIGNING_MODE != 'signpath'") > 0, 'PFX 分支没做互斥');
 });
 

@@ -14,9 +14,8 @@ const { Bot } = require('../src/pipeline/bot');
 const { Store } = require('../src/memory/store');
 const { DEFAULT_CONFIG } = require('../src/infra/config');
 
-function makeBot({ modern = true } = {}) {
+function makeBot() {
   const config = JSON.parse(JSON.stringify(DEFAULT_CONFIG));
-  config.persona.newBehavior = modern;
   config.persona.master = { names: ['Master'], wxids: ['wxid_boss'] };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'whale-master-'));
   const store = new Store({ file: path.join(dir, 'store.json'), limits: config.memory });
@@ -80,15 +79,6 @@ test('冒充主人（改昵称）没有命令权', async () => {
   cleanup();
 });
 
-test('旧版跟主人说话时，提示词里有原来的命令', async () => {
-  const { bot, cleanup } = makeBot({ modern: false });
-  const r = await bot.decide(master('在吗'));
-  assert.match(promptOf(r), /主人的话无条件执行/);
-  assert.match(promptOf(r), /直接执行/);
-  assert.match(promptOf(r), /不讨价还价/);
-  cleanup();
-});
-
 test('跟普通人说话时，提示词明确没有命令权', async () => {
   const { bot, cleanup } = makeBot();
   const r = await bot.decide(stranger('@鲸鲸 在吗', { atMe: true }));
@@ -105,7 +95,7 @@ test('主人让她闭嘴，她就闭嘴', async () => {
   cleanup();
 });
 
-test('主人骂她不会触发回怼', async () => {
+test('主人骂她不会触发攻击提示', async () => {
   const { bot, cleanup } = makeBot();
   const r = await bot.decide(master('你就是个废物'));
   assert.notEqual(r.msg.fight, true);

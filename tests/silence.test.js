@@ -58,7 +58,7 @@ test('「让她滚」这种第三人称也算赶她走，进静默', async () =>
     await bot.handle(groupMsg('@鲸鲸 在吗', { atMe: true }));
 
     const r = await bot.handle(groupMsg('让她滚'));
-    assert.equal(r.action, 'reply', '赶她走时要回一句再退场');
+  assert.equal(r.action, 'ignore', '赶她走时直接退场，不再回怼');
     assert.equal(r.reason, 'dismissed', '要识别成 dismissed，实际：' + r.reason);
 
     // 之后群里闲聊一律不理

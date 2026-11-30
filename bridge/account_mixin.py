@@ -177,7 +177,15 @@ class AccountMixin:
         return _wrap
 
     def _compat_mod(self):
-        return G.sys.modules.get('uia_compat')
+        module = G.sys.modules.get('uia_compat')
+        if module is not None:
+            return module
+        try:
+            from compat import uia_compat
+            G.sys.modules['uia_compat'] = uia_compat
+            return uia_compat
+        except Exception:
+            return None
 
     def _account_recent_names(self, limit=12):
         """这个账号最近的会话名（用来和窗口里看得见的会话行做比对）。"""

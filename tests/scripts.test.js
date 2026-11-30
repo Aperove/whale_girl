@@ -44,7 +44,7 @@ test('优先用包里自带的 runtime\\node.exe（用户不用装 Node）', () 
 test('stop-all.ps1 会写暂停标记，并覆盖服务/桥接/守护', () => {
   const ps1 = fs.readFileSync(path.join(root, 'scripts', 'stop-all.ps1'), 'utf8');
   assert.match(ps1, /PAUSED/, '必须写 data\\PAUSED，否则启动器会把桥接重新拉起来');
-  assert.match(ps1, /wechatauto_bridge\.py/);
+  assert.match(ps1, /bridge\\__main__\.py/);
   assert.match(ps1, /server\.js/);
   assert.match(ps1, /python/, '要按 python.exe 找桥接进程');
   assert.match(ps1, /8787/, '要有按端口兜底');

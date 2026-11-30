@@ -181,11 +181,8 @@ function createFinalizer({ persona, LIMITS, isEcho, stripInternalTimestamps, str
     }
     const maxBubbles = Math.max(1, Number(this.config.chat.maxBubbles) || 2);
     const hard = LIMITS.maxOutputHard || 4000;
-    const normalMaxChars = Math.max(20, Math.min(Number(isGroup ? this.config.chat.groupMaxChars : this.config.chat.privateMaxChars) || LIMITS.maxOutputNormal, hard));
-    const maxChars = msg.discussion
-      ? Math.min(normalMaxChars, Math.max(20, Number(this.config.chat.discussionMaxChars) || LIMITS.maxOutputDiscussion))
-      : normalMaxChars;
-    // 字数设置约束整轮正文，不能因分句、多气泡或讨论模式而放大。
+    const maxChars = Math.max(20, Math.min(Number(isGroup ? this.config.chat.groupMaxChars : this.config.chat.privateMaxChars) || LIMITS.maxOutputNormal, hard));
+    // 字数设置约束整轮正文，不能因分句或多气泡而放大。
     if (!decision.diaryExpanded && Array.from(text).length > maxChars) {
       text = Array.from(text).slice(0, maxChars - 1).join('').trimEnd() + '…';
       decision.finalText = text;

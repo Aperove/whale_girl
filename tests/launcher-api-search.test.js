@@ -29,7 +29,8 @@ test('API 接入：四个页签 + 搜索 API 单开关 + 关闭清列表删 Key'
   assert.match(settings, /websearch\.zhihu\.accessSecret/);
   assert.match(settings, /ClearSecretsAsync/);
   assert.match(settings, /关闭搜索 API 会/);
-  assert.match(settings, /DeepSeek 官方 deepseek-flash 时，走模型内建搜索，不会自动调用下方独立搜索服务/);
+  assert.match(settings, /DeepSeek Flash 用原生搜索/);
+  assert.match(settings, /DeepSeek Pro 强制跟随 DeepSeek 搜索 API/);
   assert.match(saver, /\/api\/config\/clear-secrets/);
   assert.ok(!/Path = "websearch\.enabled"/.test(settings), '本地搜索开关应删除');
 });
@@ -44,4 +45,14 @@ test('语音识别关闭时隐藏配置和测试入口', () => {
   assert.match(settings, /voiceBody = new StackPanel \{ Visibility = Visibility\.Collapsed \}/);
   assert.match(settings, /voiceBody\.Visibility = voiceSwitch\.IsChecked == true \? Visibility\.Visible : Visibility\.Collapsed/);
   assert.match(settings, /voiceBody\.Visibility = on \? Visibility\.Visible : Visibility\.Collapsed/);
+});
+
+test('搜索 API 随 DS/千问能力自动锁定，避免界面与运行时分叉', () => {
+  assert.match(settings, /void SyncSearchPolicy\(\)/);
+  assert.match(settings, /modelName == "deepseek-flash"/);
+  assert.match(settings, /modelName\.StartsWith\("qwen3\.7"\)/);
+  assert.match(settings, /modelName\.StartsWith\("qwen3\.8"\)/);
+  assert.match(settings, /modelName\.StartsWith\("qwen4\."\)/);
+  assert.match(settings, /apiEnabled\.IsEnabled = !searchPolicyLocked/);
+  assert.match(settings, /searchFollow\.IsEnabled = !searchPolicyLocked/);
 });

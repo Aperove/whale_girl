@@ -80,6 +80,17 @@ test('群聊历史按多人事件记录，保留说话人和时间，不合并�
   cleanup();
 });
 
+test('聊天原话不再按旧版人设行为替换敏感词', async () => {
+  const llm = capturingLlm();
+  const { bot, cleanup } = makeBot({ llm });
+  const decision = await bot.decide(group('@鲸鲸 你他妈就是个傻逼', { atMe: true }));
+  assert.equal(decision.action, 'reply');
+  const text = decision.turns.map((t) => t.content).join('\n');
+  assert.match(text, /你他妈就是个傻逼/);
+  assert.doesNotMatch(text, /\*\*\*/);
+  cleanup();
+});
+
 test('@别人后接着说「你」不会被她抢答', async () => {
   const { bot, cleanup } = makeBot();
   const first = await bot.decide(group('@测试用户 你好', { senderId: 'u-a', senderName: '阿甲' }));

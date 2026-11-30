@@ -94,7 +94,7 @@ test('节奏：明确索要必真；只拦严肃；其余按 demandChance', () =
     assert.equal(Bot.prototype.stickerDemandFor.call(makeCtx(0.1), { ...args, state: {}, text: '在吗' }), true);
     assert.equal(Bot.prototype.stickerDemandFor.call(makeCtx(0.9), { ...args, state: {}, text: '在吗' }), false);
     assert.equal(Bot.prototype.stickerDemandFor.call(makeCtx(0.1), { ...args, state: {}, text: '在吗', fight: true }), true, '对喷不拦，可以发炸毛');
-    assert.equal(Bot.prototype.stickerDemandFor.call(makeCtx(0.1), { ...args, state: {}, text: '在吗', discussion: true }), true, '讨论状态不拦，否则 10 分钟都发不出');
+    assert.equal(Bot.prototype.stickerDemandFor.call(makeCtx(0.1), { ...args, state: {}, text: '在吗' }), true, '判断不能拦表情包');
     assert.equal(Bot.prototype.stickerDemandFor.call(
       makeCtx(0.1, { sticker: { dir: 'data/stickers', demandChance: 0 } }), { ...args, state: {}, text: '在吗' }), false);
     assert.equal(Bot.prototype.stickerDemandFor.call(
