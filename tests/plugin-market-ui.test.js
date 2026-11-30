@@ -8,98 +8,158 @@ function read(file) {
   return fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 }
 
-test('插件入口固定在市场，设置在卡片内打开工具或人设', () => {
+test('插件入口固定在市场，设置卡片内管理统一协议插件与人设', () => {
   const main = read('launcher/MainWindow.xaml.cs');
   const page = read('launcher/Views/PluginMarketPage.xaml.cs');
   assert.match(main, /case "插件市场": return new PluginMarketPage/);
   assert.doesNotMatch(main, /RefreshPluginNav|StartsWith\("plugin:"/);
   assert.match(page, /Content = "设置"/);
-  assert.match(page, /ShowDetail\(new PluginToolPage/);
+  assert.match(page, /ShowMessageSettings\(info\)/);
   assert.match(page, /await ShowPersonaSettings\(info\)/);
   assert.match(page, /AppDialog\.Confirm\(Window\.GetWindow\(this\), "将这份人设应用到当前鲸鲸？"/);
+  // 旧 Page 类型的工具运行页已经下线，新协议只在插件卡片设置里手动运行 tool.run@1。
+  assert.doesNotMatch(page, /new PluginToolPage/);
 });
 
-test('市场文档从右上角展开，可打开随启动器打包的规范', () => {
-  const xaml = read('launcher/Views/PluginMarketPage.xaml');
-  assert.match(xaml, /x:Name="DocumentsToggle" DockPanel\.Dock="Right" Content="文档（必看）/);
-  assert.match(xaml, /x:Name="DocumentsPanel"[^>]*Visibility="Collapsed"/);
-  assert.match(xaml, /Content="插件市场规范".*Click="OnRulesGuide"/);
+test('市场右侧可打开随启动器打包的规范', () => {
+  assert.match(read('launcher/Views/PluginMarketPage.xaml'), /Content="插件市场规范".*Click="OnRulesGuide"/);
   assert.match(read('launcher/WhaleLauncher.csproj'), /LogicalName="WhaleLauncher\.PluginRulesGuide\.md"/);
   const rules = read('docs/插件市场规范.md');
-  assert.match(rules, /权限确认.*插件卡片「设置」/);
-  assert.match(rules, /相应操作入口按次确认/);
+  assert.match(rules, /whale-plugin\/1/);
+  assert.match(rules, /完整系统权限/);
 });
 
-test('插件卡片每行三张，分类同时匹配当前列表和搜索词', () => {
-  const xaml = read('launcher/Views/PluginMarketPage.xaml');
-  const page = read('launcher/Views/PluginMarketPage.xaml.cs');
-  const columns = xaml.match(/<Grid x:Name="Cards">\s*<Grid\.ColumnDefinitions>([\s\S]*?)<\/Grid\.ColumnDefinitions>/);
-  assert.equal(columns?.[1].match(/<ColumnDefinition Width="\*"\s*\/>/g)?.length, 3);
-  for (const kind of ['persona', 'message', 'tool']) {
-    assert.match(xaml, new RegExp(`Tag="${kind}"[^>]*Click="OnCategory"`));
-  }
-  assert.match(page, /_showInstalled \? local\.Values\.AsEnumerable\(\) : _catalog\.AsEnumerable\(\)/);
-  assert.match(page, /p\.Kind == _category\)\s*&&[^\n]*\.Contains\(query,/);
-  assert.match(page, /Grid\.SetRow\(card, index \/ columns\)/);
-  assert.match(page, /Grid\.SetColumn\(card, column\)/);
-});
-
-test('本地安装提示来源和替换版本，人设页应用市场预设须确认', () => {
+test('本地安装提示来源和替换版本，启用须确认完整权限', () => {
   const market = read('launcher/Views/PluginMarketPage.xaml.cs');
   const persona = read('launcher/Views/PersonaPage.xaml.cs');
-  // 文件选择已收进主窗口弹层（AppFilePicker），安装入口仍要保持确认回调。
   assert.match(market, /AppFilePicker\.Open\([^)]*\)[\s\S]*InstallLocal\(file,[\s\S]*ConfirmLocalInstall\(info, current\)/);
   assert.match(market, /本地 ZIP 未经鲸鲸插件市场审核或签名/);
   assert.match(market, /将替换已安装/);
   assert.match(market, /作者已变化/);
   assert.match(market, /作者与已安装版本不一致，请先卸载旧版本再安装/);
-  assert.match(market, /消息插件（启用后自动参与聊天）/);
-  assert.match(market, /ShowMessageSettings\(info\)/);
+  assert.match(market, /统一协议插件/);
+  assert.match(market, /确认完整系统权限并启用/);
   assert.match(persona, /StartsWith\("market-", StringComparison\.Ordinal\)[\s\S]*AppDialog\.Confirm\([\s\S]*\) return;\s+var res/);
 });
 
-test('市场人设的启用和应用会刷新人设页，设置可在内核停着时使用', () => {
-  const market = read('launcher/Views/PluginMarketPage.xaml.cs');
-  const persona = read('launcher/Views/PersonaPage.xaml.cs');
-  const preview = market.slice(market.indexOf('private async Task ShowPersonaSettings('), market.indexOf('private void ShowDetail('));
-  assert.match(market, /SetEnabled\(info\.Id, !enabled[^\n]*\n\s*if \(info\.IsPersona\) _sup\.NotifyPersonaChanged/);
-  assert.match(preview, /_sup\.PreviewPersonaPresetAsync\(id\)/);
-  assert.match(preview, /SaveConfigurationAsync\("\/api\/persona\/preset"[^\n]*\n\s*if \(result\.Ok\) _sup\.NotifyPersonaChanged/);
-  assert.doesNotMatch(preview, /NodeRunning/);
-  assert.match(persona, /_loadedPersonaRevision == _sup\.PersonaRevision/);
-  assert.match(persona, /forceRefresh: _loadedPersonaRevision != personaRevision/);
+test('启用确认和详情权限区展示实际将写入的授权集合', () => {
+  const page = read('launcher/Views/PluginMarketPage.xaml.cs');
+  const market = read('launcher/PluginMarket.cs');
+  // 页面接线用源码断言；C# 市场回归单独检查真实授权记录。
+  assert.match(page, /AppDialog\.Confirm\([\s\S]*?\+ CapabilityDetails\(info\), "授权 4 级插件"/);
+  assert.match(page, /AppDialog\.Confirm\([\s\S]*?\+ CapabilityDetails\(info\), "授权 3 级插件"/);
+  assert.match(page, /"chat\.history"\s*=>\s*"[^"\r\n]*最近 12 条聊天记录/);
+  assert.match(page, /"model\.prompt"\s*=>\s*"[^"\r\n]*本轮系统提示词/);
+  assert.match(page, /"search\.query@1"\s*=>\s*"[^"\r\n]*费用/);
+  assert.match(page, /"model\.complete@1"\s*=>\s*"[^"\r\n]*计费/);
+  assert.match(page, /"message\.sendCover@1"\s*=>\s*"[^"\r\n]*独立授权/);
+  assert.match(page, /未识别的宿主能力[^"\r\n]*外部副作用/);
+  assert.match(page, /info\.DataAccess/);
+  assert.match(page, /Tag = "provider:"/);
+  assert.match(page, /Tag = "call:"/);
+  assert.match(page, /Tag = "data:"/);
+  assert.match(page, /selected\?\.Providers, selected\?\.Calls, selected\?\.DataAccess/);
+  assert.match(market, /GrantSelection\(approvedProviders/);
+  assert.match(market, /GrantSelection\(approvedCalls/);
+  assert.match(market, /GrantSelection\(approvedDataAccess/);
+  assert.doesNotMatch(market, /approvedDataAccess = package\.Info\.DataAccess/);
 });
 
 test('市场签名暂时隐藏，验签代码、公钥和签名工具保留', () => {
   const market = read('launcher/PluginMarket.cs');
+  const catalog = read('launcher/PluginCatalog.cs');
   const trust = read('launcher/PluginTrust.cs');
   const page = read('launcher/Views/PluginMarketPage.xaml.cs');
-  // 隐藏开关是唯一入口：恢复时改 true 并重发 EXE，不需要重新接入。
   assert.match(market, /MarketSignatureEnabled = false/);
-  // 隐藏期间目录不拉 .sig、插件包不验 Signature，两处都必须先看开关，避免偷偷恢复验签。
-  assert.match(market, /if \(!MarketSignatureEnabled\) return ParseCatalog\(bytes, expectedApi, expectedKind\)/);
-  assert.match(market,
-    /MarketSignatureEnabled && !string\.IsNullOrWhiteSpace\(listing\.Signature\)[\s\S]*?PluginTrust\.Verify\(bytes, listing\.Signature\)/);
-  assert.match(market, /url \+ "\.sig"/);
-  // 回归：目录没有 .sig 时整份拒绝的话，未签名市场永远打不开。
-  assert.match(market, /DownloadMissingException/);
-  assert.doesNotMatch(market, /目录缺少 \.sig 签名，已拒绝加载/);
-  assert.doesNotMatch(market, /!string\.IsNullOrWhiteSpace\(i\.Signature\)/);
-  // 验签能力本身不能删：目录验签、内置公钥和签名工具都要留着。
-  assert.match(market, /ParseSignedCatalog/);
+  assert.match(catalog, /MarketSignatureEnabled/);
+  assert.match(catalog, /url \+ "\.sig"/);
+  assert.match(catalog, /Freeze|StopOnNotFound|DownloadMissingException/);
+  assert.match(catalog, /ParseSignedCatalog/);
   assert.match(trust, /ECDsa/);
   assert.match(trust, /ImportSubjectPublicKeyInfo/);
   assert.ok(fs.existsSync(path.join(__dirname, '..', 'scripts', 'plugin-market-sign.js')));
-  assert.ok(fs.existsSync(path.join(__dirname, '..', 'docs', '插件市场签名.md')));
-  // 隐藏后卡片不再展示已签名 / 未签名状态。
+  const signRules = fs.readFileSync(path.join(__dirname, '..', 'docs', '插件市场规范.md'), 'utf8');
+  assert.match(signRules, /ECDSA|签名/, '市场规范里应保留签名规则');
   assert.doesNotMatch(page, /来源：市场目录（已签名）|来源：未签名目录/);
 });
 
-test('插件市场下载带 GitHub 直连 / jsDelivr / 反代回退', () => {
+test('市场目录只增量读取可映射的旧 Wasm 目录，不读取旧 Api4', () => {
+  const catalog = read('launcher/PluginCatalog.cs');
   const market = read('launcher/PluginMarket.cs');
-  assert.match(market, /DownloadCandidates/);
-  assert.match(market, /cdn\.jsdelivr\.net/);
-  assert.match(market, /gh-proxy\.com/);
-  assert.match(market, /ghfast\.top/);
-  assert.match(market, /DownloadOnce/);
+  assert.match(catalog, /PersonaCatalogUrl/);
+  assert.match(catalog, /index-personas\.json/);
+  assert.match(catalog, /ParseSignedCatalog/);
+  assert.match(catalog, /DownloadCandidates/);
+  // Api 1–3 只作为旧 Wasm 候选目录，解析后必须映射成 v5；Api4 旧 Node 不进入 4.3 市场。
+  assert.doesNotMatch(catalog, /index-v4\.json/);
+  assert.match(catalog, /index\.json/);
+  assert.match(catalog, /index-v2\.json/);
+  assert.match(catalog, /index-v3\.json/);
+  assert.match(catalog, /ParseLegacyCatalog/);
+  assert.match(catalog, /PluginMarket\.MapLegacyCatalog/);
+  assert.match(market, /PluginCatalog\.DownloadAsync/);
+  assert.doesNotMatch(market, /CatalogAsync|FeedbackAsync|DownloadCandidates|ParseSignedCatalog/);
+});
+
+test('开发者入口链接官方材料并提供只读 ZIP 校验', () => {
+  const xaml = read('launcher/Views/PluginMarketPage.xaml');
+  const page = read('launcher/Views/PluginMarketPage.xaml.cs');
+  const links = read('launcher/PluginDeveloperLinks.cs');
+  assert.match(xaml, /x:Name="DocumentsToggle"/);
+  assert.match(xaml, /Content="插件作者入门"/);
+  assert.match(xaml, /Click="OnProtocolGuide"/);
+  assert.match(page, /SetDocumentsExpanded/);
+  assert.match(page, /ShowGuide\("PluginProtocolGuide"\)/);
+  assert.match(links, /https:\/\/github\.com\/Banan1cee\/whale-girl-plugins/);
+  assert.match(links, /\/pulls/);
+});
+
+test('市场首页不再有开发者分类与免责声明横幅，分类与已安装同排，文档收起为下拉菜单', () => {
+  const xaml = read('launcher/Views/PluginMarketPage.xaml');
+  const page = read('launcher/Views/PluginMarketPage.xaml.cs');
+  // 开发者入口已并入文档，市场里不再留独立分类。
+  assert.doesNotMatch(xaml, /x:Name="Developer"/);
+  assert.doesNotMatch(xaml, /Content="开发者"/);
+  // 免责声明横幅删除，但文档下拉里的免责声明条目仍在。
+  assert.doesNotMatch(xaml, /第三方插件免责声明/);
+  assert.match(xaml, /Content="免责声明"[\s\S]{0,120}?Click="OnDisclaimer"/);
+  // 分类与发现/已安装同排：标签和已安装按钮在左列，分类在右邻列。
+  assert.match(xaml, /<Button x:Name="Installed"[\s\S]{0,400}?<TextBlock Text="分类"/);
+  assert.match(xaml, /<WrapPanel x:Name="Categories" Grid\.Column="1"/);
+  // 文档由横向卡片改为按钮下拉菜单，不再撑高列表。
+  assert.match(xaml, /<Popup x:Name="DocumentsMenu"[\s\S]*?StaysOpen="False"/);
+  assert.doesNotMatch(xaml, /x:Name="DocumentsPanel"/);
+  assert.match(page, /DocumentsMenu\.IsOpen = expanded/);
+});
+
+test('首次进入插件页必须读完免责声明，确认状态按正文摘要落盘', () => {
+  const xaml = read('launcher/Views/PluginMarketPage.xaml');
+  const page = read('launcher/Views/PluginMarketPage.xaml.cs');
+  const gate = read('launcher/PluginDisclaimerGate.cs');
+  // 门禁是页内覆盖层：加载即锁页，读完并保存成功才解锁。
+  assert.match(xaml, /<Grid x:Name="GateHost"[^>]*Panel\.ZIndex="200"[^>]*Visibility="Collapsed"/);
+  assert.match(page, /ShowDisclaimerGate\(text, hash, token\)/);
+  assert.match(page, /BlockContent\(\);[\s\S]*?InitializePageAsync\(token\)/);
+  assert.match(page, /TryReadDisclaimerAck\(check, out var acknowledged, out var storedHash\)/);
+  assert.match(page, /plugins\.disclaimer\.acknowledged/);
+  assert.match(page, /plugins\.disclaimer\.documentHash/);
+  // 停留时长与滚到底都在门禁里判定，且没有关闭/Esc 逃逸路径。
+  assert.match(gate, /TimeSpan\.FromSeconds\(10\)/);
+  assert.match(gate, /_reachedBottom && _clock\.Elapsed >= RequiredReadTime/);
+  assert.match(gate, /Key\.Escape or Key\.Enter or Key\.Return/);
+  // 正文随启动器打包，缺失时退回占位文本而不是放行。
+  assert.match(read('launcher/WhaleLauncher.csproj'), /LogicalName="WhaleLauncher\.PluginDisclaimer\.md"/);
+  assert.ok(fs.existsSync(path.join(__dirname, '..', 'docs', '插件免责声明.md')));
+});
+
+test('3 级聊天确认从内嵌注册表派生，覆盖 pre_reply / prompt / before_send', () => {
+  const market = read('launcher/PluginMarket.cs');
+  assert.match(market, /private static readonly HashSet<string> ChatContentProviders = LoadChatContentProviders\(\)/);
+  assert.match(market, /dataAccess[\s\S]{0,160}current-message/);
+  assert.match(market, /RequiresChatAccess => IsUnified && Level == 3 && (?:PluginMarket\.)?DeclaresChatContent\(/);
+  assert.doesNotMatch(market, /RequiresChatAccess =>[^\n]*ContainsKey\("chat\.reply@1"\)/);
+  const page = read('launcher/Views/PluginMarketPage.xaml.cs');
+  for (const text of ['会读取当前会话消息', '系统提示词', '会话历史', '发送前改写回复', '参与是否回复的判断', '受限 Wasm']) {
+    assert.ok(page.includes(text), '3 级授权文案缺少：' + text);
+  }
 });

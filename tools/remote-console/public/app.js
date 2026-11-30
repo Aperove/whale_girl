@@ -1032,8 +1032,8 @@ async function loadPageSummary(page) {
   if (result.voice) rows.push(voicePanel(result.voice));
   if (result.market) {
     const plugins = document.createElement('div');
-    featureGate(plugins, '启用 JavaScript 插件（实验性，完整系统权限）', '每个插件还需单独授权。',
-      result.javascriptPlugins, 'javascript-plugins-toggle', '允许已授权的 JavaScript 插件使用完整系统权限？');
+    featureGate(plugins, '启用统一协议插件', '每个插件还需单独授权。',
+      result.javascriptPlugins, 'javascript-plugins-toggle', '打开统一协议插件总开关？各插件仍需在电脑上启用并确认权限。');
     plugins.append(marketPanel(result.market));
     rows.push(plugins);
   }

@@ -35,7 +35,7 @@ const ACTIVE = new Set(['pending', 'retrying', 'sending']);
 const DONE = new Set(['done', 'failed', 'expired', 'cancelled', 'unconfirmed']);
 
 function countsTowardReminderQuota(item) {
-  return item.kind !== 'diary' && item.kind !== 'plugin';
+  return item.kind !== 'diary' && (item.kind !== 'plugin' || item.delivery === 'cover');
 }
 
 function occupiesReminderQuota(item, today, tz) {
@@ -45,6 +45,20 @@ function occupiesReminderQuota(item, today, tz) {
     return time.dayKey(Number(item.claimedAt || item.dueAt || 0) || 0, tz) === today;
   }
   return false;
+}
+
+function isPluginReminderTask(item) {
+  return Boolean(item && (item.kind === 'plugin' || item.pluginId || item.pluginHash
+    || item.pluginEpoch || item.pluginAuthRevision || item.pluginCall || item.pluginCalls));
+}
+
+function pluginTaskAllowed(service, item) {
+  if (!isPluginReminderTask(item)) return true;
+  try {
+    return service.pluginAllowed?.(item, item.pluginCall) === true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -154,7 +168,8 @@ class ReminderService {
    * 新建提醒。任何人都能用（群友也行），但限流：同一会话最多 20 条未发、全局 500 条。
    * 规则和主动搭话一致：总开关、时间段、每天上限（这些都能在「提醒」页里单独改）。
    */
-  add({ wxid, name = '', chatType = 'private', text, at, atName = '', createdAt } = {}) {
+  add({ wxid, name = '', chatType = 'private', text, at, atName = '', createdAt,
+    pluginId, pluginHash, pluginEpoch, pluginAuthRevision, pluginCall, pluginCalls } = {}) {
     const chatId = clean(wxid, 120);
     const what = clean(text, 200);
     const dueAt = at instanceof Date ? at.getTime() : Number(at);
@@ -188,6 +203,13 @@ class ReminderService {
       retryAt: 0,
       finishedAt: 0,
     };
+    if (pluginId) {
+      Object.assign(item, { pluginId, pluginHash, pluginEpoch, pluginAuthRevision, pluginCall });
+      item.pluginCalls = Array.isArray(pluginCalls) ? pluginCalls.slice(0, 64) : [];
+    }
+    if (isPluginReminderTask(item) && !pluginTaskAllowed(this, item)) {
+      throw Object.assign(new Error('插件授权已撤回'), { statusCode: 403 });
+    }
     const previous = JSON.parse(JSON.stringify(this.items));
     this.items.push(item);
     this.trim();
@@ -200,11 +222,26 @@ class ReminderService {
    * 立即加入主动发送队列（日记等内核自己产生的内容）。
    * 不受提醒开关、每日次数、刚刚聊过限制；文本允许换行和较长正文。
    */
-  enqueueNow({ wxid, name = '', chatType = 'private', text, kind = 'diary', pluginId, pluginHash, delivery = 'text' } = {}) {
+  enqueueNow({ wxid, name = '', chatType = 'private', text, kind = 'diary',
+    pluginId, pluginHash, pluginEpoch, pluginAuthRevision, pluginCall, pluginCalls,
+    delivery = 'text', coverId, coverArtifact, coverSha256, coverSize,
+    idempotencyKey } = {}) {
     const chatId = clean(wxid, 120);
     const what = String(text == null ? '' : text).replace(/\u0000/g, '').trim().slice(0, 20000);
     if (!chatId) throw Object.assign(new Error('缺少会话'), { statusCode: 400 });
     if (!what) throw Object.assign(new Error('没有要发送的内容'), { statusCode: 400 });
+    const normalizedDelivery = delivery === 'cover' ? 'cover' : delivery === 'voice' ? 'voice' : 'text';
+    if (normalizedDelivery === 'cover') {
+      if (!coverId || !coverArtifact || !/^[a-f0-9]{64}$/i.test(String(coverSha256 || ''))
+        || !Number.isInteger(Number(coverSize)) || Number(coverSize) < 44) {
+        throw Object.assign(new Error('翻唱音频描述不完整'), { statusCode: 400 });
+      }
+      const duplicate = idempotencyKey
+        ? this.items.find((it) => it.idempotencyKey === String(idempotencyKey).slice(0, 128)
+          && ['pending', 'retrying', 'sending', 'done', 'unconfirmed'].includes(it.status))
+        : null;
+      if (duplicate) return { ...duplicate, deduplicated: true };
+    }
     if (this.items.filter((it) => ACTIVE.has(it.status)).length >= MAX_TOTAL) {
       throw Object.assign(new Error('发送队列太满了，请稍后再试'), { statusCode: 429 });
     }
@@ -225,10 +262,22 @@ class ReminderService {
       retryAt: 0,
       finishedAt: 0,
     };
-    if (kind === 'plugin') {
-      item.pluginId = pluginId; item.pluginHash = pluginHash;
-      item.delivery = delivery === 'voice' ? 'voice' : 'text';
-      if (!this.pluginAllowed?.(item)) throw Object.assign(new Error('插件授权已撤回'), { statusCode: 403 });
+    if (pluginId) {
+      Object.assign(item, { pluginId, pluginHash, pluginEpoch, pluginAuthRevision, pluginCall });
+      item.pluginCalls = Array.isArray(pluginCalls) ? pluginCalls.slice(0, 64) : [];
+      item.delivery = normalizedDelivery;
+    }
+    if (normalizedDelivery === 'cover') {
+      Object.assign(item, {
+        coverId: String(coverId).slice(0, 80),
+        coverArtifact: String(coverArtifact).slice(0, 1000),
+        coverSha256: String(coverSha256).toLowerCase(),
+        coverSize: Number(coverSize),
+        idempotencyKey: idempotencyKey ? String(idempotencyKey).slice(0, 128) : '',
+      });
+    }
+    if (isPluginReminderTask(item) && !pluginTaskAllowed(this, item)) {
+      throw Object.assign(new Error('插件授权已撤回'), { statusCode: 403 });
     }
     const previous = JSON.parse(JSON.stringify(this.items));
     this.items.push(item);
@@ -263,7 +312,7 @@ class ReminderService {
     const previous = JSON.parse(JSON.stringify(this.items));
     for (const item of this.items) {
       if (!ACTIVE.has(item.status)) continue;
-      if (item.kind === 'plugin' && (!this.pluginAllowed?.(item) || strict
+      if (isPluginReminderTask(item) && (!pluginTaskAllowed(this, item) || item.kind === 'plugin' && strict
           || item.status === 'sending' && now - Number(item.claimedAt || 0) > CLAIM_TIMEOUT_MS)) {
         item.status = item.status === 'sending' ? 'unconfirmed' : 'cancelled';
         item.error = '插件授权撤回、服务重启或回执超时；不自动重发';
@@ -344,6 +393,12 @@ class ReminderService {
       if (item.status !== 'pending' && item.status !== 'retrying') continue;
       if (Number(item.dueAt) > now) continue;
       if (item.status === 'retrying' && Number(item.retryAt) > now) continue;
+      if (isPluginReminderTask(item) && !pluginTaskAllowed(this, item)) {
+        item.status = 'cancelled';
+        item.error = '插件授权已撤回，不发送';
+        item.finishedAt = now;
+        continue;
+      }
       const countsQuota = countsTowardReminderQuota(item);
       const alreadyReserved = occupiesReminderQuota(item, today, tz);
       if (countsQuota && !rules.enabled) {
@@ -452,8 +507,7 @@ class ReminderService {
   /**
    * 按会话内的自然语言目标撤回提醒。候选不唯一时不做猜测，交给上层提示用户指明哪一条。
    */
-  cancelMatching(wxid, { query = '', day = '' } = {}) {
-    const active = this.pendingFor(wxid);
+  matchCancellation(wxid, { query = '', day = '' } = {}, active = this.pendingFor(wxid)) {
     const norm = (value) => String(value || '').toLowerCase()
       .replace(/[\s，,。.!！？?；;：:、"'“”‘’（）()【】\[\]]/g, '');
     const q = norm(query);
@@ -474,7 +528,12 @@ class ReminderService {
     }
 
     if (!q && !day) candidates = active;
-    if (candidates.length > 1) return { cancelled: 0, ambiguous: true, candidates: candidates.map((item) => ({ ...item })) };
+    return { ambiguous: candidates.length > 1, candidates: candidates.map((item) => ({ ...item })) };
+  }
+
+  cancelMatching(wxid, filters = {}) {
+    const { ambiguous, candidates } = this.matchCancellation(wxid, filters);
+    if (ambiguous) return { cancelled: 0, ambiguous, candidates };
     let cancelled = 0;
     for (const item of candidates) if (this.cancel(item.id).ok) cancelled += 1;
     return { cancelled, ambiguous: false, candidates: candidates.map((item) => ({ ...item })) };

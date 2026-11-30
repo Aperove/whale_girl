@@ -9,7 +9,7 @@ name: tests
 # 「测试 / 分层 / 编译」，main 的必需检查引用的是它。
 on:
   push:
-    branches: [main, feature4]
+    branches: [main, feature4, 'feat/4.3']
   pull_request:
   workflow_dispatch:
 
@@ -118,6 +118,14 @@ jobs:
         shell: pwsh
         run: node scripts/test-tasks.js --task actionlint --report artifacts/test-tasks/actionlint.json
 
+      - name: workflow 静态检查（全部 actionlint）
+        if: always()
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem .github/workflows -Filter '*.yml' -File | Sort-Object Name | ForEach-Object FullName)
+          & $env:ACTIONLINT_PATH -ignore 'input "archive" is not defined' @files
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: 分层依赖（谁可以 require 谁）
         if: always()
         shell: pwsh
@@ -184,10 +192,20 @@ jobs:
         shell: pwsh
         run: node scripts/test-tasks.js --task plugin-market --report artifacts/test-tasks/plugin-market.json
 
+      - name: 旧版 Wasm 插件兼容映射回归
+        if: always()
+        shell: pwsh
+        run: node scripts/test-tasks.js --task legacy-wasm-mapper --report artifacts/test-tasks/legacy-wasm-mapper.json
+
       - name: 启动器进程生命周期回归（模拟桥接）
         if: always()
         shell: pwsh
         run: node scripts/test-tasks.js --task launcher-lifecycle --report artifacts/test-tasks/launcher-lifecycle.json
+
+      - name: 启动器诊断页与维护安全回归
+        if: always()
+        shell: pwsh
+        run: node scripts/test-tasks.js --task launcher-diagnostics-page --report artifacts/test-tasks/launcher-diagnostics-page.json
 
       - name: 配置路径迁移回归（legacy → data/config.json）
         if: always()
@@ -198,6 +216,31 @@ jobs:
         if: always()
         shell: pwsh
         run: node scripts/test-tasks.js --task launcher-dialog-smoke --report artifacts/test-tasks/launcher-dialog-smoke.json
+
+      - name: 启动器主题包解析回归（纯 JSON，不启动界面）
+        if: always()
+        shell: pwsh
+        run: node scripts/test-tasks.js --task launcher-theme-checks --report artifacts/test-tasks/launcher-theme-checks.json
+
+      - name: 启动器页区块显隐与排序回归（WPF，不启动主窗口）
+        if: always()
+        shell: pwsh
+        run: node scripts/test-tasks.js --task launcher-page-section-checks --report artifacts/test-tasks/launcher-page-section-checks.json
+
+      - name: 插件卡片布局行为回归
+        if: always()
+        shell: pwsh
+        run: node scripts/test-tasks.js --task plugin-card-layout-checks --report artifacts/test-tasks/plugin-card-layout-checks.json
+
+      - name: 插件市场页面交互回归
+        if: always()
+        shell: pwsh
+        run: node scripts/test-tasks.js --task plugin-market-page-checks --report artifacts/test-tasks/plugin-market-page-checks.json
+
+      - name: 插件图文与 GIF 生命周期回归
+        if: always()
+        shell: pwsh
+        run: node scripts/test-tasks.js --task plugin-readme-checks --report artifacts/test-tasks/plugin-readme-checks.json
 
       - name: 打包朋友圈覆盖测试补丁（4.1.7）
         if: success() && startsWith(github.head_ref, 'fix/moments-')

@@ -28,10 +28,28 @@ except ImportError:
         SendResult = logical_operation = None
 
 
-def _owned_reminder_send(callback, args, wxid, text, **kwargs):
+def _combined_cancelled(previous, current):
+    if previous is None and current is None:
+        return None
+
+    def cancelled():
+        for check in (current, previous):
+            if check is None:
+                continue
+            try:
+                if check():
+                    return True
+            except Exception:
+                return True
+        return False
+
+    return cancelled
+
+
+def _owned_reminder_send(callback, args, wxid, text, *, cancelled=None, callback_kwargs=None):
     """仅本次 lexical operation 的新结果可作为证据；旧 bool 注入维持原契约。"""
     if logical_operation is None:
-        return callback(*args, **kwargs)
+        return callback(*args, **(callback_kwargs or {}))
     runtime = getattr(callback, '__self__', None)
     def account():
         db = getattr(runtime, 'db', None)
@@ -40,14 +58,18 @@ def _owned_reminder_send(callback, args, wxid, text, **kwargs):
         return (str(getattr(db, 'account', '') or ''), str(getattr(db, 'wxid', '') or ''))
     before_account = account()
     with logical_operation(len(text)) as operation:
+        previous_cancelled = operation.cancelled
+        operation.cancelled = _combined_cancelled(previous_cancelled, cancelled)
         before_result, before_steps = operation.result, operation.steps
         before_effect = operation.effect_started
         try:
-            returned = callback(*args, **kwargs)
+            returned = callback(*args, **(callback_kwargs or {}))
         except Exception:
             if operation.effect_started:
                 return SendResult('uncertain', 'reminder_callback_exception', True)
             raise
+        finally:
+            operation.cancelled = previous_cancelled
         observed = (operation.result is not before_result or operation.steps != before_steps
                     or operation.effect_started or bool(operation.target_username)
                     or bool(operation.account_identity) or before_result.terminal)
@@ -69,8 +91,28 @@ def _owned_reminder_send(callback, args, wxid, text, **kwargs):
         return False
 
 
+def _accepts_cancelled(callback):
+    """只给真实支持取消复核的发送器传关键字，保留旧 bool 夹具兼容。"""
+    try:
+        parameters = inspect.signature(callback).parameters
+    except (TypeError, ValueError):
+        return False
+    if 'cancelled' in parameters:
+        return True
+    return any(parameter.kind == inspect.Parameter.VAR_KEYWORD
+               for parameter in parameters.values())
+
+
+def _cover_delivery_args(item):
+    """Queue data cannot authorize a filesystem root; callback resolves host config."""
+    return (
+        item.get('coverId'), item.get('coverArtifact'), item.get('coverSha256'),
+        item.get('coverSize'),
+    )
+
+
 def start_reminder_watch(*, http, base, token, send_text, send_at, log,
-                         send_voice=None, display_name=None):
+                         send_voice=None, send_cover=None, display_name=None):
     """连接实际桥接发送通道；所有 HTTP 回应都必须成功才能继续。"""
     api = KernelApi(http, base, token)
 
@@ -79,7 +121,11 @@ def start_reminder_watch(*, http, base, token, send_text, send_at, log,
         if not wxid:
             raise ValueError("提醒缺少会话 ID，拒绝发送")
         name = str(item.get("name") or '').strip() or (display_name(wxid) if display_name else wxid)
-        if item.get('kind') == 'plugin':
+        plugin_task = bool(item.get('kind') == 'plugin' or item.get('pluginId')
+                           or item.get('pluginHash') or item.get('pluginEpoch')
+                           or item.get('pluginAuthRevision') or item.get('pluginCall'))
+        allowed = None
+        if plugin_task:
             def allowed():
                 try:
                     return api.post('/api/reminders/permission', timeout=3,
@@ -87,16 +133,29 @@ def start_reminder_watch(*, http, base, token, send_text, send_at, log,
                 except Exception:
                     return False
             if not allowed():
-                return False
+                raise RuntimeError('插件授权已撤回，未发送')
+            cancel_check = lambda: not allowed()
             if item.get('delivery') == 'voice':
                 if send_voice is None:
                     raise RuntimeError('提醒语音通道未装配')
+                callback_kwargs = {'cancelled': cancel_check} if _accepts_cancelled(send_voice) else {}
                 return _owned_reminder_send(send_voice, (text, name, wxid), wxid, text,
-                                            cancelled=lambda: not allowed())
+                                            cancelled=cancel_check, callback_kwargs=callback_kwargs)
+            if item.get('delivery') == 'cover':
+                if send_cover is None:
+                    raise RuntimeError('翻唱原音频通道未装配')
+                args = (*_cover_delivery_args(item), name, wxid)
+                callback_kwargs = {'cancelled': cancel_check} if _accepts_cancelled(send_cover) else {}
+                return _owned_reminder_send(send_cover, args, wxid, text,
+                                            cancelled=cancel_check, callback_kwargs=callback_kwargs)
+        if item.get('delivery') == 'cover':
+            raise RuntimeError('翻唱原音频任务缺少插件授权来源')
         member = str(item.get("atName") or "").strip()
         if item.get("chatType") == "group" and member:
-            return _owned_reminder_send(send_at, (member, text, name, wxid), wxid, text)
-        return _owned_reminder_send(send_text, (text, name, wxid), wxid, text)
+            return _owned_reminder_send(send_at, (member, text, name, wxid), wxid, text,
+                                        cancelled=(lambda: not allowed()) if plugin_task else None)
+        return _owned_reminder_send(send_text, (text, name, wxid), wxid, text,
+                                    cancelled=(lambda: not allowed()) if plugin_task else None)
 
     def ack(item, ok, error, *, uncertain=False):
         payload = {'id': item.get('id'), 'ok': bool(ok), 'error': str(error or '')}

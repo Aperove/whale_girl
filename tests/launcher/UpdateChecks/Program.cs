@@ -200,4 +200,3 @@ try
     Check(AnnouncementFeed.ReadLocalFeed(localDir) != null, "安装目录根 announcements.json 也认");
 }
 finally { Directory.Delete(localDir, true); }
-

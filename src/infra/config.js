@@ -179,6 +179,9 @@ const DEFAULT_CONFIG = {
     maxBubbles: 2, discussionMaxChars: 400, emojiChance: 0,
     // 连续消息收集：最后一条后安静多久再处理；群聊另有从首条开始的最大等待。
     messageSettleMs: 1500, groupMaxBatchWaitMs: 5000,
+    // 单轮对话预算（毫秒）：网关给每轮建一个 AbortController 并在这个时间后取消本轮。
+    // 0 = 不限（交给下游自己的超时），上限 600000，防止一轮把会话队列长期占住。
+    turnTimeoutMs: 120000,
   },
   // 联网：问天气/新闻这类实时问题时现搜。city 用来把「今天天气怎么样」补成「上海 天气」，
   // 搜到的结果准得多；留空就按对方原话搜（也能用，但经常搜到别的城市）。
@@ -190,6 +193,7 @@ const DEFAULT_CONFIG = {
     // API 搜索：一个总开关；开启后才使用 providers 里勾选的搜索 API。
     api: { enabled: true, followChat: true, providers: [] },
     deepseek: { apiKey: '' },
+    qwen: { apiKey: '' },
     // 知乎开放平台：免费额度有限，默认 4999 次/天，超了只走本地搜索。
     zhihu: { accessSecret: '', dailyLimit: 4999 },
   },
@@ -249,16 +253,13 @@ const DEFAULT_CONFIG = {
     maxPerHour: 0,
   },
   features: {
-    javascriptPlugins: false,
+    plugins: false,
     stickers: false,
     // 微信拍一拍：被拍时回应；私聊聊「拍拍我」时回拍。群聊不主动拍，避免拍错人。
     pat: true,
-    // 系统提示词静态化（前缀缓存）：关掉 = 回到「每轮都塞时间/心情/说话人」的旧行为
-    staticSystem: true,
     // 环境信息注入（系统 / 时区 / 所在地）：关掉 = system 里没有 <env> 块
     envContext: true,
     groupAddressGuard: true,
-    fightQuoteCheck: true,
     mediaCleanup: true,
     memorySnapshot: true,
     // 群聊关系加载（A 提到 B）：默认开，可在「实验开关」里关
@@ -282,6 +283,10 @@ const DEFAULT_CONFIG = {
     model: 'qwen3-asr-flash',
     timeoutMs: 90000,
     maxSeconds: 120,
+  },
+  // 插件只能提交 coverId；真实根目录只由宿主配置决定，默认不开放。
+  cover: {
+    dataRoot: '',
   },
   // 主动搭话（没事时她自己来问一句「在干啥 / 累不累」）
   care: {

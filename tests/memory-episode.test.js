@@ -291,7 +291,8 @@ test('episode 落卡：模型替换会关闭旧偏好，并保留当前否定状
     assert.equal(active.length, 1);
     assert.equal(active[0].text, '现在不喜欢喝无糖乌龙茶');
     assert.equal(active[0].kind, 'taboo');
-    assert.ok(chat.people.get('u1').preferences.some((item) => item.id === old.id && item.superseded));
+    // 4.3 的当前事实以 records 为准，名册不再承载偏好正文。
+    assert.equal(active.some((item) => item.id === old.id), false);
   } finally {
     store.close();
     cleanup(dir);

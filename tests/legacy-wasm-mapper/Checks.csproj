@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../launcher/PluginLegacyWasmMapper.cs" Link="PluginLegacyWasmMapper.cs" />
+    <EmbeddedResource Include="../../src/services/pluginProtocolRegistry.json" LogicalName="WhaleLauncher.PluginProtocolRegistry.json" />
+    <EmbeddedResource Include="../fixtures/legacy-packages/*.zip" LogicalName="LegacyPackage.%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

@@ -110,6 +110,7 @@ class ActualRuntimeReminderTests(unittest.TestCase):
         self.runtime.send_text = Mock(return_value=True)
         self.runtime.send_at = Mock(return_value=True)
         self.runtime.send_voice_reply = Mock(return_value=True)
+        self.runtime.send_cover_reply = Mock(return_value=True)
 
     def load(self, name, path):
         spec = importlib.util.spec_from_file_location(name, path)
@@ -208,6 +209,22 @@ class ActualRuntimeReminderTests(unittest.TestCase):
         self.runtime.send_voice_reply.assert_called_once()
         self.runtime.send_text.assert_not_called()
         cancelled = self.runtime.send_voice_reply.call_args.kwargs['cancelled']
+        self.http.post.return_value = self.response({'ok': False})
+        self.assertTrue(cancelled())
+
+    def test_plugin_cover_uses_original_audio_callback_and_permission_recheck(self):
+        runner = self.assemble(self.item(
+            kind='plugin', delivery='cover', coverId='order-a',
+            coverArtifact='work/order-a/cover.wav', coverSha256='a' * 64, coverSize=1234,
+        ))
+        self.assertEqual(runner.step()[0], 1)
+        self.runtime.send_cover_reply.assert_called_once()
+        self.runtime.send_voice_reply.assert_not_called()
+        self.runtime.send_text.assert_not_called()
+        args = self.runtime.send_cover_reply.call_args.args
+        self.assertEqual(args, ('order-a', 'work/order-a/cover.wav',
+                                'a' * 64, 1234, 'fixture-chat', 'fixture-room'))
+        cancelled = self.runtime.send_cover_reply.call_args.kwargs['cancelled']
         self.http.post.return_value = self.response({'ok': False})
         self.assertTrue(cancelled())
 

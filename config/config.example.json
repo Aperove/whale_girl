@@ -60,7 +60,7 @@
     "masterRoast": false
   },
   "chat": {
-    "_说明": "回复长度与上下文：privateMaxChars 私聊每条最多几个字，groupMaxChars 群聊每条，maxBubbles 一次最多连发几条，historyTurns 带多少轮历史；messageSettleMs 是最后一条消息后的安静等待，groupMaxBatchWaitMs 是群聊从首条开始的最大等待",
+    "_说明": "回复长度与上下文：privateMaxChars 私聊每条最多几个字，groupMaxChars 群聊每条，maxBubbles 一次最多连发几条，historyTurns 带多少轮历史；messageSettleMs 是最后一条消息后的安静等待，groupMaxBatchWaitMs 是群聊从首条开始的最大等待；turnTimeoutMs 是单轮对话预算（毫秒，0=不限，上限 600000）",
     "privateMaxChars": 140,
     "groupMaxChars": 70,
     "maxBubbles": 2,
@@ -69,7 +69,8 @@
     "discussionMaxChars": 600,
     "emojiChance": 0,
     "messageSettleMs": 1500,
-    "groupMaxBatchWaitMs": 5000
+    "groupMaxBatchWaitMs": 5000,
+    "turnTimeoutMs": 120000
   },
   "group": {
     "_说明": "群聊行为：requireAt=只有 @ 她/叫她名字才回；freeChat=允许她偶尔主动接话（概率 freeChatChance）；cooldownSec 两次回复最少隔几秒；silentMinutes 冷场多久算这个话题结束；engagedMinutes 接话后保持参与多少分钟；muteDefaultMinutes 免打扰默认时长",
@@ -153,7 +154,7 @@
     }
   },
   "websearch": {
-    "_说明": "问天气/新闻等实时问题时联网现搜。本地 Bing/360 始终开启；api.enabled 只控制是否额外调用第三方搜索 API。city 填你所在的城市（比如「上海」），问她天气时才准；留空就按她收到的原话搜（可能搜到别的城市）。",
+    "_说明": "聊天使用 DeepSeek 官方 deepseek-flash 时走模型内建搜索，不自动调用独立搜索。其他聊天模型问天气/新闻等实时问题时可使用独立搜索；api.enabled 只控制是否调用第三方搜索 API，关闭后仍可用 Bing/360。city 可填所在城市（比如「上海」）。",
     "enabled": true,
     "city": "",
     "timeoutMs": 8000,
@@ -209,6 +210,10 @@
     "timeoutMs": 90000,
     "maxSeconds": 120
   },
+  "cover": {
+    "_说明": "翻唱插件原音频投递的宿主根目录。必须填绝对路径；留空表示完全不开放 message.sendCover@1。插件自己的 dataDir 不能替代这里。",
+    "dataRoot": ""
+  },
   "storage": {
     "_说明": "媒体缓存（微信图片/表情包/语音 wav）清理策略：启动时按天数+总量清一次",
     "mediaKeepDays": 7,
@@ -219,7 +224,6 @@
     "_说明": "功能开关。关掉 = 回到旧行为，也可以直接在调试台「功能开关」卡片里勾。",
     "stickers": false,
     "groupAddressGuard": true,
-    "fightQuoteCheck": true,
     "mediaCleanup": true,
     "memorySnapshot": true
   },

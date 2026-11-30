@@ -3,7 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              Background="Transparent">
 
-    <Grid Margin="28,24,32,20">
+    <Grid Margin="28,20,32,16">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -11,11 +11,11 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <DockPanel Grid.Row="0" LastChildFill="False" Margin="0,0,0,12">
+        <DockPanel x:Name="SectionHeader" Grid.Row="0" LastChildFill="False" Margin="0,0,0,12">
             <TextBlock DockPanel.Dock="Left" Text="诊断" Style="{StaticResource H1}" VerticalAlignment="Center" />
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
-                <Button Content="⟳ 重新自检" Style="{StaticResource Ghost}" Click="OnRecheck" />
-                <Button Content="UIA 自检" Style="{StaticResource Ghost}" Margin="8,0,0,0" Click="OnUiaCheck"
+                <Button x:Name="BtnRecheck" Content="⟳ 重新自检" Style="{StaticResource Ghost}" Click="OnRecheck" />
+                <Button x:Name="BtnUiaCheck" Content="UIA 自检" Style="{StaticResource Ghost}" Margin="8,0,0,0" Click="OnUiaCheck"
                         ToolTip="检查微信的 UIA 控件树能不能用（发送走不走快通道）" />
                 <Button Content="数据目录" Style="{StaticResource Ghost}" Margin="8,0,0,0" Click="OnOpenDataDir"
                         ToolTip="打开 data 目录（日志、配置、记忆都在这里）" />
@@ -34,7 +34,7 @@
             </Grid.ColumnDefinitions>
 
             <!-- 自检 -->
-            <Border Grid.Column="0" Style="{StaticResource Card}" Padding="14,10">
+            <Border x:Name="SectionChecks" Grid.Column="0" Style="{StaticResource Card}" Padding="14,10">
                 <DockPanel>
                     <TextBlock DockPanel.Dock="Top" Text="自检" Style="{StaticResource H2}" Margin="0,0,0,6" />
                     <StackPanel x:Name="CheckHost" />
@@ -42,7 +42,7 @@
             </Border>
 
             <!-- 内核日志 -->
-            <Border Grid.Column="2" Style="{StaticResource Card}" Padding="0">
+            <Border x:Name="SectionLogs" Grid.Column="2" Style="{StaticResource Card}" Padding="0">
                 <DockPanel>
                     <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="10,7">
                         <DockPanel LastChildFill="False">
@@ -69,20 +69,6 @@
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                              VirtualizingStackPanel.IsVirtualizing="True"
                              VirtualizingPanel.VirtualizationMode="Recycling">
-                        <ListBox.ItemContainerStyle>
-                            <Style TargetType="ListBoxItem">
-                                <Setter Property="Padding" Value="0" />
-                                <Setter Property="Template">
-                                    <Setter.Value>
-                                        <ControlTemplate TargetType="ListBoxItem">
-                                            <Border Background="Transparent" Padding="10,1">
-                                                <ContentPresenter />
-                                            </Border>
-                                        </ControlTemplate>
-                                    </Setter.Value>
-                                </Setter>
-                            </Style>
-                        </ListBox.ItemContainerStyle>
                         <ListBox.ItemTemplate>
                             <DataTemplate>
                                 <Grid>
@@ -112,14 +98,14 @@
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
-            <Border Grid.Column="0" Style="{StaticResource Card}" Padding="14,10">
+            <Border x:Name="SectionPaths" Grid.Column="0" Style="{StaticResource Card}" Padding="14,10">
                 <StackPanel>
                     <TextBlock Text="路径与占用" Style="{StaticResource Label}" Margin="0,0,0,6" />
                     <StackPanel x:Name="PathsHost" />
                 </StackPanel>
             </Border>
 
-            <Border Grid.Column="2" Style="{StaticResource Card}" Padding="14,10">
+            <Border x:Name="SectionRuntime" Grid.Column="2" Style="{StaticResource Card}" Padding="14,10">
                 <StackPanel>
                     <TextBlock Text="运行与通道" Style="{StaticResource Label}" Margin="0,0,0,6" />
                     <TextBlock x:Name="RuntimeInfo" Style="{StaticResource Value}" FontSize="12" TextWrapping="Wrap" />
@@ -128,14 +114,14 @@
         </Grid>
 
         <!-- 数据维护：备份 / 恢复 / 重置（都是本机操作，不用再开 bat） -->
-        <Border Grid.Row="3" Style="{StaticResource Card}" Padding="14,10" Margin="0,12,0,0">
+        <Border x:Name="SectionMaintenance" Grid.Row="3" Style="{StaticResource Card}" Padding="14,10" Margin="0,12,0,0">
             <DockPanel>
                 <TextBlock DockPanel.Dock="Left" Text="数据维护" Style="{StaticResource Label}"
                            VerticalAlignment="Center" Margin="0,0,14,0" />
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
-                    <Button Content="备份记忆" Style="{StaticResource Ghost}" Click="OnBackupMemory"
+                    <Button x:Name="BtnBackupMemory" Content="备份记忆" Style="{StaticResource Ghost}" Click="OnBackupMemory"
                             ToolTip="导出成一个 JSON（默认去掉 API Key），可换机恢复" />
-                    <Button Content="恢复记忆" Style="{StaticResource Ghost}" Margin="8,0,0,0" Click="OnRestoreMemory"
+                    <Button x:Name="BtnRestoreMemory" Content="恢复记忆" Style="{StaticResource Ghost}" Margin="8,0,0,0" Click="OnRestoreMemory"
                             ToolTip="选一个自动快照或外部文件恢复；恢复前会先停内核并自动备份当前记忆" />
                     <Button x:Name="BtnFactoryReset" Content="重置全部" Style="{StaticResource Ghost}"
                             Margin="8,0,0,0" Click="OnFactoryReset" Foreground="{DynamicResource Bad}"

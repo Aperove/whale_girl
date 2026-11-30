@@ -282,7 +282,7 @@ namespace WhaleLauncher
         {
             var installed = _market.Installed().ToDictionary(package => package.Id);
             PluginInfo[] catalog;
-            try { catalog = await PluginMarket.CatalogAsync().WaitAsync(TimeSpan.FromSeconds(15)); }
+            try { catalog = await PluginCatalog.CatalogAsync().WaitAsync(TimeSpan.FromSeconds(15)); }
             catch { catalog = Array.Empty<PluginInfo>(); }
             var version = UpdateManifestService.LocalVersion(_root);
             var epoch = UpdateManifestService.LocalEpoch(_root);
@@ -298,7 +298,7 @@ namespace WhaleLauncher
                     installed = local != null, enabled = local != null && _market.Enabled(item.Id),
                     canInstall = PluginMarket.Compatible(available, version, epoch) &&
                         (local == null || Version.Parse(available.Version) > Version.Parse(local.Version)),
-                    fullAccess = item.IsJavaScript,
+                    fullAccess = item.RequiresFullAccess,
                 };
             });
             return new { ok = true, online = catalog.Length > 0, items };
@@ -307,7 +307,7 @@ namespace WhaleLauncher
         private async Task<object> InstallAsync(JsonElement body)
         {
             var id = Text(body, "id", 48);
-            var listing = (await PluginMarket.CatalogAsync().WaitAsync(TimeSpan.FromSeconds(15)))
+            var listing = (await PluginCatalog.CatalogAsync().WaitAsync(TimeSpan.FromSeconds(15)))
                 .FirstOrDefault(item => item.Id == id);
             if (listing == null) throw new ArgumentException("市场里找不到这个插件。");
             await _market.InstallAsync(listing);
@@ -323,7 +323,7 @@ namespace WhaleLauncher
             else
             {
                 var enabled = Boolean(body, "enabled");
-                if (enabled && current.IsJavaScript)
+                if (enabled && (current.RequiresFullAccess || current.RequiresChatAccess))
                     throw new ArgumentException("请在电脑的插件市场确认并授权此 JavaScript 插件。");
                 _market.SetEnabled(id, enabled, fullAccessApproved: false);
             }

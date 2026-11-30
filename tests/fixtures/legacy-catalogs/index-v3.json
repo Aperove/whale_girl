@@ -1,0 +1,43 @@
+[
+  {
+    "Id": "context-notes",
+    "Name": "上下文读取",
+    "Author": "Xiaokun2233",
+    "Version": "1.2.1",
+    "MinAppVersion": "4.1.0",
+    "Description": "两个环节：回复前读最近 12 条并用独立 state 累计跨轮上下文，补一张便签（谁在连发、有没有问题没答、第几次找你）；发送前清掉 Markdown、压缩空白、拦住跑飞的长回复。",
+    "ResultLabel": "上下文",
+    "Api": 3,
+    "Kind": "message",
+    "Hooks": [
+      "chat.prompt",
+      "chat.before_send"
+    ],
+    "Permissions": [
+      "chat.history",
+      "model.prompt"
+    ],
+    "DiscussionIssue": 35,
+    "Download": "https://raw.githubusercontent.com/Banan1cee/whale-girl-plugins/main/packages/context-notes-1.2.1.zip",
+    "Sha256": "8a4f1354e4a7344e7dda1a8f28512077578385eeb1cb5beae889dd3848e323e7"
+  },
+  {
+    "Id": "followup-window",
+    "Name": "接话窗口",
+    "Author": "Banan1cee",
+    "Version": "1.0.0",
+    "MinAppVersion": "4.1.0",
+    "Description": "她回完一句后，只对刚回的那个人开一段接话窗口：最多再顺接 3 句、180 秒内有效；别人一插话立刻收口，纯捧场、叫别人、超窗口都不接。替代「被 @ 一次就谁说话都回」。",
+    "ResultLabel": "接话判定",
+    "Api": 3,
+    "Kind": "message",
+    "Hooks": [
+      "chat.pre_reply",
+      "chat.reply"
+    ],
+    "Permissions": [],
+    "DiscussionIssue": 39,
+    "Download": "https://raw.githubusercontent.com/Banan1cee/whale-girl-plugins/main/packages/followup-window-1.0.0.zip",
+    "Sha256": "d6b0383649f69ace2c51e1d79078bd749534453fc5ddd06172342a6eabdb9a2f"
+  }
+]

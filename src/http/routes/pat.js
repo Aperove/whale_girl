@@ -13,6 +13,13 @@
 
 const { json, readBody } = require('../util');
 const { isLoopbackRequest } = require('../security');
+const { describeError } = require('../../infra/errors');
+
+function errorStatus(err) {
+  if (err?.code === 'invalid_host_capability_input') return 400;
+  if (err?.code === 'capability_shutdown' || err?.code === 'host_capability_unavailable') return 503;
+  return 500;
+}
 
 module.exports = function register(router) {
   router.pattern(/^\/api\/pat(?:\/.*)?$/, async (runtime, req, res, info) => {
@@ -25,14 +32,22 @@ module.exports = function register(router) {
     if (info.pathname !== '/api/pat/ack' || (req.method || 'GET') !== 'POST') {
       return json(res, 404, { ok: false, error: 'not found' });
     }
-    const bot = runtime.bot;
-    if (!bot || typeof bot.settlePat !== 'function') {
+    if (!runtime.capabilities || typeof runtime.capabilities.invokeHost !== 'function') {
       return json(res, 503, { ok: false, error: '内核还没准备好' });
     }
-    const patId = String((body && body.patId) || '').slice(0, 80);
+    const patId = String((body && body.patId) || '');
     const ok = body && body.ok === true;
-    const reason = String((body && body.reason) || '').slice(0, 60);
-    const settled = bot.settlePat(patId, ok, reason);
-    return json(res, 200, { ok: true, settled: Boolean(settled) });
+    const reason = String((body && body.reason) || '');
+    try {
+      const result = await runtime.capabilities.invokeHost('pat.ack@1', { patId, ok, reason });
+      return json(res, 200, result);
+    } catch (err) {
+      runtime.logger?.warn?.('[pat] 回执能力调用失败 ' + describeError(err));
+      const status = errorStatus(err);
+      const message = status === 400
+        ? '拍一拍回执参数不正确'
+        : status === 503 ? '拍一拍回执暂不可用' : '拍一拍回执处理失败';
+      return json(res, status, { ok: false, error: message });
+    }
   });
 };

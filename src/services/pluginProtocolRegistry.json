@@ -1,0 +1,2414 @@
+{
+  "format": "whale-plugin/1",
+  "runtime": "node-full",
+  "levelNames": {
+    "0": "0 级 · 纯数据主题（无执行体、无权限）",
+    "1": "1 级 · 受限 Wasm（整数工具）",
+    "2": "2 级 · 受限 Wasm（文本工具）",
+    "3": "3 级 · 受限 Wasm（回复草稿）",
+    "4": "4 级 · Node.js（完整系统权限）"
+  },
+  "levels": {
+    "0": {
+      "runtime": "theme-data",
+      "entry": "theme.json",
+      "providers": [],
+      "calls": [],
+      "maxEntryBytes": 65536
+    },
+    "1": {
+      "runtime": "wasm-restricted",
+      "entry": "plugin.wasm",
+      "providers": [
+        "tool.run@1"
+      ],
+      "calls": [],
+      "maxEntryBytes": 524288
+    },
+    "2": {
+      "runtime": "wasm-restricted",
+      "entry": "plugin.wasm",
+      "providers": [
+        "tool.run@1"
+      ],
+      "calls": [],
+      "maxEntryBytes": 524288
+    },
+    "3": {
+      "runtime": "wasm-restricted",
+      "entry": "plugin.wasm",
+      "providers": [
+        "tool.run@1",
+        "chat.reply@1",
+        "chat.pre_reply@1",
+        "chat.prompt@1",
+        "chat.before_send@1",
+        "chat.received@1"
+      ],
+      "calls": [],
+      "dataAccess": [
+        "chat.history",
+        "model.prompt"
+      ],
+      "maxEntryBytes": 524288
+    },
+    "4": {
+      "runtime": "node-full",
+      "entry": "plugin.js",
+      "providers": [
+        "tool.run@1",
+        "chat.reply@1",
+        "chat.generate@1",
+        "chat.handle@1",
+        "chat.search@1",
+        "task.tick@1",
+        "chat.pre_reply@1",
+        "chat.prompt@1",
+        "chat.before_send@1",
+        "chat.dispatched@1",
+        "app.start@1",
+        "app.stop@1",
+        "chat.received@1"
+      ],
+      "calls": [
+        "status.read@1",
+        "search.query@1",
+        "model.complete@1",
+        "message.submit@1",
+        "message.send@1",
+        "message.sendCover@1",
+        "settings.read@1",
+        "features.read@1",
+        "features.control@1",
+        "persona.read@1",
+        "memory.recent@1",
+        "reminders.list@1",
+        "reminders.create@1",
+        "reminders.cancel@1",
+        "stickers.status@1",
+        "diary.status@1",
+        "moments.latest@1",
+        "care.decide@1",
+        "contacts.search@1",
+        "wechat.status@1",
+        "bridge.status@1",
+        "digest.generate@1",
+        "plugins.status@1",
+        "reminders.rules@1",
+        "stickers.enqueue@1",
+        "diary.generate@1",
+        "diary.read@1",
+        "digest.status@1",
+        "moments.snapshot@1",
+        "moments.request@1",
+        "moments.action@1",
+        "moments.result@1",
+        "moments.publish@1",
+        "moments.settings@1",
+        "contacts.get@1",
+        "contacts.list@1",
+        "persona.write@1",
+        "settings.write@1",
+        "memory.recall@1",
+        "memory.write@1"
+      ],
+      "maxEntryBytes": 8388608,
+      "dataAccess": [
+        "chat.history",
+        "model.prompt"
+      ]
+    }
+  },
+  "manifest": {
+    "required": [
+      "format",
+      "level",
+      "id",
+      "name",
+      "author",
+      "version",
+      "minAppVersion",
+      "description",
+      "entry",
+      "runtime",
+      "provides",
+      "calls"
+    ],
+    "allowed": [
+      "format",
+      "level",
+      "id",
+      "name",
+      "author",
+      "version",
+      "minAppVersion",
+      "maxAppVersion",
+      "appEpoch",
+      "appCompatibility",
+      "description",
+      "entry",
+      "runtime",
+      "provides",
+      "calls",
+      "dataAccess",
+      "settingsSchema",
+      "executionTimeoutMs",
+      "compat"
+    ],
+    "idPattern": "^[a-z][a-z0-9-]{0,47}$",
+    "entry": "plugin.js",
+    "maxIdLength": 48,
+    "maxNameLength": 80,
+    "maxAuthorLength": 80,
+    "maxDescriptionLength": 600,
+    "compat": {
+      "values": [
+        "api3"
+      ],
+      "levels": [
+        3
+      ],
+      "runtime": "wasm-restricted",
+      "note": "只改变 3 级 Wasm 的输入信封与 whale 导入别名，不改变能力授权、调用白名单或输出校验。hooks 登记 api3 信封下每个 provider 对应的旧 hook 名；chat.received@1 对应的 chat.received 是旧宿主本来就派发过的同名 hook，不是新造名字；它的返回值按 observe 丢弃。",
+      "hooks": {
+        "chat.pre_reply@1": "chat.pre_reply",
+        "chat.prompt@1": "chat.prompt",
+        "chat.reply@1": "chat.reply",
+        "chat.before_send@1": "chat.before_send",
+        "chat.received@1": "chat.received"
+      }
+    }
+  },
+  "files": {
+    "manifest": "plugin.json",
+    "entry": "plugin.js",
+    "grant": "grant.json",
+    "dataDirectory": "data"
+  },
+  "limits": {
+    "maxPackageBytes": 16777216,
+    "maxManifestBytes": 32768,
+    "maxEntryBytes": 8388608,
+    "maxSettingsBytes": 65536,
+    "maxInvocationBytes": 524288,
+    "maxConcurrentInvocations": 2,
+    "maxQueuedInvocations": 32,
+    "maxInstalledPlugins": 16,
+    "maxCallsPerInvocation": 64,
+    "maxConcurrentCallsPerInvocation": 8,
+    "minExecutionTimeoutMs": 100,
+    "maxExecutionTimeoutMs": 120000
+  },
+  "providers": {
+    "tool.run@1": {
+      "modes": [
+        "tool"
+      ],
+      "scopes": [
+        "manual"
+      ],
+      "inputSchema": "json",
+      "outputSchema": "json",
+      "sideEffect": "manual"
+    },
+    "chat.generate@1": {
+      "modes": [
+        "replace"
+      ],
+      "scopes": [
+        "all"
+      ],
+      "inputSchema": "chat.generate.input@1",
+      "outputSchema": "chat.generate.output@1",
+      "sideEffect": "billable-model-call",
+      "dataAccess": [
+        "current-message",
+        "system-prompt",
+        "conversation-history",
+        "memory-context"
+      ]
+    },
+    "chat.reply@1": {
+      "modes": [
+        "observe",
+        "enhance",
+        "replace"
+      ],
+      "scopes": [
+        "all"
+      ],
+      "inputSchema": "chat.reply.input@1",
+      "outputSchema": "chat.reply.output@1",
+      "sideEffect": "none",
+      "dataAccess": [
+        "current-message",
+        "draft-reply"
+      ]
+    },
+    "chat.handle@1": {
+      "modes": [
+        "replace"
+      ],
+      "scopes": [
+        "all"
+      ],
+      "inputSchema": "chat.handle.input@1",
+      "outputSchema": "chat.handle.output@1",
+      "sideEffect": "host-delivered-reply"
+    },
+    "chat.search@1": {
+      "modes": [
+        "replace",
+        "enhance"
+      ],
+      "scopes": [
+        "all"
+      ],
+      "inputSchema": "chat.search.input@1",
+      "outputSchema": "chat.search.output@1",
+      "sideEffect": "network-read"
+    },
+    "task.tick@1": {
+      "modes": [
+        "schedule"
+      ],
+      "scopes": [
+        "all"
+      ],
+      "inputSchema": "task.tick.input@1",
+      "outputSchema": "json",
+      "intervalSeconds": {
+        "min": 1,
+        "max": 86400
+      },
+      "sideEffect": "declared-host-calls-only"
+    },
+    "chat.pre_reply@1": {
+      "modes": [
+        "gate"
+      ],
+      "scopes": [
+        "all"
+      ],
+      "inputSchema": "chat.pre_reply.input@1",
+      "outputSchema": "chat.pre_reply.output@1",
+      "sideEffect": "none",
+      "dataAccess": [
+        "current-message"
+      ]
+    },
+    "chat.prompt@1": {
+      "modes": [
+        "enhance"
+      ],
+      "scopes": [
+        "all"
+      ],
+      "inputSchema": "chat.prompt.input@1",
+      "outputSchema": "chat.prompt.output@1",
+      "sideEffect": "none",
+      "dataAccess": [
+        "system-prompt",
+        "current-message",
+        "conversation-history"
+      ]
+    },
+    "chat.before_send@1": {
+      "modes": [
+        "enhance"
+      ],
+      "scopes": [
+        "all"
+      ],
+      "inputSchema": "chat.before_send.input@1",
+      "outputSchema": "chat.before_send.output@1",
+      "sideEffect": "none",
+      "dataAccess": [
+        "current-message",
+        "draft-reply"
+      ]
+    },
+    "chat.dispatched@1": {
+      "modes": [
+        "observe"
+      ],
+      "scopes": [
+        "all"
+      ],
+      "inputSchema": "chat.dispatched.input@1",
+      "outputSchema": "empty-object",
+      "sideEffect": "none"
+    },
+    "app.start@1": {
+      "modes": [
+        "observe"
+      ],
+      "scopes": [
+        "all"
+      ],
+      "inputSchema": "app.lifecycle.input@1",
+      "outputSchema": "empty-object",
+      "sideEffect": "none"
+    },
+    "app.stop@1": {
+      "modes": [
+        "observe"
+      ],
+      "scopes": [
+        "all"
+      ],
+      "inputSchema": "app.lifecycle.input@1",
+      "outputSchema": "empty-object",
+      "sideEffect": "none"
+    },
+    "chat.received@1": {
+      "modes": [
+        "observe"
+      ],
+      "scopes": [
+        "all"
+      ],
+      "inputSchema": "chat.received.input@1",
+      "outputSchema": "empty-object",
+      "sideEffect": "none",
+      "dataAccess": [
+        "current-message"
+      ]
+    }
+  },
+  "calls": {
+    "status.read@1": {
+      "inputSchema": "empty-object",
+      "outputSchema": "status.summary@1",
+      "sideEffect": "none",
+      "requiresConsent": false,
+      "enabled": true
+    },
+    "search.query@1": {
+      "inputSchema": "search.query.input@1",
+      "outputSchema": "search.query.output@1",
+      "sideEffect": "network-read",
+      "requiresConsent": true,
+      "enabled": true
+    },
+    "model.complete@1": {
+      "inputSchema": "model.complete.input@1",
+      "outputSchema": "model.complete.output@1",
+      "sideEffect": "billable-network-call",
+      "requiresConsent": true,
+      "enabled": true
+    },
+    "message.submit@1": {
+      "inputSchema": "message.submit.input@1",
+      "outputSchema": "message.submit.output@1",
+      "sideEffect": "external-message",
+      "requiresConsent": true,
+      "enabled": false
+    },
+    "pat.ack@1": {
+      "inputSchema": "pat.ack.input@1",
+      "outputSchema": "pat.ack.output@1",
+      "sideEffect": "local-write",
+      "requiresConsent": false,
+      "enabled": true
+    },
+    "settings.read@1": {
+      "inputSchema": "json",
+      "outputSchema": "json",
+      "sideEffect": "none",
+      "requiresConsent": false,
+      "enabled": true
+    },
+    "features.read@1": {
+      "inputSchema": "empty-object",
+      "outputSchema": "features.read.output@1",
+      "sideEffect": "none",
+      "requiresConsent": false,
+      "enabled": true
+    },
+    "features.control@1": {
+      "inputSchema": "features.control.input@1",
+      "outputSchema": "features.control.output@1",
+      "sideEffect": "runtime-state",
+      "requiresConsent": true,
+      "enabled": true
+    },
+    "persona.read@1": {
+      "inputSchema": "json",
+      "outputSchema": "json",
+      "sideEffect": "none",
+      "requiresConsent": false,
+      "enabled": true
+    },
+    "memory.recent@1": {
+      "inputSchema": "json",
+      "outputSchema": "json",
+      "sideEffect": "read-chat-history",
+      "requiresConsent": true,
+      "enabled": true
+    },
+    "reminders.list@1": {
+      "inputSchema": "json",
+      "outputSchema": "json",
+      "sideEffect": "none",
+      "requiresConsent": false,
+      "enabled": true
+    },
+    "reminders.create@1": {
+      "inputSchema": "json",
+      "outputSchema": "json",
+      "sideEffect": "local-write",
+      "requiresConsent": true,
+      "enabled": true
+    },
+    "reminders.cancel@1": {
+      "inputSchema": "json",
+      "outputSchema": "json",
+      "sideEffect": "local-write",
+      "requiresConsent": true,
+      "enabled": true
+    },
+    "stickers.status@1": {
+      "inputSchema": "json",
+      "outputSchema": "json",
+      "sideEffect": "none",
+      "requiresConsent": false,
+      "enabled": true
+    },
+    "diary.status@1": {
+      "inputSchema": "json",
+      "outputSchema": "json",
+      "sideEffect": "read-diary",
+      "requiresConsent": true,
+      "enabled": true
+    },
+    "moments.latest@1": {
+      "inputSchema": "json",
+      "outputSchema": "json",
+      "sideEffect": "read-moments",
+      "requiresConsent": true,
+      "enabled": true
+    },
+    "care.decide@1": {
+      "inputSchema": "json",
+      "outputSchema": "json",
+      "sideEffect": "none",
+      "requiresConsent": false,
+      "enabled": true
+    },
+    "contacts.search@1": {
+      "inputSchema": "json",
+      "outputSchema": "json",
+      "sideEffect": "read-contacts",
+      "requiresConsent": true,
+      "enabled": true
+    },
+    "wechat.status@1": {
+      "inputSchema": "json",
+      "outputSchema": "json",
+      "sideEffect": "none",
+      "requiresConsent": false,
+      "enabled": true
+    },
+    "bridge.status@1": {
+      "inputSchema": "json",
+      "outputSchema": "json",
+      "sideEffect": "none",
+      "requiresConsent": false,
+      "enabled": true
+    },
+    "digest.generate@1": {
+      "inputSchema": "json",
+      "outputSchema": "json",
+      "sideEffect": "billable-model-call",
+      "requiresConsent": true,
+      "enabled": true
+    },
+    "plugins.status@1": {
+      "inputSchema": "json",
+      "outputSchema": "json",
+      "sideEffect": "none",
+      "requiresConsent": false,
+      "enabled": true
+    },
+    "reminders.rules@1": {
+      "inputSchema": "json",
+      "outputSchema": "json",
+      "sideEffect": "none",
+      "requiresConsent": false,
+      "enabled": true
+    },
+    "reminders.enqueue@1": {
+      "inputSchema": "json",
+      "outputSchema": "json",
+      "sideEffect": "external-message",
+      "requiresConsent": true,
+      "enabled": true
+    },
+    "reminders.due@1": {
+      "inputSchema": "json",
+      "outputSchema": "json",
+      "sideEffect": "local-write",
+      "requiresConsent": false,
+      "enabled": true
+    },
+    "reminders.ack@1": {
+      "inputSchema": "json",
+      "outputSchema": "json",
+      "sideEffect": "local-write",
+      "requiresConsent": false,
+      "enabled": true
+    },
+    "reminders.permission@1": {
+      "inputSchema": "json",
+      "outputSchema": "json",
+      "sideEffect": "none",
+      "requiresConsent": false,
+      "enabled": true
+    },
+    "stickers.enqueue@1": {
+      "inputSchema": "json",
+      "outputSchema": "json",
+      "sideEffect": "external-message",
+      "requiresConsent": true,
+      "enabled": true
+    },
+    "stickers.gate@1": {
+      "inputSchema": "json",
+      "outputSchema": "json",
+      "sideEffect": "none",
+      "requiresConsent": false,
+      "enabled": true
+    },
+    "stickers.pending@1": {
+      "inputSchema": "json",
+      "outputSchema": "json",
+      "sideEffect": "none",
+      "requiresConsent": false,
+      "enabled": true
+    },
+    "stickers.claim@1": {
+      "inputSchema": "json",
+      "outputSchema": "json",
+      "sideEffect": "local-write",
+      "requiresConsent": false,
+      "enabled": true
+    },
+    "stickers.ack@1": {
+      "inputSchema": "json",
+      "outputSchema": "json",
+      "sideEffect": "local-write",
+      "requiresConsent": false,
+      "enabled": true
+    },
+    "stickers.cancel@1": {
+      "inputSchema": "json",
+      "outputSchema": "json",
+      "sideEffect": "local-write",
+      "requiresConsent": false,
+      "enabled": true
+    },
+    "diary.generate@1": {
+      "inputSchema": "json",
+      "outputSchema": "json",
+      "sideEffect": "billable-model-call",
+      "requiresConsent": true,
+      "enabled": true
+    },
+    "diary.read@1": {
+      "inputSchema": "json",
+      "outputSchema": "json",
+      "sideEffect": "read-diary",
+      "requiresConsent": true,
+      "enabled": true
+    },
+    "digest.status@1": {
+      "inputSchema": "json",
+      "outputSchema": "json",
+      "sideEffect": "none",
+      "requiresConsent": false,
+      "enabled": true
+    },
+    "moments.snapshot@1": {
+      "inputSchema": "json",
+      "outputSchema": "json",
+      "sideEffect": "none",
+      "requiresConsent": true,
+      "enabled": true
+    },
+    "moments.request@1": {
+      "inputSchema": "json",
+      "outputSchema": "json",
+      "sideEffect": "read-moments",
+      "requiresConsent": true,
+      "enabled": true
+    },
+    "moments.action@1": {
+      "inputSchema": "json",
+      "outputSchema": "json",
+      "sideEffect": "external-action",
+      "requiresConsent": true,
+      "enabled": true
+    },
+    "moments.result@1": {
+      "inputSchema": "json",
+      "outputSchema": "json",
+      "sideEffect": "none",
+      "requiresConsent": true,
+      "enabled": true
+    },
+    "moments.publish@1": {
+      "inputSchema": "json",
+      "outputSchema": "json",
+      "sideEffect": "external-message",
+      "requiresConsent": true,
+      "enabled": true
+    },
+    "moments.settings@1": {
+      "inputSchema": "json",
+      "outputSchema": "json",
+      "sideEffect": "none",
+      "requiresConsent": false,
+      "enabled": true
+    },
+    "moments.claim@1": {
+      "inputSchema": "json",
+      "outputSchema": "json",
+      "sideEffect": "local-write",
+      "requiresConsent": false,
+      "enabled": true
+    },
+    "moments.complete@1": {
+      "inputSchema": "json",
+      "outputSchema": "json",
+      "sideEffect": "local-write",
+      "requiresConsent": false,
+      "enabled": true
+    },
+    "contacts.get@1": {
+      "inputSchema": "json",
+      "outputSchema": "json",
+      "sideEffect": "read-contacts",
+      "requiresConsent": true,
+      "enabled": true
+    },
+    "contacts.list@1": {
+      "inputSchema": "json",
+      "outputSchema": "json",
+      "sideEffect": "read-contacts",
+      "requiresConsent": true,
+      "enabled": true
+    },
+    "persona.write@1": {
+      "inputSchema": "json",
+      "outputSchema": "json",
+      "sideEffect": "local-write",
+      "requiresConsent": true,
+      "enabled": true
+    },
+    "settings.write@1": {
+      "inputSchema": "json",
+      "outputSchema": "json",
+      "sideEffect": "local-write",
+      "requiresConsent": true,
+      "enabled": true
+    },
+    "memory.recall@1": {
+      "inputSchema": "json",
+      "outputSchema": "json",
+      "sideEffect": "read-memory",
+      "requiresConsent": true,
+      "enabled": true
+    },
+    "memory.write@1": {
+      "inputSchema": "json",
+      "outputSchema": "json",
+      "sideEffect": "local-write",
+      "requiresConsent": true,
+      "enabled": true
+    },
+    "message.send@1": {
+      "inputSchema": "message.send.input@1",
+      "outputSchema": "message.submit.output@1",
+      "sideEffect": "external-message",
+      "requiresConsent": true,
+      "enabled": true
+    },
+    "message.sendCover@1": {
+      "inputSchema": "message.sendCover.input@1",
+      "outputSchema": "message.submit.output@1",
+      "sideEffect": "external-message",
+      "requiresConsent": true,
+      "enabled": true
+    },
+    "reminders.pendingFor@1": {
+      "inputSchema": "json",
+      "outputSchema": "json",
+      "sideEffect": "none",
+      "requiresConsent": false,
+      "enabled": true
+    },
+    "contacts.sync@1": {
+      "inputSchema": "json",
+      "outputSchema": "json",
+      "sideEffect": "local-write",
+      "requiresConsent": false,
+      "enabled": true
+    }
+  },
+  "schemas": {
+    "json": {
+      "type": "json"
+    },
+    "empty-object": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "pat.ack.input@1": {
+      "type": "object",
+      "properties": {
+        "patId": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 60
+        }
+      },
+      "required": [
+        "patId",
+        "ok"
+      ],
+      "additionalProperties": false
+    },
+    "pat.ack.output@1": {
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "settled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "ok",
+        "settled"
+      ],
+      "additionalProperties": false
+    },
+    "features.control.input@1": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "disable",
+            "release"
+          ]
+        },
+        "key": {
+          "type": "string",
+          "enum": [
+            "stickers",
+            "pat",
+            "envContext",
+            "memorySnapshot",
+            "relations",
+            "careGroups",
+            "careOthers",
+            "momentsPublish",
+            "proactiveCare"
+          ]
+        }
+      },
+      "required": [
+        "action",
+        "key"
+      ],
+      "additionalProperties": false
+    },
+    "features.read.output@1": {
+      "type": "object",
+      "properties": {
+        "features": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "path": {
+                "type": "string",
+                "maxLength": 120
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 120
+              },
+              "desc": {
+                "type": "string",
+                "maxLength": 1200
+              },
+              "value": {
+                "type": "boolean"
+              },
+              "baseValue": {
+                "type": "boolean"
+              },
+              "disabledBy": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 48
+                }
+              },
+              "default": {
+                "type": "boolean"
+              },
+              "experimental": {
+                "type": "boolean"
+              },
+              "controllable": {
+                "type": "boolean"
+              },
+              "effect": {
+                "type": "string",
+                "enum": [
+                  "runtime",
+                  "startup",
+                  "restart",
+                  "protected"
+                ]
+              }
+            },
+            "required": [
+              "key",
+              "path",
+              "label",
+              "desc",
+              "value",
+              "baseValue",
+              "disabledBy",
+              "default",
+              "experimental",
+              "controllable",
+              "effect"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "features"
+      ],
+      "additionalProperties": false
+    },
+    "features.control.output@1": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "disable",
+            "release"
+          ]
+        },
+        "key": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "path": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "desc": {
+          "type": "string",
+          "maxLength": 1200
+        },
+        "value": {
+          "type": "boolean"
+        },
+        "baseValue": {
+          "type": "boolean"
+        },
+        "disabledBy": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 48
+          }
+        },
+        "default": {
+          "type": "boolean"
+        },
+        "experimental": {
+          "type": "boolean"
+        },
+        "controllable": {
+          "type": "boolean"
+        },
+        "effect": {
+          "type": "string",
+          "enum": [
+            "runtime",
+            "startup",
+            "restart",
+            "protected"
+          ]
+        }
+      },
+      "required": [
+        "action",
+        "key",
+        "path",
+        "label",
+        "desc",
+        "value",
+        "baseValue",
+        "disabledBy",
+        "default",
+        "experimental",
+        "controllable",
+        "effect"
+      ],
+      "additionalProperties": false
+    },
+    "status.summary@1": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "running": {
+          "type": "boolean"
+        },
+        "pluginProtocol": {
+          "type": "string",
+          "const": "whale-plugin/1"
+        }
+      },
+      "required": [
+        "version",
+        "running",
+        "pluginProtocol"
+      ],
+      "additionalProperties": false
+    },
+    "chat.generate.input@1": {
+      "type": "object",
+      "properties": {
+        "message": {
+          "type": "object",
+          "properties": {
+            "platform": {
+              "type": "string",
+              "maxLength": 24
+            },
+            "chatType": {
+              "type": "string",
+              "enum": [
+                "private",
+                "group"
+              ]
+            },
+            "chatId": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "senderId": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 16000
+            },
+            "senderName": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "atMe": {
+              "type": "boolean"
+            },
+            "msgId": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "chatTitle": {
+              "type": "string",
+              "maxLength": 160
+            },
+            "replyToBot": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "platform",
+            "chatType",
+            "chatId",
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        "system": {
+          "type": "string",
+          "maxLength": 64000
+        },
+        "turns": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "properties": {
+              "role": {
+                "type": "string",
+                "enum": [
+                  "user",
+                  "assistant"
+                ]
+              },
+              "content": {
+                "type": "string",
+                "maxLength": 64000
+              }
+            },
+            "required": [
+              "role",
+              "content"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "message",
+        "system",
+        "turns"
+      ],
+      "additionalProperties": false
+    },
+    "chat.generate.output@1": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "maxLength": 16000
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "chat.reply.input@1": {
+      "type": "object",
+      "properties": {
+        "message": {
+          "type": "object",
+          "properties": {
+            "platform": {
+              "type": "string",
+              "maxLength": 24
+            },
+            "chatType": {
+              "type": "string",
+              "enum": [
+                "private",
+                "group"
+              ]
+            },
+            "chatId": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "senderName": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 16000
+            },
+            "senderId": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "atMe": {
+              "type": "boolean"
+            },
+            "replyToBot": {
+              "type": "boolean"
+            },
+            "msgId": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "chatTitle": {
+              "type": "string",
+              "maxLength": 160
+            },
+            "mentionedNames": {
+              "type": "array",
+              "maxItems": 4,
+              "description": "本次消息里被提到的群成员名字（最多 4 个，只有名字不含 id）；旧接话插件的「在叫别人」判定依赖它。",
+              "items": {
+                "type": "string",
+                "maxLength": 40
+              }
+            }
+          },
+          "required": [
+            "platform",
+            "chatType",
+            "chatId",
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 16000
+        },
+        "system": {
+          "type": "string",
+          "maxLength": 64000
+        },
+        "history": {
+          "type": "array",
+          "maxItems": 12,
+          "items": {
+            "type": "object",
+            "properties": {
+              "role": {
+                "type": "string",
+                "enum": [
+                  "user",
+                  "assistant"
+                ]
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 16000
+              }
+            },
+            "required": [
+              "role",
+              "text"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "output": {
+          "$ref": "chat.reply.output@1"
+        },
+        "state": {
+          "type": "object",
+          "description": "可选；插件与同一会话的跨调用状态，最多 8 KiB；输出完整替换，省略表示不修改。"
+        },
+        "now": {
+          "type": "number",
+          "minimum": 0,
+          "description": "宿主当前毫秒时间戳，与本插件 lastBot.at 同源（插件不能自己取 Date.now 判定窗口）。"
+        },
+        "lastBot": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "宿主内本会话最后一条助手回复的受控投影 {text,at,targetId}，没有时为 null；不接受整条数据库记录。",
+          "properties": {
+            "text": {
+              "type": "string",
+              "maxLength": 4000
+            },
+            "at": {
+              "type": "number",
+              "minimum": 0
+            },
+            "targetId": {
+              "type": "string",
+              "maxLength": 120
+            }
+          },
+          "required": [
+            "text",
+            "at",
+            "targetId"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "message",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "chat.reply.output@1": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "maxLength": 16000
+        },
+        "state": {
+          "type": "object",
+          "description": "可选；插件与同一会话的跨调用状态，最多 8 KiB；输出完整替换，省略表示不修改。"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "chat.handle.input@1": {
+      "type": "object",
+      "properties": {
+        "localWechat": {
+          "type": "boolean"
+        },
+        "message": {
+          "type": "object",
+          "properties": {
+            "platform": {
+              "type": "string",
+              "maxLength": 24
+            },
+            "chatType": {
+              "type": "string",
+              "enum": [
+                "private",
+                "group"
+              ]
+            },
+            "chatId": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "senderId": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "senderName": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 16000
+            },
+            "atMe": {
+              "type": "boolean"
+            },
+            "msgId": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "chatTitle": {
+              "type": "string",
+              "maxLength": 160
+            },
+            "replyToBot": {
+              "type": "boolean"
+            },
+            "mentionedNames": {
+              "type": "array",
+              "maxItems": 4,
+              "description": "本次消息里被提到的群成员名字（最多 4 个，只有名字不含 id）。",
+              "items": {
+                "type": "string",
+                "maxLength": 40
+              }
+            }
+          },
+          "required": [
+            "platform",
+            "chatType",
+            "chatId",
+            "senderId",
+            "text"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "message",
+        "localWechat"
+      ],
+      "additionalProperties": false
+    },
+    "chat.handle.output@1": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "reply",
+            "ignore"
+          ]
+        },
+        "reply": {
+          "type": "string",
+          "maxLength": 16000
+        },
+        "bubbles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "maxItems": 20
+        },
+        "mention": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 80
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "additionalProperties": false
+    },
+    "chat.search.input@1": {
+      "type": "object",
+      "properties": {
+        "message": {
+          "type": "object",
+          "properties": {
+            "platform": {
+              "type": "string",
+              "maxLength": 24
+            },
+            "chatType": {
+              "type": "string",
+              "enum": [
+                "private",
+                "group"
+              ]
+            },
+            "chatId": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 16000
+            },
+            "senderId": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "senderName": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "atMe": {
+              "type": "boolean"
+            },
+            "msgId": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "chatTitle": {
+              "type": "string",
+              "maxLength": 160
+            },
+            "replyToBot": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "platform",
+            "chatType",
+            "chatId",
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        "previous": {
+          "$ref": "chat.search.output@1"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "additionalProperties": false
+    },
+    "chat.search.output@1": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "maxLength": 32000
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "url": {
+                "type": "string",
+                "maxLength": 4096
+              },
+              "snippet": {
+                "type": "string",
+                "maxLength": 12000
+              },
+              "publishedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 64
+              },
+              "fetchedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 64
+              }
+            },
+            "required": [
+              "title",
+              "url",
+              "snippet"
+            ],
+            "additionalProperties": false
+          },
+          "maxItems": 30
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "ok",
+            "empty",
+            "failed"
+          ]
+        }
+      },
+      "required": [
+        "text",
+        "items",
+        "status"
+      ],
+      "additionalProperties": false
+    },
+    "task.tick.input@1": {
+      "type": "object",
+      "properties": {
+        "scheduledAt": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "now": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "settings": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "scheduledAt",
+        "now",
+        "settings"
+      ],
+      "additionalProperties": false
+    },
+    "search.query.input@1": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "freshness": {
+          "type": "string",
+          "enum": [
+            "today",
+            "yesterday",
+            "week",
+            "month",
+            "year"
+          ]
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "minimum": 500,
+          "maximum": 30000
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "additionalProperties": false
+    },
+    "search.query.output@1": {
+      "$ref": "chat.search.output@1"
+    },
+    "model.complete.input@1": {
+      "type": "object",
+      "properties": {
+        "system": {
+          "type": "string",
+          "maxLength": 64000
+        },
+        "turns": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "properties": {
+              "role": {
+                "type": "string",
+                "enum": [
+                  "user",
+                  "assistant"
+                ]
+              },
+              "content": {
+                "type": "string",
+                "maxLength": 64000
+              }
+            },
+            "required": [
+              "role",
+              "content"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "maxTokens": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32000
+        }
+      },
+      "required": [
+        "turns"
+      ],
+      "additionalProperties": false
+    },
+    "model.complete.output@1": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "maxLength": 64000
+        },
+        "usage": {
+          "type": [
+            "object",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "message.submit.input@1": {
+      "type": "object",
+      "properties": {
+        "chatId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16000
+        }
+      },
+      "required": [
+        "chatId",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "message.submit.output@1": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "queued"
+          ]
+        },
+        "confirmed": {
+          "type": "boolean",
+          "const": false
+        }
+      },
+      "required": [
+        "id",
+        "status",
+        "confirmed"
+      ],
+      "additionalProperties": false
+    },
+    "message.send.input@1": {
+      "type": "object",
+      "properties": {
+        "chatId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16000
+        },
+        "delivery": {
+          "type": "string",
+          "enum": [
+            "text",
+            "voice"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "chatType": {
+          "type": "string",
+          "enum": [
+            "private",
+            "group"
+          ]
+        }
+      },
+      "required": [
+        "chatId",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "message.sendCover.input@1": {
+      "type": "object",
+      "properties": {
+        "chatId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "coverId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "chatType": {
+          "type": "string",
+          "enum": [
+            "private",
+            "group"
+          ]
+        }
+      },
+      "required": [
+        "chatId",
+        "coverId"
+      ],
+      "additionalProperties": false
+    },
+    "chat.pre_reply.input@1": {
+      "type": "object",
+      "properties": {
+        "message": {
+          "type": "object",
+          "properties": {
+            "platform": {
+              "type": "string",
+              "maxLength": 24
+            },
+            "chatType": {
+              "type": "string",
+              "enum": [
+                "private",
+                "group"
+              ]
+            },
+            "chatId": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "senderId": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "senderName": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 16000
+            },
+            "atMe": {
+              "type": "boolean"
+            },
+            "msgId": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "chatTitle": {
+              "type": "string",
+              "maxLength": 160
+            },
+            "replyToBot": {
+              "type": "boolean"
+            },
+            "mentionedNames": {
+              "type": "array",
+              "maxItems": 4,
+              "description": "本次消息里被提到的群成员名字（最多 4 个，只有名字不含 id）；旧接话插件的「在叫别人」判定依赖它。",
+              "items": {
+                "type": "string",
+                "maxLength": 40
+              }
+            }
+          },
+          "required": [
+            "platform",
+            "chatType",
+            "chatId",
+            "senderId",
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        "localWechat": {
+          "type": "boolean"
+        },
+        "state": {
+          "type": "object",
+          "description": "可选；插件与同一会话的跨调用状态，最多 8 KiB；输出完整替换，省略表示不修改。"
+        },
+        "now": {
+          "type": "number",
+          "minimum": 0,
+          "description": "宿主当前毫秒时间戳，与本插件 lastBot.at 同源（插件不能自己取 Date.now 判定窗口）。"
+        },
+        "lastBot": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "宿主内本会话最后一条助手回复的受控投影 {text,at,targetId}，没有时为 null；不接受整条数据库记录。",
+          "properties": {
+            "text": {
+              "type": "string",
+              "maxLength": 4000
+            },
+            "at": {
+              "type": "number",
+              "minimum": 0
+            },
+            "targetId": {
+              "type": "string",
+              "maxLength": 120
+            }
+          },
+          "required": [
+            "text",
+            "at",
+            "targetId"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "message",
+        "localWechat"
+      ],
+      "additionalProperties": false
+    },
+    "chat.pre_reply.output@1": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "pass",
+            "skip",
+            "wake"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "state": {
+          "type": "object",
+          "description": "可选；插件与同一会话的跨调用状态，最多 8 KiB；输出完整替换，省略表示不修改。"
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "additionalProperties": false
+    },
+    "chat.prompt.input@1": {
+      "type": "object",
+      "properties": {
+        "system": {
+          "type": "string",
+          "maxLength": 64000
+        },
+        "message": {
+          "type": "object",
+          "properties": {
+            "platform": {
+              "type": "string",
+              "maxLength": 24
+            },
+            "chatType": {
+              "type": "string",
+              "enum": [
+                "private",
+                "group"
+              ]
+            },
+            "chatId": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "senderId": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "senderName": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 16000
+            },
+            "atMe": {
+              "type": "boolean"
+            },
+            "msgId": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "chatTitle": {
+              "type": "string",
+              "maxLength": 160
+            },
+            "replyToBot": {
+              "type": "boolean"
+            },
+            "mentionedNames": {
+              "type": "array",
+              "maxItems": 4,
+              "description": "本次消息里被提到的群成员名字（最多 4 个，只有名字不含 id）；旧接话插件的「在叫别人」判定依赖它。",
+              "items": {
+                "type": "string",
+                "maxLength": 40
+              }
+            }
+          },
+          "required": [
+            "platform",
+            "chatType",
+            "chatId",
+            "senderId",
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        "history": {
+          "type": "array",
+          "maxItems": 12,
+          "items": {
+            "type": "object",
+            "properties": {
+              "role": {
+                "type": "string",
+                "enum": [
+                  "user",
+                  "assistant"
+                ]
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 16000
+              }
+            },
+            "required": [
+              "role",
+              "text"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "state": {
+          "type": "object",
+          "description": "可选；插件与同一会话的跨调用状态，最多 8 KiB；输出完整替换，省略表示不修改。"
+        },
+        "now": {
+          "type": "number",
+          "minimum": 0,
+          "description": "宿主当前毫秒时间戳，与本插件 lastBot.at 同源（插件不能自己取 Date.now 判定窗口）。"
+        },
+        "lastBot": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "宿主内本会话最后一条助手回复的受控投影 {text,at,targetId}，没有时为 null；不接受整条数据库记录。",
+          "properties": {
+            "text": {
+              "type": "string",
+              "maxLength": 4000
+            },
+            "at": {
+              "type": "number",
+              "minimum": 0
+            },
+            "targetId": {
+              "type": "string",
+              "maxLength": 120
+            }
+          },
+          "required": [
+            "text",
+            "at",
+            "targetId"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "system",
+        "message"
+      ],
+      "additionalProperties": false
+    },
+    "chat.prompt.output@1": {
+      "type": "object",
+      "properties": {
+        "system": {
+          "type": "string",
+          "maxLength": 64000
+        },
+        "state": {
+          "type": "object",
+          "description": "可选；插件与同一会话的跨调用状态，最多 8 KiB；输出完整替换，省略表示不修改。"
+        }
+      },
+      "required": [
+        "system"
+      ],
+      "additionalProperties": false
+    },
+    "chat.before_send.input@1": {
+      "type": "object",
+      "properties": {
+        "message": {
+          "type": "object",
+          "properties": {
+            "platform": {
+              "type": "string",
+              "maxLength": 24
+            },
+            "chatType": {
+              "type": "string",
+              "enum": [
+                "private",
+                "group"
+              ]
+            },
+            "chatId": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "senderId": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "senderName": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 16000
+            },
+            "atMe": {
+              "type": "boolean"
+            },
+            "msgId": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "chatTitle": {
+              "type": "string",
+              "maxLength": 160
+            },
+            "replyToBot": {
+              "type": "boolean"
+            },
+            "mentionedNames": {
+              "type": "array",
+              "maxItems": 4,
+              "description": "本次消息里被提到的群成员名字（最多 4 个，只有名字不含 id）；旧接话插件的「在叫别人」判定依赖它。",
+              "items": {
+                "type": "string",
+                "maxLength": 40
+              }
+            }
+          },
+          "required": [
+            "platform",
+            "chatType",
+            "chatId",
+            "senderId",
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 16000
+        },
+        "state": {
+          "type": "object",
+          "description": "可选；插件与同一会话的跨调用状态，最多 8 KiB；输出完整替换，省略表示不修改。"
+        },
+        "now": {
+          "type": "number",
+          "minimum": 0,
+          "description": "宿主当前毫秒时间戳，与本插件 lastBot.at 同源（插件不能自己取 Date.now 判定窗口）。"
+        },
+        "lastBot": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "description": "宿主内本会话最后一条助手回复的受控投影 {text,at,targetId}，没有时为 null；不接受整条数据库记录。",
+          "properties": {
+            "text": {
+              "type": "string",
+              "maxLength": 4000
+            },
+            "at": {
+              "type": "number",
+              "minimum": 0
+            },
+            "targetId": {
+              "type": "string",
+              "maxLength": 120
+            }
+          },
+          "required": [
+            "text",
+            "at",
+            "targetId"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "message",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "chat.before_send.output@1": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "maxLength": 16000
+        },
+        "state": {
+          "type": "object",
+          "description": "可选；插件与同一会话的跨调用状态，最多 8 KiB；输出完整替换，省略表示不修改。"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "chat.dispatched.input@1": {
+      "type": "object",
+      "properties": {
+        "message": {
+          "type": "object",
+          "properties": {
+            "platform": {
+              "type": "string",
+              "maxLength": 24
+            },
+            "chatType": {
+              "type": "string",
+              "enum": [
+                "private",
+                "group"
+              ]
+            },
+            "chatId": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "senderId": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "senderName": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 16000
+            },
+            "atMe": {
+              "type": "boolean"
+            },
+            "msgId": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "chatTitle": {
+              "type": "string",
+              "maxLength": 160
+            },
+            "replyToBot": {
+              "type": "boolean"
+            },
+            "mentionedNames": {
+              "type": "array",
+              "maxItems": 4,
+              "description": "本次消息里被提到的群成员名字（最多 4 个，只有名字不含 id）；旧接话插件的「在叫别人」判定依赖它。",
+              "items": {
+                "type": "string",
+                "maxLength": 40
+              }
+            }
+          },
+          "required": [
+            "platform",
+            "chatType",
+            "chatId",
+            "senderId",
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 16000
+        },
+        "action": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "sent": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 80
+        }
+      },
+      "required": [
+        "message",
+        "text",
+        "action",
+        "sent"
+      ],
+      "additionalProperties": false
+    },
+    "app.lifecycle.input@1": {
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "number",
+          "minimum": 0
+        },
+        "settings": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "at",
+        "settings"
+      ],
+      "additionalProperties": false
+    },
+    "chat.received.input@1": {
+      "type": "object",
+      "properties": {
+        "message": {
+          "type": "object",
+          "properties": {
+            "platform": {
+              "type": "string",
+              "maxLength": 24
+            },
+            "chatType": {
+              "type": "string",
+              "enum": [
+                "private",
+                "group"
+              ]
+            },
+            "chatId": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "senderId": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "senderName": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 16000
+            },
+            "atMe": {
+              "type": "boolean"
+            },
+            "msgId": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "chatTitle": {
+              "type": "string",
+              "maxLength": 160
+            },
+            "replyToBot": {
+              "type": "boolean"
+            },
+            "mentionedNames": {
+              "type": "array",
+              "maxItems": 4,
+              "description": "本次消息里被提到的群成员名字（最多 4 个，只有名字不含 id）；旧接话插件的「在叫别人」判定依赖它。",
+              "items": {
+                "type": "string",
+                "maxLength": 40
+              }
+            }
+          },
+          "required": [
+            "platform",
+            "chatType",
+            "chatId",
+            "senderId",
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        "localWechat": {
+          "type": "boolean"
+        },
+        "state": {
+          "type": "object",
+          "description": "可选；插件与同一会话的跨调用状态，最多 8 KiB；输出完整替换，省略表示不修改。"
+        }
+      },
+      "required": [
+        "message",
+        "localWechat"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "settingsSchema": {
+    "supportedKeywords": [
+      "type",
+      "properties",
+      "required",
+      "additionalProperties",
+      "enum",
+      "minimum",
+      "maximum",
+      "minLength",
+      "maxLength",
+      "title",
+      "description"
+    ],
+    "maxDepth": 8,
+    "allowedTypes": [
+      "object",
+      "string",
+      "integer",
+      "number",
+      "boolean"
+    ],
+    "annotations": {
+      "title": 40,
+      "description": 200,
+      "forbiddenRanges": [
+        [
+          0,
+          31
+        ],
+        [
+          127,
+          127
+        ],
+        [
+          1564,
+          1564
+        ],
+        [
+          8206,
+          8207
+        ],
+        [
+          8234,
+          8238
+        ],
+        [
+          8294,
+          8297
+        ]
+      ]
+    }
+  }
+}

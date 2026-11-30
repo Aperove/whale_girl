@@ -547,7 +547,7 @@ function createConsole({ token, whalePort = 8787, controlLauncher = launcherCont
       case 'plugins': {
         const [market, featureState] = await Promise.all([launcherFeature('market-read'), whale('/api/features')]);
         return { title: '插件市场', rows: [], market,
-          javascriptPlugins: featureState.features?.find(item => item.key === 'javascriptPlugins')?.value === true };
+          javascriptPlugins: featureState.features?.find(item => item.key === 'plugins')?.value === true };
       }
       case 'voice': {
         const voice = await launcherFeature('voice-read');
@@ -633,7 +633,7 @@ function createConsole({ token, whalePort = 8787, controlLauncher = launcherCont
         return { message: '人设预设已移除。' };
       case 'javascript-plugins-toggle':
         if (typeof body?.enabled !== 'boolean' || (body.enabled && body.confirm !== true)) throw fail(400, '请确认 JavaScript 插件权限。');
-        await whale('/api/features', { key: 'javascriptPlugins', value: body.enabled });
+        await whale('/api/features', { key: 'plugins', value: body.enabled });
         return { message: body.enabled ? 'JavaScript 插件总开关已开启。' : 'JavaScript 插件总开关已关闭。' };
       case 'moments-auto': {
         const { autoLike, hours, limit } = body || {};

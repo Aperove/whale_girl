@@ -9,7 +9,7 @@ const requireApp = (rel) => require(path.join(ROOT, rel));
 
 const { stripPatMark } = requireApp('src/core/replyMarks');
 const { normalizeInbound, Gateway } = requireApp('src/adapters/gateway');
-const { Bot, PAT_COMMAND_RE } = requireApp('src/pipeline/chat');
+const { Bot, PAT_COMMAND_RE } = requireApp('src/pipeline/bot');
 const features = requireApp('src/infra/features');
 
 test('[[pat]] 标记被剥掉，正文保留', () => {
@@ -113,29 +113,32 @@ function patBot({ chatType = 'private', text = '测试好友 在微信里拍了�
     store: { checkpoint() {}, messages() { return []; }, appendEvent() {} },
     llm: { complete: async () => '哼，拍什么拍' },
     normalize: Bot.prototype.normalize,
+    // canned 让 _handleReply 跳过真实模型调用，只验证拍一拍的决策与结果形状。
     decide: async () => {
       seen.decided += 1;
       return {
-        action: 'reply', key: 'k', reason: 'r', system: '', turns: [],
+        action: 'reply', key: 'k', reason: 'r', system: '', turns: [], canned: '哼，拍什么拍',
         msg: { platform: 'wechat', chatType, text },
       };
     },
-    ...(random ? { random } : {}),
+    ...(random ? { rng: random } : {}),
     activateReply: () => true,
-    finalizeReply: (decision, body) => {
+    // 接在 feat 的真实接缝上：链尾是 finishReply（不是旧 chat.js 的 finalizeReply）。
+    finishReply: async (decision) => {
       seen.pat = decision.pat;
-      return { action: 'reply', text: body, bubbles: [body], pat: decision.pat === true, reason: 'r',
+      return { text: '哼，拍什么拍', bubbles: ['哼，拍什么拍'], reason: 'r',
+        ...(decision.pat ? { pat: true } : {}),
         ...(decision.patId ? { patId: decision.patId } : {}) };
     },
     recordUsage() {},
     usageSince: () => ({}),
     recentHeard: () => [],
     recentOwn: () => [],
-    checkReplyLength() {},
     transformPluginReply: async (decision, body) => body,
+    applyBeforeSend: async (decision, body) => body,
     _replyTurns: new Map(),
     _finalReplies: new Map(),
-    _replyQuota: { release() {} },
+    _replyQuota: { release() {}, commit() {}, idle() {} },
     _patBudget: new Map(),
   });
   return { bot, seen };

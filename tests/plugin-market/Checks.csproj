@@ -6,8 +6,13 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../launcher/PluginMarket.cs" Link="PluginMarket.cs" />
+    <Compile Include="../../launcher/PluginLegacyWasmMapper.cs" Link="PluginLegacyWasmMapper.cs" />
+    <Compile Include="../../launcher/PluginCatalog.cs" Link="PluginCatalog.cs" />
     <Compile Include="../../launcher/RemoteText.cs" Link="RemoteText.cs" />
     <Compile Include="../../launcher/PluginTrust.cs" Link="PluginTrust.cs" />
+    <EmbeddedResource Include="../../src/services/pluginProtocolRegistry.json" LogicalName="WhaleLauncher.PluginProtocolRegistry.json" />
     <Compile Include="../../launcher/PersonaPackage.cs" Link="PersonaPackage.cs" />
+    <EmbeddedResource Include="../fixtures/legacy-packages/*.zip" LogicalName="LegacyPackage.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../fixtures/legacy-catalogs/*.json" LogicalName="LegacyCatalog.%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

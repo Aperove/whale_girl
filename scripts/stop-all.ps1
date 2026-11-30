@@ -6,6 +6,10 @@ param(
   [string]$AppRoot = ''
 )
 
+$utf8 = New-Object System.Text.UTF8Encoding($false)
+try { [Console]::OutputEncoding = $utf8 } catch { }
+$OutputEncoding = $utf8
+
 $ErrorActionPreference = 'Continue'
 
 $root = if ($AppRoot) { [IO.Path]::GetFullPath($AppRoot) } else { Split-Path -Parent $PSScriptRoot }

@@ -11,14 +11,14 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <!-- 窗口/任务栏/exe 文件图标：鲸鲸（右下角那只小人，气泡去掉了） -->
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
-    <Version>4.2.1</Version>
+    <Version>4.3.0</Version>
     <!-- 产品版本只写版本号，别让 SDK 把 git sha 拼成 4.0.0+ae20f30：
          SignPath 的 artifact configuration 用 product-version 做元数据约束，
          值必须每次构建都一致；用户看到的「产品版本」也不该是个提交号。 -->
     <InformationalVersion>$(Version)</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <ProductVersion>$(Version)</ProductVersion>
-    <FileVersion>4.2.1.0</FileVersion>
+    <FileVersion>4.3.0.0</FileVersion>
     <Product>鲸鲸</Product>
     <AssemblyTitle>鲸鲸 · 启动器</AssemblyTitle>
     <Company>鲸鲸</Company>
@@ -37,11 +37,11 @@
     <EmbeddedResource Include="..\docs\插件市场规范.md" LogicalName="WhaleLauncher.PluginRulesGuide.md" />
     <EmbeddedResource Include="..\docs\插件免责声明.md" LogicalName="WhaleLauncher.PluginDisclaimer.md" />
     <EmbeddedResource Include="..\docs\插件作者入门.md" LogicalName="WhaleLauncher.PluginAuthorGuide.md" />
-    <EmbeddedResource Include="..\docs\插件消息流程Api3.md" LogicalName="WhaleLauncher.PluginMessageGuide.md" />
-    <EmbeddedResource Include="..\docs\插件JavaScriptApi4.md" LogicalName="WhaleLauncher.PluginJavaScriptGuide.md" />
+    <EmbeddedResource Include="..\docs\插件协议.md" LogicalName="WhaleLauncher.PluginProtocolGuide.md" />
     <EmbeddedResource Include="..\docs\插件下载指南.md" LogicalName="WhaleLauncher.PluginDownloadGuide.md" />
     <EmbeddedResource Include="..\scripts\vb-cable-pack45.json" LogicalName="WhaleLauncher.VbCablePack45.json" />
     <EmbeddedResource Include="..\docs\插件安全检测.md" LogicalName="WhaleLauncher.PluginSecurityGuide.md" />
+    <EmbeddedResource Include="..\src\services\pluginProtocolRegistry.json" LogicalName="WhaleLauncher.PluginProtocolRegistry.json" />
     <EmbeddedResource Include="Assets\minimax-voices.json" LogicalName="WhaleLauncher.MiniMaxVoices.json" />
   </ItemGroup>
 

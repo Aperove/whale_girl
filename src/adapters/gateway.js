@@ -112,8 +112,26 @@ function postJson(urlString, payload, headers = {}, timeoutMs = 10000) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// 单轮对话的默认预算与硬上限。0 表示不限（交给调用方自己的超时），
+// 上限是给配置填错时的兜底：一轮占着会话队列太久，后面的消息会一直排队。
+const TURN_TIMEOUT_DEFAULT_MS = 120000;
+const TURN_TIMEOUT_MAX_MS = 600000;
+
+/**
+ * 解析本次轮次的预算：缺省 120000，0 = 不限，负数/非数字按缺省，
+ * 超过 600000 一律压回上限。
+ */
+function turnTimeoutMs(config) {
+  const raw = Number(config && config.chat && config.chat.turnTimeoutMs !== undefined
+    ? config.chat.turnTimeoutMs : TURN_TIMEOUT_DEFAULT_MS);
+  if (!Number.isFinite(raw)) return TURN_TIMEOUT_DEFAULT_MS;
+  if (raw === 0) return 0;
+  if (raw < 0) return TURN_TIMEOUT_DEFAULT_MS;
+  return Math.min(TURN_TIMEOUT_MAX_MS, Math.floor(raw));
+}
+
 class Gateway {
-  constructor({ platform, options = {}, bot, logger }) {
+  constructor({ platform, options = {}, bot, logger, chat }) {
     this.platform = platform;
     this.options = {
       enabled: true,
@@ -124,8 +142,11 @@ class Gateway {
       ...options,
     };
     this.bot = bot;
+    this.chat = chat;
     this.logger = logger;
     this.stats = { received: 0, replied: 0, sent: 0, failed: 0, lastMessageAt: 0, lastError: '' };
+    // 被单轮预算取消的次数：诊断页据此判断「是不是模型太慢」，只计数不含正文。
+    this.turnTimeouts = 0;
     // 本地桥接的存活信息：桥接每 20 秒来一次心跳，状态接口据此报告「桥接在线 / 离线」
     this.bridge = {
       lastSeen: 0, uia: null, rest: false, listener: null, ffmpeg: null,
@@ -204,7 +225,31 @@ class Gateway {
       );
     const localWechat = local && this.platform === 'wechat';
     const started = Date.now();
-    const result = await this.bot.handle(msg, { localWechat });
+    // 每轮一个取消源：超时只是「叫停这一轮」，不会改动消息内容或回复结构；
+    // 下游（Bot.handle → decide → 能力调用）按同一个 signal 协作式退出。
+    // timeoutMs=0 表示不限，此时不建 timer，只把 signal 交下去（仍然可被外部取消）。
+    const timeoutMs = turnTimeoutMs(this.bot && this.bot.config);
+    const controller = new AbortController();
+    let timer = null;
+    if (timeoutMs > 0) {
+      timer = setTimeout(() => {
+        this.turnTimeouts = (this.turnTimeouts || 0) + 1;
+        this.logger?.warn?.(`[${this.platform}] 单轮超出预算 ${timeoutMs}ms，取消本轮`);
+        controller.abort();
+      }, timeoutMs);
+    }
+    const turnCtx = { signal: controller.signal, deadline: timeoutMs > 0 ? Date.now() + timeoutMs : null };
+    // 生产环境由 app 注入统一聊天入口；单独构造 Gateway（测试/嵌入式）时退回 Bot，
+    // 不在这里复制插件调度逻辑，避免两条接管路径。
+    let result;
+    try {
+      result = this.chat && typeof this.chat.handle === 'function'
+        ? await this.chat.handle(msg, { localWechat, signal: turnCtx.signal, deadline: turnCtx.deadline })
+        : await this.bot.handle(msg, { localWechat, signal: turnCtx.signal, deadline: turnCtx.deadline });
+    } finally {
+      // 正常完成 / 抛错 / 调用方断开都要清掉：泄漏的 timer 会一直攥着 AbortController。
+      if (timer) { clearTimeout(timer); timer = null; }
+    }
     if (localWechat && typeof payload?.diagnosticFlowId === 'string' && /^[a-f0-9]{32}$/.test(payload.diagnosticFlowId)) {
       const status = result.error ? 'failed' : result.action === 'reply' ? 'ready' : 'skipped';
       const code = { failed: 'KERNEL_REPLY_ERROR', ready: 'KERNEL_REPLY_READY', skipped: 'KERNEL_NO_TEXT_REPLY' }[status];
@@ -216,22 +261,23 @@ class Gateway {
     this.logger?.debug?.(`[${this.platform}] event=gateway.result action=${result.action || '-'} reason=${result.reason || '-'} bubbles=${(result.bubbles || []).length}`);
     // 拍一拍：只有本地微信桥接能执行 UIA 右键头像；外部 outboundUrl 网关不支持。
     const wantsPat = localWechat && result.pat === true;
-    if (wantsPat || result.action === 'reply') {
-      const reason = sendDenial(this.bot.config, { id: msg.chatId, names: [msg.chatTitle], isGroup: msg.chatType === 'group', platform: this.platform });
-      if (reason) {
-        // 这项会话根本不允许发：已经占掉的回拍额度要当场还回去，别等 30 秒超时。
-        if (wantsPat && result.patId && typeof this.bot.settlePat === 'function') {
-          try { this.bot.settlePat(result.patId, false, 'send_denied'); } catch { /* 落账失败不影响忽略 */ }
-        }
-        return { ok: true, action: 'ignore', reason };
-      }
-    }
     // 回执单号：桥接拍完要用它回 /api/pat/ack，内核据此落账/回滚额度、记动作账本。
     // 内核已经占过额度（reservePat），这里只负责把单号带给桥接；旧调用方没有单号时
     // 照旧执行拍一拍，只是内核收不到回执（额度按超时回滚，不会当成拍到了）。
     const patId = wantsPat && result.patId ? String(result.patId) : '';
     if (wantsPat && !patId) {
       this.logger?.warn?.('[pat] 回拍缺少回执单号，桥接照常执行但内核收不到结果');
+    }
+    // 发言范围统一只问一次共享规则，传整条 msg（会话标题在重启后可能只存在 session.title）。
+    // 拍一拍也要过这一关：被拒时把已经占掉的回拍额度当场还回去，别等 30 秒超时。
+    if (wantsPat || result.action === 'reply') {
+      const reason = sendDenial(this.bot.config, msg);
+      if (reason) {
+        if (wantsPat && patId && typeof this.bot.settlePat === 'function') {
+          try { this.bot.settlePat(patId, false, 'send_denied'); } catch { /* 落账失败不影响忽略 */ }
+        }
+        return { ok: true, action: 'ignore', reason };
+      }
     }
     if (wantsPat && (result.action !== 'reply' || !result.reply)) {
       return { ok: true, action: 'pat', pat: true, ...(patId ? { patId } : {}) };
@@ -251,11 +297,7 @@ class Gateway {
       senderName: msg.senderName,
       local,
     });
-    if (this.bot.messagePlugins && result.reason !== 'command') {
-      await this.bot.messagePlugins.run('chat.dispatched', this.bot.pluginContext({ key: this.bot.sessionKey(msg), msg }, {
-        delivery: { ok: out?.ok !== false, local: Boolean(out?.local), dryRun: Boolean(out?.dryRun) }
-      }));
-    }
+    // 新协议没有「已提交」回调：发送结果只在宿主账本与本条响应里，不另外通知插件。
     // 文字回执：发成功的她自己能从聊天记录里看见，不用记账；
     // 只有「根本没到微信」和「发失败」记下来，否则下一轮她会以为消息已经发出去了。
     try {
@@ -409,12 +451,12 @@ class Gateway {
   }
 }
 
-function createGateways({ config, bot, logger }) {
+function createGateways({ config, bot, logger, chat }) {
   const gateways = new Map();
   for (const platform of PLATFORMS) {
     const options = config.gateway?.[platform];
     if (!options) continue;
-    const gateway = new Gateway({ platform, options, bot, logger });
+    const gateway = new Gateway({ platform, options, bot, logger, chat });
     gateways.set(platform, gateway);
   }
   return gateways;

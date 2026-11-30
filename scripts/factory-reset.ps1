@@ -22,9 +22,24 @@ param(
   [switch]$NoStart
 )
 
+$utf8 = New-Object System.Text.UTF8Encoding($false)
+try { [Console]::OutputEncoding = $utf8 } catch { }
+$OutputEncoding = $utf8
+
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 if (-not $root) { $root = (Get-Location).Path }
+$rootFull = [IO.Path]::GetFullPath($root).TrimEnd('\')
+$driveRoot = [IO.Path]::GetPathRoot($rootFull).TrimEnd('\')
+if (-not $rootFull -or $rootFull -eq $driveRoot) {
+  throw '重置目录异常：拒绝在磁盘根目录执行'
+}
+$example = Join-Path $root 'config\config.example.json'
+if (-not (Test-Path -LiteralPath $example -PathType Leaf)) {
+  throw '找不到 config\config.example.json，重置在删除任何数据前已取消'
+}
+try { Get-Content -LiteralPath $example -Raw -ErrorAction Stop | Out-Null }
+catch { throw ('config\config.example.json 不可读，重置在删除任何数据前已取消：' + $_.Exception.Message) }
 Set-Location $root
 
 function Say($msg, $color = 'Gray') { Write-Host $msg -ForegroundColor $color }
@@ -63,6 +78,30 @@ if (Test-Path $stopAll) {
   throw '缺少停止脚本，无法安全重置，未删除任何数据'
 }
 Start-Sleep -Seconds 1
+
+# stop-all 的进程枚举可能漏掉用相对 server.js 启动的系统 Node；数据锁的 pid 是最终守卫。
+$lockFile = Join-Path $root 'data\.data.lock'
+$guardFile = Join-Path $root 'data\.data.lock.recover'
+if (Test-Path $guardFile) {
+  throw ('数据目录仍在锁恢复状态，未执行重置：' + $guardFile)
+}
+if (Test-Path $lockFile) {
+  try {
+    $owner = Get-Content -LiteralPath $lockFile -Raw | ConvertFrom-Json
+    if ($owner.version -ne 1 -or -not $owner.pid -or -not $owner.host) {
+      throw '锁文件格式无效'
+    }
+    if ([string]$owner.host -ne [Environment]::MachineName) {
+      throw '锁文件来自另一台主机'
+    }
+    $holder = Get-Process -Id ([int]$owner.pid) -ErrorAction SilentlyContinue
+    if ($holder) {
+      throw ('数据目录仍被 pid=' + $owner.pid + ' 的任务占用')
+    }
+  } catch {
+    throw ('无法确认数据目录锁已释放，未执行重置：' + $_.Exception.Message)
+  }
+}
 
 # ---------- 2) 备份 ----------
 Say ''
@@ -107,28 +146,29 @@ foreach ($rel in $targets) {
     Say ('  · 已删除 ' + $rel) 'Gray'
   } catch {
     Say ('  ! 删除 ' + $rel + ' 失败：' + $_.Exception.Message) 'Yellow'
+    throw ('重置未完成，后续删除已停止：' + $rel + '：' + $_.Exception.Message)
   }
 }
 # 顺手清掉运行中可能留下的临时文件（不动代码备份 *.bak-*）
 foreach ($pat in @('wechatauto_ocr_tmp.png', '*.tmp')) {
   Get-ChildItem -Path $root -Filter $pat -File -ErrorAction SilentlyContinue | ForEach-Object {
-    Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue
-    Say ('  · 已删除 ' + $_.Name) 'Gray'
+    try {
+      Remove-Item -LiteralPath $_.FullName -Force -ErrorAction Stop
+      Say ('  · 已删除 ' + $_.Name) 'Gray'
+    } catch {
+      Say ('  ! 删除临时文件 ' + $_.Name + ' 失败：' + $_.Exception.Message) 'Yellow'
+      throw ('重置未完成，后续删除已停止：' + $_.Name + '：' + $_.Exception.Message)
+    }
   }
 }
 
 # ---------- 4) 从示例配置重建 ----------
 Say ''
 Say '[4/5] 用出厂配置重建 config.json…' 'Cyan'
-$example = Join-Path $root 'config\config.example.json'
 $configPath = Join-Path $root 'data\config.json'
 New-Item -ItemType Directory -Path (Split-Path -Parent $configPath) -Force | Out-Null
-if (Test-Path $example) {
-  Copy-Item -LiteralPath $example -Destination $configPath -Force
-  Say '  · 已从 config\config.example.json 重建（主人名单为空、网关令牌为 change-me-*）' 'Green'
-} else {
-  Say '  ! 找不到 config\config.example.json，config.json 会在下次启动时自动生成' 'Yellow'
-}
+Copy-Item -LiteralPath $example -Destination $configPath -Force
+Say '  · 已从 config\config.example.json 重建（主人名单为空、网关令牌为 change-me-*）' 'Green'
 New-Item -ItemType Directory -Path (Join-Path $root 'data') -Force | Out-Null
 
 # ---------- 5) 重启 ----------
@@ -137,7 +177,7 @@ if ($NoStart) {
   Say '[5/5] 按 -NoStart 跳过启动' 'Cyan'
 } else {
   Say '[5/5] 重新启动服务与桥接…' 'Cyan'
-  Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', ('powershell -NoProfile -ExecutionPolicy Bypass -File "' + (Join-Path $PSScriptRoot 'start.ps1') + '"') -WorkingDirectory $root -WindowStyle Minimized
+  Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', ('powershell -NoProfile -ExecutionPolicy Bypass -File "' + (Join-Path $PSScriptRoot 'start.ps1') + '"') -WorkingDirectory $root -WindowStyle Hidden
   # 桥接不在这里拉：它归启动器 RuntimeSupervisor 管。
   Start-Sleep -Seconds 4
   $listen = @(Get-NetTCPConnection -LocalPort 8787 -State Listen -ErrorAction SilentlyContinue)

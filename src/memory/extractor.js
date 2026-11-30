@@ -102,7 +102,6 @@ function extractSelfFacts(text, { msgId = '', now = Date.now() } = {}) {
   return facts.length ? { facts } : { facts: [] };
 }
 
-/** 把规则抽到的事实写进卡（校验 chatId） */
 function applyFacts(card, facts, { chatId, now = Date.now() } = {}) {
   const written = [];
   for (const fact of facts || []) {
@@ -299,7 +298,7 @@ async function extractEpisode({ messages, llm, speakers = [], existingFacts = {}
     const facts = [];
     for (const m of users) {
       const { facts: got } = extractSelfFacts(m.text, { msgId: m.id || '', now });
-      for (const f of got) facts.push({ uid: m.uid || '', text: f.text, confidence: Math.min(0.7, f.confidence) });
+      for (const f of got) facts.push({ ...f, uid: m.uid || '', confidence: Math.min(0.7, f.confidence) });
     }
     return {
       summary: extractiveSummary(messages),
@@ -399,3 +398,4 @@ module.exports = {
   extractiveSummary,
   extractEpisode,
 };
+

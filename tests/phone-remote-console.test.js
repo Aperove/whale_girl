@@ -50,9 +50,9 @@ test('配对、数据白名单、指定操作和内核离线', async t => {
     if (req.url === '/api/features') {
       if (parsed?.key === 'proactiveCare') state.care = parsed.value;
       if (parsed?.key === 'stickers') state.stickers = parsed.value;
-      if (parsed?.key === 'javascriptPlugins') state.javascriptPlugins = parsed.value;
+      if (parsed?.key === 'plugins') state.javascriptPlugins = parsed.value;
       payload = { features: [{ key: 'proactiveCare', value: state.care }, { key: 'stickers', value: state.stickers },
-        { key: 'javascriptPlugins', value: state.javascriptPlugins }] };
+        { key: 'plugins', value: state.javascriptPlugins }] };
     }
     if (req.url === '/api/persona') {
       payload = { persona: { sourcePreset: state.sourcePreset, customPrompt: 'private-prompt' } };
@@ -176,7 +176,7 @@ test('配对、数据白名单、指定操作和内核离线', async t => {
     const persona = await post('/console/persona', { id: 'standard' });
     assert.equal((await persona.json()).currentPreset, 'standard');
     assert.equal((await post('/console/setting', { key: 'freeChat', value: 'true' })).status, 400);
-    assert.equal((await post('/console/setting', { key: 'javascriptPlugins', value: true })).status, 400);
+    assert.equal((await post('/console/setting', { key: 'plugins', value: true })).status, 400);
     assert.equal((await post('/console/persona', { id: '../../invalid' })).status, 400);
     assert.equal((await get('/api/config')).status, 404);
     assert.equal((await post('/console/setting', { extra: 'x'.repeat(4100) })).status, 413);
