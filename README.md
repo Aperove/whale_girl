@@ -88,9 +88,12 @@ The full field list is in [`docs/设置说明.md`](docs/设置说明.md). Owner 
 
 ## Documentation
 
+Current documentation is listed below. Superseded 4.0 plans and audit snapshots have been removed; use Git history for historical source and [CHANGELOG](docs/CHANGELOG.md) for release history.
+
 | Document | Contents |
 | --- | --- |
 | [`docs/设置说明.md`](docs/设置说明.md) | All configuration fields and admin commands |
+| [`docs/人设打包与分享.md`](docs/人设打包与分享.md) | Persona settings, prompts, and data-only sharing |
 | [`docs/接入微信.md`](docs/接入微信.md) | WeChat bridge, UIA elevation, multi-account notes |
 | [`docs/日记功能.md`](docs/日记功能.md) | Diary behavior and troubleshooting |
 | [`docs/朋友圈实现.md`](docs/朋友圈实现.md) | Moments cache, reading, and manual interaction |
