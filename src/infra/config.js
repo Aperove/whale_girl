@@ -284,6 +284,10 @@ const DEFAULT_CONFIG = {
     timeoutMs: 90000,
     maxSeconds: 120,
   },
+  // 插件只能提交 coverId；真实根目录只由宿主配置决定，默认不开放。
+  cover: {
+    dataRoot: '',
+  },
   // 主动搭话（没事时她自己来问一句「在干啥 / 累不累」）
   care: {
     // 默认：她自己来找你（只找主人），但绝不进群、也不主动找别人

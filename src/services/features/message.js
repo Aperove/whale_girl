@@ -19,6 +19,8 @@
 
 const { error, text } = require('./helpers');
 const { capturePluginAuthorization } = require('../pluginTaskAuthorization');
+const { resolveCoverArtifact } = require('../coverArtifact');
+const crypto = require('node:crypto');
 
 const MAX_TEXT = 16000;
 
@@ -41,6 +43,41 @@ function create(runtime) {
         ...authorization,
         pluginCall: 'message.send@1',
         delivery: input.delivery === 'voice' ? 'voice' : 'text',
+      });
+      return { id: String(item.id ?? '').slice(0, 80), status: 'queued', confirmed: false };
+    },
+
+    'message.sendCover@1': (input, plugin) => {
+      if (!plugin) throw error('plugin_required');
+      if (!input || typeof input !== 'object' || Array.isArray(input)) throw error('invalid_host_capability_input');
+      const chatId = text(input.chatId, 120).trim();
+      const coverId = text(input.coverId, 80).trim();
+      if (!chatId || !coverId) throw error('invalid_host_capability_input');
+      let artifact;
+      try {
+        artifact = resolveCoverArtifact(runtime.config, coverId);
+      } catch (failure) {
+        if (failure && failure.code) throw failure;
+        throw error('cover_artifact_invalid');
+      }
+      const authorization = capturePluginAuthorization(plugin);
+      const idempotencyKey = crypto.createHash('sha256')
+        .update([authorization.pluginId, authorization.pluginHash, chatId, artifact.coverId, artifact.coverSha256].join('\0'))
+        .digest('hex');
+      const item = runtime.reminders.enqueueNow({
+        wxid: chatId,
+        name: text(input.name, 80),
+        chatType: input.chatType === 'group' ? 'group' : 'private',
+        text: '翻唱语音',
+        kind: 'plugin',
+        ...authorization,
+        pluginCall: 'message.sendCover@1',
+        delivery: 'cover',
+        coverId: artifact.coverId,
+        coverArtifact: artifact.coverArtifact,
+        coverSha256: artifact.coverSha256,
+        coverSize: artifact.coverSize,
+        idempotencyKey,
       });
       return { id: String(item.id ?? '').slice(0, 80), status: 'queued', confirmed: false };
     },

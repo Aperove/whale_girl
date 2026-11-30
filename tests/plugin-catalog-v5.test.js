@@ -21,9 +21,14 @@ test('Catalog：V5 常量、根前缀推导、唯一裸 raw 链接与失败回�
   assert.match(catalogSource, /V5CatalogUrl = "https:\/\/raw\.githubusercontent\.com\/Banan1cee\/whale-girl-plugins\/main\/index-v5\.json"/);
   assert.match(catalogSource, /MarketRoot = V5CatalogUrl\[\.\.\(V5CatalogUrl\.LastIndexOf\('\/'\) \+ 1\)\]/);
   assert.match(catalogSource, /PersonaCatalogUrl = MarketRoot \+ "index-personas\.json"/);
+  assert.match(catalogSource, /LegacyCatalogUrls/);
+  assert.match(catalogSource, /MarketRoot \+ "index\.json"/);
+  assert.match(catalogSource, /MarketRoot \+ "index-v2\.json"/);
+  assert.match(catalogSource, /MarketRoot \+ "index-v3\.json"/);
+  assert.doesNotMatch(catalogSource, /index-v4\.json/);
   const rawLinks = catalogSource.match(/raw\.githubusercontent\.com\/Banan1cee\/whale-girl-plugins/g) || [];
   assert.equal(rawLinks.length, 1, '只允许 V5CatalogUrl 这一条裸 raw 链接');
-  assert.match(catalogSource, /try\s*\{[\s\S]*?LoadV5Async\(\)[\s\S]*?catch \(Exception ex\) when \(ex is HttpRequestException or InvalidDataException[\s\S]*?return personas;/);
+  assert.match(catalogSource, /try\s*\{[\s\S]*?LoadV5Async\(\)[\s\S]*?catch \(Exception ex\) when \(ex is HttpRequestException or InvalidDataException/);
 });
 
 test('Catalog：ParseV5 映射与 display/包定位清洗', () => {
@@ -132,6 +137,46 @@ foreach (var rejected in new[] {
 Check(PluginMarket.SameListing(info, info with { Display = null }), "安装比较忽略 Display");
 Check(!PluginMarket.SameListing(info with { Version = "1.0.1" }, info with { Display = null }), "版本不一致仍拒绝");
 
+var legacy1 = Encoding.UTF8.GetBytes("""
+[
+ {"Id":"text-counter","Name":"文本计数","Author":"测试","Version":"1.0.0","MinAppVersion":"4.1.0",
+  "Description":"d","Api":1,"Kind":"tool","Download":"__ROOT__packages/text-counter-1.0.0.zip","Sha256":"__SHA__"}
+]
+""".Replace("__ROOT__", Root).Replace("__SHA__", Sha));
+var legacy1Infos = PluginCatalog.ParseLegacyCatalog(legacy1, 1);
+Check(legacy1Infos.Length == 1 && legacy1Infos[0].Api == 5 && legacy1Infos[0].Level == 1
+    && legacy1Infos[0].LegacyApi == 1 && legacy1Infos[0].Provides.ContainsKey("tool.run@1"),
+    "Api1 目录映射为 v5 工具");
+Check(PluginMarket.SameListing(legacy1Infos[0], legacy1Infos[0] with
+    { Hooks = null, Permissions = null, LegacyApi = 0 }), "legacy SameListing 映射校验");
+
+var legacy2 = Encoding.UTF8.GetBytes("""
+[
+ {"Id":"daily-digest","Name":"日报","Author":"测试","Version":"1.0.0","MinAppVersion":"4.1.0",
+  "Description":"d","Api":2,"Kind":"tool","HostAction":"summary",
+  "Download":"__ROOT__packages/daily-digest-1.0.0.zip","Sha256":"__SHA__"}
+]
+""".Replace("__ROOT__", Root).Replace("__SHA__", Sha));
+Check(PluginCatalog.ParseLegacyCatalog(legacy2, 2).Length == 0, "HostAction 无法等价映射时不展示");
+
+var legacy3 = Encoding.UTF8.GetBytes("""
+[
+ {"Id":"context-notes","Name":"上下文","Author":"测试","Version":"1.2.1","MinAppVersion":"4.1.0",
+  "Description":"d","Api":3,"Kind":"message","Hooks":["chat.prompt","chat.before_send"],
+  "Permissions":["chat.history","model.prompt"],
+  "Download":"__ROOT__packages/context-notes-1.2.1.zip","Sha256":"__SHA__"},
+ {"Id":"old-node","Name":"旧节点","Author":"测试","Version":"1.0.0","MinAppVersion":"4.1.0",
+  "Description":"d","Api":4,"Kind":"tool","Download":"__ROOT__packages/old-node-1.0.0.zip","Sha256":"__SHA__"}
+]
+""".Replace("__ROOT__", Root).Replace("__SHA__", Sha));
+var legacy3Infos = PluginCatalog.ParseLegacyCatalog(legacy3, 3);
+Check(legacy3Infos.Length == 1 && legacy3Infos[0].Level == 3 && legacy3Infos[0].LegacyApi == 3
+    && legacy3Infos[0].Compat == "api3" && legacy3Infos[0].DataAccess.SequenceEqual(new[] { "chat.history", "model.prompt" }),
+    "Api3 目录映射 provider/dataAccess，跳过 Api4");
+Check(!PluginMarket.SameListing(legacy3Infos[0], legacy3Infos[0] with
+    { DataAccess = new[] { "chat.history" }, Hooks = null, Permissions = null, LegacyApi = 0 }),
+    "legacy SameListing 拒绝 dataAccess 不一致");
+
 var bare = info with { Display = null };
 var readmeResult = await PluginCatalog.FetchReadmeAsync(bare);
 Check(readmeResult.Bytes == null && readmeResult.Error != null, "无 README 返回结构化错误");
@@ -146,6 +191,7 @@ function csproj() {
   <PropertyGroup><TargetFramework>net10.0</TargetFramework><OutputType>Exe</OutputType><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
   <ItemGroup>
     <Compile Include="${path.join(root, 'launcher', 'PluginMarket.cs')}" Link="PluginMarket.cs" />
+    <Compile Include="${path.join(root, 'launcher', 'PluginLegacyWasmMapper.cs')}" Link="PluginLegacyWasmMapper.cs" />
     <Compile Include="${path.join(root, 'launcher', 'PluginCatalog.cs')}" Link="PluginCatalog.cs" />
     <Compile Include="${path.join(root, 'launcher', 'PluginTrust.cs')}" Link="PluginTrust.cs" />
     <Compile Include="${path.join(root, 'launcher', 'PersonaPackage.cs')}" Link="PersonaPackage.cs" />

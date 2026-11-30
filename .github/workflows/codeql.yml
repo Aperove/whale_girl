@@ -7,9 +7,9 @@ name: codeql
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'feat/4.3']
   pull_request:
-    branches: [main]
+    branches: [main, 'feat/4.3']
   schedule:
     # 工作日 UTC 12:00（北京时间 20:00）做一次全量扫描
     - cron: '0 12 * * 1-5'

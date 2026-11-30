@@ -9,6 +9,7 @@ using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -38,7 +39,8 @@ namespace WhaleLauncher
         [property: System.Text.Json.Serialization.JsonPropertyName("appCompatibility")] PluginAppRange[] AppCompatibility = null,
         Dictionary<string, PluginProvider> Provides = null, string[] Calls = null, JsonElement? SettingsSchema = null,
         int Level = 0, string[] DataAccess = null, PluginDisplayInfo Display = null,
-        [property: System.Text.Json.Serialization.JsonPropertyName("compat")] string Compat = null)
+        [property: System.Text.Json.Serialization.JsonPropertyName("compat")] string Compat = null,
+        [property: System.Text.Json.Serialization.JsonIgnore] int LegacyApi = 0)
     {
         internal bool IsPersona => Api == 1 && Kind == "persona";
         internal bool IsUnified => Api == 5 && Kind == "plugin" && Level is >= 1 and <= 4;
@@ -56,6 +58,7 @@ namespace WhaleLauncher
     internal sealed record PluginFeedback(int Comments, int Favorites = 0);
     internal sealed record MarketFavorite(string Id, long Count, bool Favorited);
     internal sealed record PluginPackage(PluginInfo Info, byte[] Module, string Prompt = null, string Persona = null, byte[] RawManifest = null, byte[] ThemeBytes = null);
+    internal sealed record PluginGrantSummary(string[] Providers, string[] Calls, string[] DataAccess);
 
     internal sealed class PluginMarket
     {
@@ -72,6 +75,7 @@ namespace WhaleLauncher
         private static readonly JsonElement Registry = LoadRegistry();
         // 聊天内容类 provider：注册表里 dataAccess 含 current-message 的能力；名单不手抄。
         private static readonly HashSet<string> ChatContentProviders = LoadChatContentProviders();
+        private static readonly IReadOnlyDictionary<string, string> LegacyHookProviders = LoadLegacyHookProviders();
         private static readonly int PackageLimit = Limit("maxPackageBytes");
         private static readonly UTF8Encoding StrictUtf8 = new(false, true);
         private static readonly JsonSerializerOptions ReadOptions = new() { PropertyNameCaseInsensitive = true };
@@ -145,6 +149,22 @@ namespace WhaleLauncher
                     set.Add(provider.Name);
             }
             return set;
+        }
+
+        private static IReadOnlyDictionary<string, string> LoadLegacyHookProviders()
+        {
+            var providers = new Dictionary<string, string>(StringComparer.Ordinal);
+            if (!Registry.TryGetProperty("manifest", out var manifest)
+                || !manifest.TryGetProperty("compat", out var compat)
+                || !compat.TryGetProperty("hooks", out var hooks) || hooks.ValueKind != JsonValueKind.Object)
+                return providers;
+            foreach (var hook in hooks.EnumerateObject())
+            {
+                // chat.received 的旧 state/触发语义与 v5 不等价，目录和安装都不能把它呈现为可兼容。
+                if (hook.Name == "chat.received@1" || hook.Value.ValueKind != JsonValueKind.String) continue;
+                providers[hook.Value.GetString()] = hook.Name;
+            }
+            return providers;
         }
 
         internal static bool DeclaresChatContent(IEnumerable<string> names) => names != null && ChatContentProviders.Overlaps(names);
@@ -257,6 +277,55 @@ namespace WhaleLauncher
                     ? info.Provides.Count == 0 && info.Calls.Length == 0
                     : info.Provides.Count > 0)
                 && ValidDisplay(info.Display);
+        }
+
+        /// <summary>
+        /// 旧目录条目只在能确定映射到 v5 且不漏掉 HostAction/不等价 hook 时转换。
+        /// Download/Sha256 仍由后续市场解析和安装校验负责，这里不建立第二套包定位规则。
+        /// </summary>
+        internal static PluginInfo MapLegacyCatalog(PluginInfo legacy)
+        {
+            if (legacy == null || legacy.Api is < 1 or > 3 || legacy.HostAction != null
+                || legacy.Provides != null || legacy.Calls != null || legacy.SettingsSchema != null
+                || !Metadata(legacy) || !ValidDisplay(legacy.Display)) return null;
+            var providers = new Dictionary<string, PluginProvider>(StringComparer.Ordinal);
+            var dataAccess = new List<string>();
+            if (legacy.Api == 3)
+            {
+                if (legacy.Kind != "message" || legacy.Hooks is not { Length: > 0 }) return null;
+                foreach (var hook in legacy.Hooks)
+                {
+                    if (!LegacyHookProviders.TryGetValue(hook, out var provider)) return null;
+                    var mode = provider == "chat.pre_reply@1" ? "gate" : "enhance";
+                    if (!providers.TryAdd(provider, new PluginProvider(mode, "all", null))) return null;
+                }
+                foreach (var permission in legacy.Permissions ?? Array.Empty<string>())
+                {
+                    if (permission is not ("chat.history" or "model.prompt")
+                        || dataAccess.Contains(permission, StringComparer.Ordinal)) return null;
+                    dataAccess.Add(permission);
+                }
+            }
+            else
+            {
+                if (legacy.Kind != "tool" || legacy.Hooks != null || legacy.Permissions != null) return null;
+                providers.Add("tool.run@1", new PluginProvider("tool", "manual", null));
+            }
+            var projected = legacy with
+            {
+                Api = 5,
+                Kind = "plugin",
+                MinAppVersion = Version.Parse(legacy.MinAppVersion) >= Version.Parse(PluginLegacyWasmMapper.SyntheticMinAppVersion)
+                    ? legacy.MinAppVersion : PluginLegacyWasmMapper.SyntheticMinAppVersion,
+                Provides = providers,
+                Calls = Array.Empty<string>(),
+                SettingsSchema = null,
+                Level = legacy.Api,
+                DataAccess = dataAccess.ToArray(),
+                Compat = legacy.Api == 3 ? "api3" : null,
+                LegacyApi = legacy.Api,
+            };
+            return ValidCatalog(projected) ? projected : null;
         }
 
         internal static PluginInfo ParseUnified(JsonElement manifest)
@@ -538,6 +607,16 @@ namespace WhaleLauncher
                     throw new InvalidDataException("plugin.wasm 必须具有有效的 WebAssembly v1 文件头");
                 return new PluginPackage(info, source, RawManifest: raw);
             }
+            if (json.RootElement.TryGetProperty("Api", out var legacyApi)
+                && legacyApi.ValueKind == JsonValueKind.Number
+                && legacyApi.TryGetInt32(out var apiVersion) && apiVersion is >= 1 and <= 3
+                && zip.GetEntry("plugin.wasm") is not null)
+            {
+                var mapped = PluginLegacyWasmMapper.MapArchive(bytes);
+                using var mappedJson = JsonDocument.Parse(mapped.ManifestBytes);
+                var info = ParseUnified(mappedJson.RootElement);
+                return new PluginPackage(info, mapped.WasmBytes, RawManifest: mapped.ManifestBytes);
+            }
             var persona = json.RootElement.Deserialize<PluginInfo>(ReadOptions);
             if (!Valid(persona)) throw new InvalidDataException("人设包清单无效");
             if (raw.Length > 8192 || bytes.Length > 1024 * 1024) throw new InvalidDataException("人设包超过大小限制");
@@ -753,6 +832,26 @@ namespace WhaleLauncher
             catch (Exception exception) when (exception is IOException or InvalidDataException or JsonException) { return false; }
         }
 
+        internal PluginGrantSummary ApprovedGrant(string id)
+        {
+            EnsureRoot();
+            try
+            {
+                var grant = InstallFile(id, ProtocolFile("grant"));
+                if (!File.Exists(grant)) return null;
+                var archive = ReadFile(FileFor(id, ".zip"));
+                var installed = ReadPackage(archive);
+                if (!installed.Info.IsUnified || installed.Info.Id != id) return null;
+                using var parsed = JsonDocument.Parse(ReadFile(grant));
+                if (!GrantMatches(id, parsed.RootElement, installed, archive)) return null;
+                return new PluginGrantSummary(
+                    GrantNames(parsed.RootElement, "approvedProviders"),
+                    GrantNames(parsed.RootElement, "approvedCalls"),
+                    GrantNames(parsed.RootElement, "approvedDataAccess"));
+            }
+            catch (Exception exception) when (exception is IOException or InvalidDataException or JsonException) { return null; }
+        }
+
         private bool DeploymentMatches(string id, PluginPackage installed) =>
             ReadFile(InstallFile(id, ProtocolFile("manifest"))).AsSpan().SequenceEqual(installed.RawManifest)
             && ReadFile(InstallFile(id, EntryFile(installed.Info))).AsSpan().SequenceEqual(installed.Module);
@@ -762,28 +861,63 @@ namespace WhaleLauncher
             if (grant.ValueKind != JsonValueKind.Object) return false;
             bool Flag(string name, bool expected) => grant.TryGetProperty(name, out var value)
                 && value.ValueKind == (expected ? JsonValueKind.True : JsonValueKind.False);
-            return grant.TryGetProperty("level", out var level) && level.ValueKind == JsonValueKind.Number
+            if (!(grant.TryGetProperty("level", out var level) && level.ValueKind == JsonValueKind.Number
                 && level.TryGetInt32(out var grantedLevel) && grantedLevel == installed.Info.Level
                 && Flag("enabled", true) && Flag("fullAccess", installed.Info.RequiresFullAccess)
                 && Flag("nodeFullConfirmed", installed.Info.RequiresFullAccess)
-                && Flag("chatConfirmed", installed.Info.RequiresChatAccess)
-                && DataAccessMatches(grant, installed.Info)
+                && ApprovedAccessMatches(grant, installed.Info)
                 && Guid.TryParseExact(Text(grant, "epoch"), "D", out _)
                 && Text(grant, "packageHash") == Digest(archive)
                 && Text(grant, "manifestHash") == Digest(installed.RawManifest)
                 && Text(grant, "entryHash") == Digest(installed.Module)
-                && DeploymentMatches(id, installed);
+                && DeploymentMatches(id, installed))) return false;
+            var chat = installed.Info.Level == 3
+                && GrantNames(grant, "approvedProviders").Any(ChatContentProviders.Contains);
+            return Flag("chatConfirmed", chat);
         }
 
-        private static bool DataAccessMatches(JsonElement grant, PluginInfo info)
+        private static bool ApprovedAccessMatches(JsonElement grant, PluginInfo info)
         {
-            var expected = info.DataAccess ?? Array.Empty<string>();
-            if (!grant.TryGetProperty("approvedDataAccess", out var value) || value.ValueKind != JsonValueKind.Array) return expected.Length == 0;
-            var actual = value.EnumerateArray().Where(item => item.ValueKind == JsonValueKind.String).Select(item => item.GetString()).ToArray();
-            return actual.Length == expected.Length && expected.All(name => actual.Contains(name, StringComparer.Ordinal));
+            return GrantArraySubset(grant, "approvedProviders", info.Provides.Keys)
+                && GrantArraySubset(grant, "approvedCalls", info.Calls.Where(HostCallEnabled))
+                && GrantArraySubset(grant, "approvedDataAccess", info.DataAccess ?? Array.Empty<string>(),
+                    allowMissingWhenEmpty: true);
         }
 
-        internal void SetEnabled(string id, bool enabled, bool fullAccessApproved = false, bool chatAccessApproved = false)
+        private static bool GrantArraySubset(JsonElement grant, string name, IEnumerable<string> allowed,
+            bool allowMissingWhenEmpty = false)
+        {
+            if (!grant.TryGetProperty(name, out var value))
+                return allowMissingWhenEmpty && !allowed.Any();
+            if (value.ValueKind != JsonValueKind.Array) return false;
+            var allowedSet = new HashSet<string>(allowed, StringComparer.Ordinal);
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var item in value.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.String) return false;
+                var text = item.GetString();
+                if (!seen.Add(text) || !allowedSet.Contains(text)) return false;
+            }
+            return true;
+        }
+
+        private static string[] GrantNames(JsonElement grant, string name) =>
+            grant.GetProperty(name).EnumerateArray().Select(item => item.GetString()).ToArray();
+
+        private static string[] GrantSelection(IEnumerable<string> selected, IEnumerable<string> allowed, string label)
+        {
+            var values = selected?.ToArray();
+            if (values == null) throw new InvalidDataException($"{label}授权选择无效");
+            var allowedSet = new HashSet<string>(allowed, StringComparer.Ordinal);
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            if (values.Any(item => item == null || !seen.Add(item) || !allowedSet.Contains(item)))
+                throw new InvalidDataException($"{label}授权包含未声明、重复或不可用的项");
+            return values;
+        }
+
+        internal void SetEnabled(string id, bool enabled, bool fullAccessApproved = false, bool chatAccessApproved = false,
+            IEnumerable<string> approvedProviders = null, IEnumerable<string> approvedCalls = null,
+            IEnumerable<string> approvedDataAccess = null)
         {
             EnsureRoot();
             if (!enabled) { Revoke(id); return; }
@@ -801,15 +935,25 @@ namespace WhaleLauncher
                 WriteAtomically(FileFor(id, ".persona.json"), JsonSerializer.SerializeToUtf8Bytes(document));
                 return;
             }
-            if (package.Info.RequiresFullAccess && !fullAccessApproved)
-                throw new InvalidDataException("启动此插件需要明确确认完整系统权限");
-            if (package.Info.RequiresChatAccess && !chatAccessApproved)
-                throw new InvalidDataException("启动此插件需要明确确认聊天数据访问");
             if (package.Info.IsTheme)
                 throw new InvalidDataException("纯数据主题不需要授权，请在插件卡片启用");
+            var enabledCalls = package.Info.Calls.Where(HostCallEnabled).ToArray();
+            var selectedProviders = approvedProviders == null
+                ? package.Info.Provides.Keys.ToArray()
+                : GrantSelection(approvedProviders, package.Info.Provides.Keys, "provider");
+            var selectedCalls = approvedCalls == null
+                ? enabledCalls.Where(call => call != "message.sendCover@1").ToArray()
+                : GrantSelection(approvedCalls, enabledCalls, "call");
+            var selectedData = approvedDataAccess == null
+                ? package.Info.DataAccess ?? Array.Empty<string>()
+                : GrantSelection(approvedDataAccess, package.Info.DataAccess ?? Array.Empty<string>(), "dataAccess");
+            if (package.Info.RequiresFullAccess && !fullAccessApproved)
+                throw new InvalidDataException("启动此插件需要明确确认完整系统权限");
+            if (package.Info.Level == 3 && DeclaresChatContent(selectedProviders) && !chatAccessApproved)
+                throw new InvalidDataException("启动此插件需要明确确认聊天数据访问");
             if (!DeploymentMatches(id, package)) throw new InvalidDataException("已安装文件与原始插件包不一致，请重新安装");
             using var settings = ParseSettings(package.Info, MessageSettings(id));
-            SaveGrant(id, package, archive, settings.RootElement);
+            SaveGrant(id, package, archive, settings.RootElement, selectedProviders, selectedCalls, selectedData);
         }
 
         internal void Uninstall(string id)
@@ -848,9 +992,9 @@ namespace WhaleLauncher
                 throw new InvalidDataException("插件包签名无效，已拒绝安装");
             if (!Convert.ToHexString(SHA256.HashData(bytes)).Equals(listing.Sha256, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("插件包校验失败");
-            var info = ReadPackage(bytes).Info;
-            if (!SameListing(listing, info)) throw new InvalidDataException("插件清单与市场目录不一致");
-            Install(bytes, info);
+            var package = ReadPackage(bytes);
+            if (!SameListing(listing, package.Info)) throw new InvalidDataException("插件清单与市场目录不一致");
+            Install(bytes, package.Info);
         }
 
         /// <summary>
@@ -861,13 +1005,17 @@ namespace WhaleLauncher
         internal static bool SameListing(PluginInfo listing, PluginInfo info)
         {
             if (listing == null || info == null) return false;
-            var packaged = JsonSerializer.Serialize(info with { Display = null });
-            var catalog = JsonSerializer.Serialize(listing with
+            if (listing.LegacyApi != 0 && (listing.LegacyApi is < 1 or > 3 || info.Level != listing.LegacyApi))
+                return false;
+            var packaged = JsonSerializer.Serialize(info with { Display = null, LegacyApi = 0 });
+            var projected = listing with
             {
                 Download = info.Download, Sha256 = info.Sha256, DiscussionIssue = info.DiscussionIssue,
-                Signature = info.Signature, Display = null
-            });
-            return packaged == catalog;
+                Signature = info.Signature, Display = null, LegacyApi = 0
+            };
+            if (listing.LegacyApi != 0)
+                projected = projected with { ResultLabel = null, Hooks = null, Permissions = null };
+            return packaged == JsonSerializer.Serialize(projected);
         }
 
         internal bool InstallLocal(string file, Func<PluginInfo, PluginInfo, bool> confirm = null)
@@ -962,26 +1110,64 @@ namespace WhaleLauncher
                 throw new InvalidDataException("已安装的统一插件无效");
             using var value = ParseSettings(package.Info, settings);
             var grant = InstallFile(id, ProtocolFile("grant"));
+            var settingsFile = InstallFile(id, SettingsFilename);
             var wasEnabled = Enabled(id);
-            if (wasEnabled) File.Delete(grant);
-            WriteAtomically(InstallFile(id, SettingsFilename), Encoding.UTF8.GetBytes(settings));
-            if (wasEnabled) SaveGrant(id, package, archive, value.RootElement);
+            if (wasEnabled)
+            {
+                using var current = JsonDocument.Parse(ReadFile(grant));
+                if (!GrantMatches(id, current.RootElement, package, archive))
+                    throw new InvalidDataException("现有插件授权无效，已拒绝保存设置");
+                var grantJson = JsonNode.Parse(StrictUtf8.GetString(ReadFile(grant))) as JsonObject
+                    ?? throw new InvalidDataException("现有插件授权无效，已拒绝保存设置");
+                grantJson["settings"] = JsonNode.Parse(settings);
+                var previousSettings = File.Exists(settingsFile) ? ReadFile(settingsFile) : null;
+                var previousGrant = ReadFile(grant);
+                var grantUpdated = false;
+                try
+                {
+                    // 设置文件先写，grant 后写；任一步失败都回滚。回滚也失败时删除 grant，优先 fail closed。
+                    WriteAtomically(settingsFile, Encoding.UTF8.GetBytes(settings));
+                    WriteAtomically(grant, Encoding.UTF8.GetBytes(grantJson.ToJsonString()));
+                    grantUpdated = true;
+                }
+                catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+                {
+                    try
+                    {
+                        if (previousSettings == null) File.Delete(settingsFile);
+                        else WriteAtomically(settingsFile, previousSettings);
+                        if (grantUpdated) WriteAtomically(grant, previousGrant);
+                    }
+                    catch
+                    {
+                        if (grantUpdated) try { File.Delete(grant); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                    }
+                    throw new InvalidDataException("保存插件设置失败，未修改授权", failure);
+                }
+            }
+            else
+            {
+                // 停用态或损坏授权不保留旧 grant；保存设置绝不能静默补成授权。
+                if (File.Exists(grant)) File.Delete(grant);
+                WriteAtomically(settingsFile, Encoding.UTF8.GetBytes(settings));
+            }
         }
 
         internal static bool HostCallEnabled(string id) => Registry.GetProperty("calls").TryGetProperty(id, out var call)
             && call.TryGetProperty("enabled", out var enabled) && enabled.ValueKind == JsonValueKind.True;
 
-        private void SaveGrant(string id, PluginPackage package, byte[] archive, JsonElement settings)
+        private void SaveGrant(string id, PluginPackage package, byte[] archive, JsonElement settings,
+            string[] approvedProviders, string[] approvedCalls, string[] approvedDataAccess)
         {
             WriteAtomically(InstallFile(id, ProtocolFile("grant")), JsonSerializer.SerializeToUtf8Bytes(new
             {
                 enabled = true, level = package.Info.Level, fullAccess = package.Info.RequiresFullAccess,
-                nodeFullConfirmed = package.Info.RequiresFullAccess, chatConfirmed = package.Info.RequiresChatAccess,
-                approvedDataAccess = package.Info.DataAccess ?? Array.Empty<string>(),
+                nodeFullConfirmed = package.Info.RequiresFullAccess,
+                chatConfirmed = package.Info.Level == 3 && DeclaresChatContent(approvedProviders),
+                approvedDataAccess,
                 epoch = Guid.NewGuid().ToString("D"),
                 packageHash = Digest(archive), manifestHash = Digest(package.RawManifest), entryHash = Digest(package.Module),
-                approvedCalls = package.Info.Calls.Where(HostCallEnabled).ToArray(),
-                approvedProviders = package.Info.Provides.Keys.ToArray(), settings
+                approvedCalls, approvedProviders, settings
             }));
         }
 

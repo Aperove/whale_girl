@@ -56,6 +56,89 @@ function wasmOutput(text, namespace = 'whale_plugin') {
     ...section(3, [1, 1]), ...section(7, [1, 3, 114, 117, 110, 0, 1]), ...section(10, [1, body.length, ...body])]);
 }
 
+test('partial grants are valid subsets and only approved data access reaches the plugin', async t => {
+  const { runtime, install } = setup(t);
+  const provides = {
+    'tool.run@1': { mode: 'tool', scope: 'manual' },
+    'chat.reply@1': { mode: 'enhance', scope: 'all' },
+  };
+  install('partial', wasmOutput('{"text":"ok"}'), {
+    level: 3,
+    provides,
+    dataAccess: ['chat.history', 'model.prompt'],
+    grantFields: {
+      approvedProviders: ['chat.reply@1'],
+      approvedCalls: [],
+      approvedDataAccess: ['chat.history'],
+    },
+  });
+  const [flow] = runtime.installed();
+  assert.ok(flow, 'legal partial grant must load');
+  assert.deepEqual(Object.keys(flow.provides), ['chat.reply@1']);
+  assert.deepEqual(flow.dataAccess, ['chat.history']);
+
+  let payload;
+  t.mock.method(runtime, 'spawn', job => {
+    payload = job.payload;
+    runtime.finish(job, null, { text: 'ok' });
+  });
+  await runtime.invoke(flow, 'chat.reply@1', {
+    message: { text: 'example' },
+    text: 'draft',
+    history: [{ role: 'user', text: 'synthetic history' }],
+    system: 'synthetic system prompt',
+  });
+  assert.deepEqual(payload, {
+    message: { text: 'example' },
+    text: 'draft',
+    history: [{ role: 'user', text: 'synthetic history' }],
+  });
+});
+
+test('grant arrays reject non-arrays, duplicates, unknown names, and disabled calls', t => {
+  const { runtime, install } = setup(t);
+  const provides = {
+    'tool.run@1': { mode: 'tool', scope: 'manual' },
+    'chat.reply@1': { mode: 'enhance', scope: 'all' },
+  };
+  const calls = ['status.read@1', 'message.submit@1'];
+  const dataAccess = ['chat.history', 'model.prompt'];
+  const valid = {
+    approvedProviders: Object.keys(provides),
+    approvedCalls: ['status.read@1'],
+    approvedDataAccess: dataAccess,
+  };
+  const matrix = [
+    ['provider-not-array', { approvedProviders: 'tool.run@1' }],
+    ['provider-duplicate', { approvedProviders: ['tool.run@1', 'tool.run@1'] }],
+    ['provider-unknown', { approvedProviders: ['tool.run@1', 'not-declared@1'] }],
+    ['call-not-array', { approvedCalls: null }],
+    ['call-duplicate', { approvedCalls: ['status.read@1', 'status.read@1'] }],
+    ['call-unknown', { approvedCalls: ['status.read@1', 'not-declared@1'] }],
+    ['call-disabled', { approvedCalls: ['message.submit@1'] }],
+    ['data-not-array', { approvedDataAccess: 'chat.history' }],
+    ['data-duplicate', { approvedDataAccess: ['chat.history', 'chat.history'] }],
+    ['data-unknown', { approvedDataAccess: ['chat.history', 'not-declared'] }],
+  ];
+  for (const [id, grant] of matrix) {
+    install(id, echo, { provides, calls, dataAccess, grantFields: { ...valid, ...grant } });
+  }
+  assert.deepEqual(runtime.installed(), []);
+});
+
+test('legacy grants may omit approvedDataAccess only when dataAccess was not declared', t => {
+  const { runtime, install } = setup(t);
+  const chat = { 'chat.reply@1': { mode: 'enhance', scope: 'all' } };
+  install('legacy-no-data', echo, { grantFields: { approvedDataAccess: undefined } });
+  install('missing-declared-data', echo, {
+    provides: chat,
+    dataAccess: ['chat.history'],
+    grantFields: { approvedDataAccess: undefined },
+  });
+  assert.deepEqual(runtime.installed().map(flow => flow.id), ['legacy-no-data']);
+  assert.deepEqual(runtime.installed()[0].dataAccess, []);
+});
+
 test('restricted text and chat providers return their level-specific results', async t => {
   const { runtime, install } = setup(t);
   install('text', wasmOutput('你好'), { level: 2 });

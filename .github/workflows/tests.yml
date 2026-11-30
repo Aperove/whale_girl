@@ -9,7 +9,7 @@ name: tests
 # 「测试 / 分层 / 编译」，main 的必需检查引用的是它。
 on:
   push:
-    branches: [main, feature4]
+    branches: [main, feature4, 'feat/4.3']
   pull_request:
   workflow_dispatch:
 
@@ -117,6 +117,14 @@ jobs:
         if: always()
         shell: pwsh
         run: node scripts/test-tasks.js --task actionlint --report artifacts/test-tasks/actionlint.json
+
+      - name: workflow 静态检查（全部 actionlint）
+        if: always()
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem .github/workflows -Filter '*.yml' -File | Sort-Object Name | ForEach-Object FullName)
+          & $env:ACTIONLINT_PATH -ignore 'input "archive" is not defined' @files
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: 分层依赖（谁可以 require 谁）
         if: always()

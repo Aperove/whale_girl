@@ -48,6 +48,33 @@ function isLoopbackRequest(req) {
   return ip === '' || ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
 }
 
+/**
+ * 翻唱信任根属于宿主安装边界，不是普通用户设置。Node 4 级插件能直接
+ * loopback 调用，所以这里不能把“来自本机”当成管理员身份。
+ */
+function touchesHostManagedConfig(value, prefix = '') {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  for (const [key, child] of Object.entries(value)) {
+    const dotted = prefix ? `${prefix}.${key}` : key;
+    if (dotted === 'cover' || dotted === 'cover.dataRoot') return true;
+    if (touchesHostManagedConfig(child, dotted)) return true;
+  }
+  return false;
+}
+
+function isHostManagedConfigWrite(pathname, method, body) {
+  if (String(method || '').toUpperCase() !== 'POST') return false;
+  if (pathname === '/api/config') return touchesHostManagedConfig(body && body.patch);
+  if (pathname === '/api/config/reset') {
+    return Boolean(body && Array.isArray(body.paths)
+      && body.paths.some(path => {
+        const dotted = String(path == null ? '' : path).trim();
+        return dotted === 'cover' || dotted === 'cover.dataRoot';
+      }));
+  }
+  return false;
+}
+
 /** 远程写操作：必须显式打开 allowRemote，并且带一个非默认的 x-bot-token */
 function remoteAuthorized(req, runtime) {
   const allow = runtime.config.server && runtime.config.server.allowRemote === true;
@@ -106,4 +133,12 @@ function checkRequest(runtime, req, { pathname, method }) {
   return null;
 }
 
-module.exports = { isLoopbackRequest, remoteAuthorized, checkRequest, applySecurityHeaders, safeEqual };
+module.exports = {
+  isLoopbackRequest,
+  touchesHostManagedConfig,
+  isHostManagedConfigWrite,
+  remoteAuthorized,
+  checkRequest,
+  applySecurityHeaders,
+  safeEqual,
+};

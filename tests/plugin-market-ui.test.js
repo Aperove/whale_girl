@@ -42,7 +42,7 @@ test('本地安装提示来源和替换版本，启用须确认完整权限', ()
   assert.match(persona, /StartsWith\("market-", StringComparison\.Ordinal\)[\s\S]*AppDialog\.Confirm\([\s\S]*\) return;\s+var res/);
 });
 
-test('启用确认列出即将写入授权记录的聊天数据和付费宿主调用', () => {
+test('启用确认和详情权限区展示实际将写入的授权集合', () => {
   const page = read('launcher/Views/PluginMarketPage.xaml.cs');
   const market = read('launcher/PluginMarket.cs');
   // 页面接线用源码断言；C# 市场回归单独检查真实授权记录。
@@ -52,9 +52,17 @@ test('启用确认列出即将写入授权记录的聊天数据和付费宿主�
   assert.match(page, /"model\.prompt"\s*=>\s*"[^"\r\n]*本轮系统提示词/);
   assert.match(page, /"search\.query@1"\s*=>\s*"[^"\r\n]*费用/);
   assert.match(page, /"model\.complete@1"\s*=>\s*"[^"\r\n]*计费/);
+  assert.match(page, /"message\.sendCover@1"\s*=>\s*"[^"\r\n]*独立授权/);
+  assert.match(page, /未识别的宿主能力[^"\r\n]*外部副作用/);
   assert.match(page, /info\.DataAccess/);
-  assert.match(market, /approvedDataAccess = package\.Info\.DataAccess/);
-  assert.match(market, /approvedCalls = package\.Info\.Calls\.Where\(HostCallEnabled\)/);
+  assert.match(page, /Tag = "provider:"/);
+  assert.match(page, /Tag = "call:"/);
+  assert.match(page, /Tag = "data:"/);
+  assert.match(page, /selected\?\.Providers, selected\?\.Calls, selected\?\.DataAccess/);
+  assert.match(market, /GrantSelection\(approvedProviders/);
+  assert.match(market, /GrantSelection\(approvedCalls/);
+  assert.match(market, /GrantSelection\(approvedDataAccess/);
+  assert.doesNotMatch(market, /approvedDataAccess = package\.Info\.DataAccess/);
 });
 
 test('市场签名暂时隐藏，验签代码、公钥和签名工具保留', () => {
@@ -75,16 +83,20 @@ test('市场签名暂时隐藏，验签代码、公钥和签名工具保留', ()
   assert.doesNotMatch(page, /来源：市场目录（已签名）|来源：未签名目录/);
 });
 
-test('市场目录下载与解析独立于本地安装生命周期，旧可执行目录不再分发', () => {
+test('市场目录只增量读取可映射的旧 Wasm 目录，不读取旧 Api4', () => {
   const catalog = read('launcher/PluginCatalog.cs');
   const market = read('launcher/PluginMarket.cs');
   assert.match(catalog, /PersonaCatalogUrl/);
   assert.match(catalog, /index-personas\.json/);
   assert.match(catalog, /ParseSignedCatalog/);
   assert.match(catalog, /DownloadCandidates/);
-  // 新协议还没有远端 index-v5；不读取旧 Api 1-4 可执行目录，避免误装旧插件。
+  // Api 1–3 只作为旧 Wasm 候选目录，解析后必须映射成 v5；Api4 旧 Node 不进入 4.3 市场。
   assert.doesNotMatch(catalog, /index-v4\.json/);
-  assert.doesNotMatch(catalog, /index-v3\.json/);
+  assert.match(catalog, /index\.json/);
+  assert.match(catalog, /index-v2\.json/);
+  assert.match(catalog, /index-v3\.json/);
+  assert.match(catalog, /ParseLegacyCatalog/);
+  assert.match(catalog, /PluginMarket\.MapLegacyCatalog/);
   assert.match(market, /PluginCatalog\.DownloadAsync/);
   assert.doesNotMatch(market, /CatalogAsync|FeedbackAsync|DownloadCandidates|ParseSignedCatalog/);
 });

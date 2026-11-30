@@ -12,6 +12,7 @@ const path = require('node:path');
 const { loadConfig } = require('../src/infra/config');
 const { validate, checkValue, formatErrors } = require('../src/infra/configSchema');
 const { applyConfigPatch } = require('../src/infra/configPatch');
+const configRoute = require('../src/http/routes/config');
 
 function makeRuntime(configPatch = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'whale-schema-'));
@@ -29,6 +30,21 @@ test('默认配置没有校验错误', () => {
   const { runtime, cleanup } = makeRuntime();
   assert.deepEqual(validate(runtime.config), []);
   cleanup();
+});
+
+test('cover.dataRoot 只接受空值或宿主绝对路径', () => {
+  const { runtime, cleanup } = makeRuntime({ cover: { dataRoot: 'relative/cover' } });
+  const errors = validate(runtime.config);
+  assert.equal(errors.length, 1);
+  assert.equal(errors[0].path, 'cover.dataRoot');
+  assert.match(errors[0].message, /绝对路径/);
+  cleanup();
+});
+
+test('cover.dataRoot 远程配置保护能识别点号路径和嵌套对象', () => {
+  assert.equal(configRoute.touchesCoverRoot({ 'cover.dataRoot': 'C:\\x' }), true);
+  assert.equal(configRoute.touchesCoverRoot({ cover: { dataRoot: 'C:\\x' } }), true);
+  assert.equal(configRoute.touchesCoverRoot({ group: { requireAt: false } }), false);
 });
 
 test('越界的数字会被指出来，并带上字段路径', () => {

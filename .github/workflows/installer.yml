@@ -37,6 +37,7 @@ on:
   # 被 paths 挡掉的工作流会让检查一直停在「预期检查」，PR 永远合不了。
   # 会不会真打包仍由 version-gate 按版本号判定：补丁版 PR 的 installer 任务
   # 被 if 跳过，跳过的必需检查算通过，不会白跑十几分钟。
+  # feat/4.3（4.3.0）合向 main（4.2.x）时次版本升高，会完整构建安装包。
   pull_request:
 
 permissions:
@@ -85,9 +86,9 @@ jobs:
             base_minor=${base_ver#*.}; base_minor=${base_minor%%.*}
             head_major=${head_ver%%.*}
             head_minor=${head_ver#*.}; head_minor=${head_minor%%.*}
-            # 只有第二位版本号增加（新增功能）才构建安装包；
-            # 补丁和四位热修只跑测试，不重新出包。
-            if [ "$head_major" -gt "$base_major" ] || [ "$head_minor" -gt "$base_minor" ] || { [ "$head_ver" = "4.1.2" ] && [ "$base_ver" = "4.1.1" ]; }; then
+            # 主版本或次版本高于 base 时构建安装包；同一 major.minor 下的补丁只跑测试。
+            # 4.3.0 -> 4.2.x 走完整打包，保留 4.1.1 -> 4.1.2 的历史兼容例外。
+            if [ "$head_major" -gt "$base_major" ] || { [ "$head_major" -eq "$base_major" ] && [ "$head_minor" -gt "$base_minor" ]; } || { [ "$head_ver" = "4.1.2" ] && [ "$base_ver" = "4.1.1" ]; }; then
               build=true
             else
               build=false
@@ -99,7 +100,7 @@ jobs:
   installer:
     name: 构建安装包
     needs: version-gate
-    # tag / 手动触发 / test/** 仍由 version-gate 输出 true；PR 只在次版本增加时构建。
+    # tag / 手动触发 / test/** 仍由 version-gate 输出 true；PR 只在主/次版本升高时构建。
     if: needs.version-gate.outputs.build == 'true'
     runs-on: windows-2022
     timeout-minutes: 90

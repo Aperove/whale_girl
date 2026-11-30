@@ -35,7 +35,7 @@ const ACTIVE = new Set(['pending', 'retrying', 'sending']);
 const DONE = new Set(['done', 'failed', 'expired', 'cancelled', 'unconfirmed']);
 
 function countsTowardReminderQuota(item) {
-  return item.kind !== 'diary' && item.kind !== 'plugin';
+  return item.kind !== 'diary' && (item.kind !== 'plugin' || item.delivery === 'cover');
 }
 
 function occupiesReminderQuota(item, today, tz) {
@@ -224,11 +224,24 @@ class ReminderService {
    */
   enqueueNow({ wxid, name = '', chatType = 'private', text, kind = 'diary',
     pluginId, pluginHash, pluginEpoch, pluginAuthRevision, pluginCall, pluginCalls,
-    delivery = 'text' } = {}) {
+    delivery = 'text', coverId, coverArtifact, coverSha256, coverSize,
+    idempotencyKey } = {}) {
     const chatId = clean(wxid, 120);
     const what = String(text == null ? '' : text).replace(/\u0000/g, '').trim().slice(0, 20000);
     if (!chatId) throw Object.assign(new Error('缺少会话'), { statusCode: 400 });
     if (!what) throw Object.assign(new Error('没有要发送的内容'), { statusCode: 400 });
+    const normalizedDelivery = delivery === 'cover' ? 'cover' : delivery === 'voice' ? 'voice' : 'text';
+    if (normalizedDelivery === 'cover') {
+      if (!coverId || !coverArtifact || !/^[a-f0-9]{64}$/i.test(String(coverSha256 || ''))
+        || !Number.isInteger(Number(coverSize)) || Number(coverSize) < 44) {
+        throw Object.assign(new Error('翻唱音频描述不完整'), { statusCode: 400 });
+      }
+      const duplicate = idempotencyKey
+        ? this.items.find((it) => it.idempotencyKey === String(idempotencyKey).slice(0, 128)
+          && ['pending', 'retrying', 'sending', 'done', 'unconfirmed'].includes(it.status))
+        : null;
+      if (duplicate) return { ...duplicate, deduplicated: true };
+    }
     if (this.items.filter((it) => ACTIVE.has(it.status)).length >= MAX_TOTAL) {
       throw Object.assign(new Error('发送队列太满了，请稍后再试'), { statusCode: 429 });
     }
@@ -252,7 +265,16 @@ class ReminderService {
     if (pluginId) {
       Object.assign(item, { pluginId, pluginHash, pluginEpoch, pluginAuthRevision, pluginCall });
       item.pluginCalls = Array.isArray(pluginCalls) ? pluginCalls.slice(0, 64) : [];
-      item.delivery = delivery === 'voice' ? 'voice' : 'text';
+      item.delivery = normalizedDelivery;
+    }
+    if (normalizedDelivery === 'cover') {
+      Object.assign(item, {
+        coverId: String(coverId).slice(0, 80),
+        coverArtifact: String(coverArtifact).slice(0, 1000),
+        coverSha256: String(coverSha256).toLowerCase(),
+        coverSize: Number(coverSize),
+        idempotencyKey: idempotencyKey ? String(idempotencyKey).slice(0, 128) : '',
+      });
     }
     if (isPluginReminderTask(item) && !pluginTaskAllowed(this, item)) {
       throw Object.assign(new Error('插件授权已撤回'), { statusCode: 403 });

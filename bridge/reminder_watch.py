@@ -103,8 +103,16 @@ def _accepts_cancelled(callback):
                for parameter in parameters.values())
 
 
+def _cover_delivery_args(item):
+    """Queue data cannot authorize a filesystem root; callback resolves host config."""
+    return (
+        item.get('coverId'), item.get('coverArtifact'), item.get('coverSha256'),
+        item.get('coverSize'),
+    )
+
+
 def start_reminder_watch(*, http, base, token, send_text, send_at, log,
-                         send_voice=None, display_name=None):
+                         send_voice=None, send_cover=None, display_name=None):
     """连接实际桥接发送通道；所有 HTTP 回应都必须成功才能继续。"""
     api = KernelApi(http, base, token)
 
@@ -133,6 +141,15 @@ def start_reminder_watch(*, http, base, token, send_text, send_at, log,
                 callback_kwargs = {'cancelled': cancel_check} if _accepts_cancelled(send_voice) else {}
                 return _owned_reminder_send(send_voice, (text, name, wxid), wxid, text,
                                             cancelled=cancel_check, callback_kwargs=callback_kwargs)
+            if item.get('delivery') == 'cover':
+                if send_cover is None:
+                    raise RuntimeError('翻唱原音频通道未装配')
+                args = (*_cover_delivery_args(item), name, wxid)
+                callback_kwargs = {'cancelled': cancel_check} if _accepts_cancelled(send_cover) else {}
+                return _owned_reminder_send(send_cover, args, wxid, text,
+                                            cancelled=cancel_check, callback_kwargs=callback_kwargs)
+        if item.get('delivery') == 'cover':
+            raise RuntimeError('翻唱原音频任务缺少插件授权来源')
         member = str(item.get("atName") or "").strip()
         if item.get("chatType") == "group" and member:
             return _owned_reminder_send(send_at, (member, text, name, wxid), wxid, text,
