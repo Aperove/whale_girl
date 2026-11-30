@@ -12,6 +12,7 @@ const { tagName, textMeta } = require('../infra/privacy');
  * 发消息：POST {gateway.outboundUrl}  JSON:
  *   { platform, chat_id, chat_type, text, bubbles, reply_to, bot }
  */
+const { randomUUID } = require('node:crypto');
 const http = require('node:http');
 const https = require('node:https');
 const { URL } = require('node:url');
@@ -223,6 +224,7 @@ class Gateway {
         `[${this.platform}] 收到 ${msg.chatType === 'group' ? '群' : '私聊'}消息 sender=${tagName(msg.senderName)} ${textMeta(msg.text)}`
       );
     const localWechat = local && this.platform === 'wechat';
+    const started = Date.now();
     // 每轮一个取消源：超时只是「叫停这一轮」，不会改动消息内容或回复结构；
     // 下游（Bot.handle → decide → 能力调用）按同一个 signal 协作式退出。
     // timeoutMs=0 表示不限，此时不建 timer，只把 signal 交下去（仍然可被外部取消）。
@@ -247,6 +249,14 @@ class Gateway {
     } finally {
       // 正常完成 / 抛错 / 调用方断开都要清掉：泄漏的 timer 会一直攥着 AbortController。
       if (timer) { clearTimeout(timer); timer = null; }
+    }
+    if (localWechat && typeof payload?.diagnosticFlowId === 'string' && /^[a-f0-9]{32}$/.test(payload.diagnosticFlowId)) {
+      const status = result.error ? 'failed' : result.action === 'reply' ? 'ready' : 'skipped';
+      const code = { failed: 'KERNEL_REPLY_ERROR', ready: 'KERNEL_REPLY_READY', skipped: 'KERNEL_NO_TEXT_REPLY' }[status];
+      this.logger?.info?.('[agent_diag] ' + JSON.stringify({
+        eventId: randomUUID().replaceAll('-', ''), flowId: payload.diagnosticFlowId, at: new Date().toISOString(),
+        component: 'kernel', subject: 'reply', stage: 'generate', status, code, durationMs: Math.max(0, Date.now() - started),
+      }));
     }
     this.logger?.debug?.(`[${this.platform}] event=gateway.result action=${result.action || '-'} reason=${result.reason || '-'} bubbles=${(result.bubbles || []).length}`);
     // 拍一拍：只有本地微信桥接能执行 UIA 右键头像；外部 outboundUrl 网关不支持。

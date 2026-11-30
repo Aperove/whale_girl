@@ -50,7 +50,7 @@ function setup(t) {
     fs.writeFileSync(path.join(directory, 'plugin.js'), javascript);
     fs.writeFileSync(path.join(directory, 'grant.json'), JSON.stringify({ epoch: randomUUID(),
       packageHash: sha256(raw + javascript), manifestHash: sha256(raw), entryHash: sha256(javascript),
-      enabled: true, level: 4, fullAccess: true, nodeFullConfirmed: true, chatConfirmed: true,
+      enabled: true, level: 4, fullAccess: true, nodeFullConfirmed: true, chatConfirmed: false,
       approvedCalls: [], approvedProviders: Object.keys(provides), approvedDataAccess: dataAccess,
       settings: {} }));
     return directory;

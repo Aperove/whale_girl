@@ -120,7 +120,7 @@ test('安装期 Runtime 读取同一份清单时也拒绝 api3 映射不到的 p
       manifestHash: crypto.createHash('sha256').update(raw).digest('hex'),
       entryHash: crypto.createHash('sha256').update(payload).digest('hex'),
       approvedProviders: Object.keys(provides), approvedCalls: [], approvedDataAccess: [],
-      settings: {}, fullAccess: false, nodeFullConfirmed: false, chatConfirmed: true,
+      settings: {}, fullAccess: false, nodeFullConfirmed: false, chatConfirmed: Object.keys(provides).some(name => name.startsWith('chat.')),
     }));
   };
   const chat = { 'chat.reply@1': { mode: 'enhance', scope: 'all' } };

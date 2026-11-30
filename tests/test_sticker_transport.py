@@ -711,6 +711,7 @@ class BridgeContractTest(unittest.TestCase):
         restore = Mock()
         scope = bridge_functions({'with_window_on_top'}, {
             'STICKER_TEST_ON': True, 'BACKGROUND_SEND': True,
+            'MOMENTS_FORCE_FOREGROUND': False,
             'force_send_foreground': foreground,
             'snapshot_win_state': lambda: 'snapshot', 'restore_win_state': restore,
         })

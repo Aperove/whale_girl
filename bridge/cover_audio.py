@@ -212,7 +212,7 @@ def _private_job_directory(root):
 def verify_private_audio(path_value, directory, expected_sha256, expected_size, cancelled=None):
     """Re-hash the copied WAV after the job handoff and before playback."""
     trusted = _artifact_path(directory, os.path.basename(path_value))
-    if os.path.normcase(os.path.normpath(trusted)) != os.path.normcase(os.path.normpath(path_value)):
+    if os.path.normcase(os.path.normpath(trusted)) != os.path.normcase(os.path.realpath(path_value)):
         raise ValueError("cover_job_unsafe")
     expected_sha256 = str(expected_sha256 or "").lower()
     expected_size = int(expected_size)

@@ -93,7 +93,7 @@ ${Object.keys(provides).map(name => `  '${name}': async input => { note(); ${bod
   fs.writeFileSync(path.join(directory, 'grant.json'), JSON.stringify({
     epoch: randomUUID(), packageHash: sha256(raw + source),
     manifestHash: sha256(raw), entryHash: sha256(source), enabled: true, level: 4,
-    fullAccess: true, nodeFullConfirmed: true, chatConfirmed: true,
+    fullAccess: true, nodeFullConfirmed: true, chatConfirmed: false,
     approvedCalls: [], approvedProviders: Object.keys(provides), approvedDataAccess: [],
     settings: {},
   }));

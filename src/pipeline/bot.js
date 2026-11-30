@@ -58,7 +58,7 @@ const SEPARATE_REPLY_RE = /(?:^|[，。！？\s])(?:请|麻烦|能不能|可以|
 
 // 主人私聊问起朋友圈时才注入快照；普通聊天和群聊都不带，避免第三方内容乱入。
 // 私聊「拍拍我」：只有整句就是这个请求才直接回拍，避免误伤正常聊天。
-const PAT_COMMAND_RE = /^(?:快|来|给我|再)?\s*(?:拍一拍|拍拍|拍|戳一戳|戳戳)\s*我(?:一下|一下下|嘛|呗|吧|呀|啊)?[\s。！!？?~～]*$/u;
+const PAT_COMMAND_RE = /^(?:请\s*)?(?:你(?:能不能|可不可以|也可以|能|可以)?\s*)?(?:快|来|给我|再)?\s*(?:拍一拍|拍拍|拍|戳一戳|戳戳)\s*(?:我(?:一下下?)?|一下下?我)(?:可以吗|好吗|吗|嘛|呗|吧|呀|啊)?[\s。！!？?~～]*$/u;
 // 拍一拍回执最多等多久：桥接的硬截止是 9 秒，30 秒还没回执就当「没拍到」把额度还回去。
 const PAT_ACK_WAIT_MS = 30000;
 
@@ -233,13 +233,29 @@ class Bot {
     const text = String((clean && clean.text) || '').trim();
     if (!text || text.length > 120) return null;
 
-    // 取消 / 查看：只处理「取消提醒」「提醒列表」这种整句
-    if (/^(?:取消|删除|清空)(?:所有|全部)?提醒[。.!！~～]*$/.test(text)) {
+    // 批量确认锁定请求时的提醒，避免把随后新建的提醒一起取消。
+    const cancelAll = /^(?:取消|删除|清空)(?:所有|全部)提醒[。.!！~～]*$/.test(text);
+    const confirmAll = /^确认取消全部提醒[。.!！~～]*$/.test(text);
+    if (cancelAll || confirmAll) {
       if (isGroup && !isVerifiedOwner(this.config, msg)) {
         return { action: 'reply', key, msg, atMe, canned: '群里的提醒统一由已绑定 ID 的主人取消，避免误删其他人的提醒。', reason: 'not_owner' };
       }
-      const pending = await pendingFor(msg.chatId);
-      if (!pending.length) return { action: 'reply', key, msg, atMe, canned: '这个会话没有待发的提醒。', reason: 'reminder_cancel' };
+      const requests = this._reminderCancelConfirmations ??= new Map();
+      const requestKey = JSON.stringify([key, msg.senderId]);
+      const nowMs = Number(now);
+      for (const [id, request] of requests) if (request.expires <= nowMs) requests.delete(id);
+      let pending = await pendingFor(msg.chatId);
+      if (cancelAll) {
+        requests.delete(requestKey);
+        if (!pending.length) return { action: 'reply', key, msg, atMe, canned: '这个会话没有待发的提醒。', reason: 'reminder_cancel' };
+        requests.set(requestKey, { expires: nowMs + 60000, ids: new Set(pending.map(item => item.id)) });
+        if (requests.size > 100) requests.delete(requests.keys().next().value);
+        return { action: 'reply', key, msg, atMe, canned: `将取消当前的 ${pending.length} 条待发提醒。请在一分钟内回复「确认取消全部提醒」。`, reason: 'reminder_cancel_confirm' };
+      }
+      const request = requests.get(requestKey);
+      requests.delete(requestKey);
+      if (!request) return { action: 'reply', key, msg, atMe, canned: '没有待确认的批量取消。请先发「取消全部提醒」。', reason: 'reminder_cancel' };
+      pending = pending.filter(item => request.ids.has(item.id));
       let cancelled = 0;
       for (const item of pending) {
         // 写能力自己有时限；它失败（超时/池满）只影响这一条，不能把整轮「取消提醒」判成异常。
@@ -257,13 +273,20 @@ class Bot {
       if (isGroup && !isVerifiedOwner(this.config, msg)) {
         return { action: 'reply', key, msg, atMe, canned: '群里的提醒统一由已绑定 ID 的主人取消，避免误删其他人的提醒。', reason: 'not_owner' };
       }
-      const result = service.cancelMatching(msg.chatId, cancellation);
+      const result = service.matchCancellation(msg.chatId, cancellation, await pendingFor(msg.chatId));
       if (result.ambiguous) {
         const lines = result.candidates.slice(0, 5).map((it) => `${reminderCore.describeWhen(new Date(it.dueAt), now, tz)} ${it.text}`);
         return { action: 'reply', key, msg, atMe, canned: '我找到多条提醒，请说清楚要取消哪一条：' + lines.join('；'), reason: 'reminder_cancel_ambiguous' };
       }
-      if (!result.cancelled) return { action: 'reply', key, msg, atMe, canned: '没有找到对应的待发提醒。', reason: 'reminder_cancel' };
-      return { action: 'reply', key, msg, atMe, canned: `已经取消 ${result.cancelled} 条提醒。`, reason: 'reminder_cancel' };
+      let cancelled = 0;
+      for (const item of result.candidates) {
+        let out = null;
+        try { out = await feature('reminders.cancel@1', { id: item.id }, writeOptions()); }
+        catch { /* 宿主准入失败时仍取消本地同一条提醒 */ }
+        if (out ? out.ok : service.cancel(item.id).ok) cancelled += 1;
+      }
+      if (!cancelled) return { action: 'reply', key, msg, atMe, canned: '没有找到可取消的待发提醒，正在发送的提醒无法保证撤回。', reason: 'reminder_cancel' };
+      return { action: 'reply', key, msg, atMe, canned: `已经取消 ${cancelled} 条提醒。`, reason: 'reminder_cancel' };
     }
     if (/^(?:提醒列表|我的提醒|有哪些提醒)[。.!！~～?？]*$/.test(text)) {
       const pending = await pendingFor(msg.chatId);
@@ -442,7 +465,7 @@ class Bot {
         rec.last = Number(pending.prevLast || 0);
       }
     }
-    this.notePatEvent(pending, ok ? 'confirmed' : 'failed', reason, now);
+    this.notePatEvent(pending, ok ? 'submitted' : 'failed', reason, now);
     return true;
   }
 

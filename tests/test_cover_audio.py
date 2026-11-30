@@ -5,7 +5,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'bridge'))
@@ -72,7 +72,7 @@ class CoverAudioTests(unittest.TestCase):
             (root / 'work' / 'order').mkdir(parents=True)
             wav_file = root / 'work' / 'order' / 'cover.wav'
             wav_file.write_bytes(wav())
-            self.assertEqual(cover._artifact_path(str(root), 'work/order/cover.wav'), str(wav_file))
+            self.assertEqual(cover._artifact_path(str(root), 'work/order/cover.wav'), str(wav_file.resolve()))
             for value in ('../source.wav', str(wav_file), 'work//order/cover.wav', 'work/./order/cover.wav'):
                 with self.subTest(value=value):
                     with self.assertRaises(ValueError):
@@ -131,6 +131,25 @@ class CoverAudioTests(unittest.TestCase):
             audio.write_bytes(data[:-1] + b'!')
             with self.assertRaisesRegex(ValueError, 'cover_hash_mismatch'):
                 cover.verify_private_audio(audio, jobs, digest, len(data))
+
+    def test_private_audio_accepts_canonical_directory_alias(self):
+        with tempfile.TemporaryDirectory() as root:
+            jobs = Path(root) / 'voice-send-jobs'
+            jobs.mkdir()
+            audio = jobs / ('a' * 32 + '.wav')
+            data = wav()
+            audio.write_bytes(data)
+            alias = str(Path(root) / 'VOICE~1' / audio.name)
+            canonical = str(audio.resolve())
+            realpath = os.path.realpath
+
+            # Windows TEMP may use an 8.3 directory alias while validation returns its long name.
+            def resolve_alias(value, *args, **kwargs):
+                return canonical if str(value) == alias else realpath(value, *args, **kwargs)
+
+            with patch.object(cover.os.path, 'realpath', side_effect=resolve_alias):
+                self.assertEqual(cover.verify_private_audio(
+                    alias, jobs, hashlib.sha256(data).hexdigest(), len(data)), len(data))
 
     def test_reminder_queue_root_is_never_forwarded(self):
         args = reminder._cover_delivery_args({

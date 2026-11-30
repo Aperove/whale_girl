@@ -159,7 +159,7 @@ test('4 级 dataAccess 运行时：声明 model.prompt 拿到 system，未声明
       manifestHash: crypto.createHash('sha256').update(manifest).digest('hex'),
       entryHash: crypto.createHash('sha256').update(payload).digest('hex'),
       approvedProviders: ['chat.prompt@1'], approvedCalls: [], approvedDataAccess: dataAccess,
-      settings: {}, fullAccess: true, nodeFullConfirmed: true,
+      settings: {}, fullAccess: true, nodeFullConfirmed: true, chatConfirmed: false,
     }));
     return path.join(dir);
   };

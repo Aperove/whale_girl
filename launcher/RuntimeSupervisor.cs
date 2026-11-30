@@ -329,6 +329,12 @@ namespace WhaleLauncher
             finally { _configurationWrites.Release(); }
         }
 
+        internal async Task FlushConfigurationWritesAsync()
+        {
+            await _configurationWrites.WaitAsync();
+            _configurationWrites.Release();
+        }
+
         internal bool MemoryMigrationRunning { get; private set; }
         private bool _memoryMigrationExitUnconfirmed;
 

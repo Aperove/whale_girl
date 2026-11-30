@@ -208,7 +208,7 @@ test('写能力超时只影响那一条取消，不把 capability_timeout 冒到
 
   // 宿主写失败后必须退回本地取消：提醒真的没了，话术照实计 1 条。
   assert.equal(reply.reason, 'reminder_cancel');
-  assert.match(reply.canned, /取消了 1 条提醒/);
+  assert.match(reply.canned, /已经取消 1 条提醒/);
   assert.equal(bot.reminders.pendingFor('wxid_a').length, 0);
 });
 

@@ -7,6 +7,7 @@
 
 | # | 现象 | 根因 | 修复 | 版本 | 回归测试 |
 | --- | --- | --- | --- | --- | --- |
+| 136 | 公众号分享卡片能收到，但鲸鲸读不到正文 | 卡片 XML 转义了查询参数分隔符，正文匹配依赖后续页面布局，部分页面也超过通用大小上限 | 解码 URL，按 div 层级取正文，为公众号地址设置单独上限 | 4.2.2 | `tests/links.test.js`、`tests/test_refactor_t14_upstream_guards.py` |
 | 135 | 拍一拍回执分散在路由与 Bot 直连中，后续容易误把回执能力开放给插件 | 回执没有登记为稳定宿主能力，插件白名单与作者工具缺少“宿主专用”边界 | 新增 `pat.ack@1` 宿主内部写能力，路由继续校验本机 + 桥接 token，空回执单号仍返回 `settled:false`；4 级 `calls` 白名单不收录，清单声明会被协议校验拒绝 | 4.3.0 | `tests/pat-ack.test.js` |
 | 134 | 插件输出的 `[[pat]]`、表情包或静默标记会被当宿主动作执行，甚至占用拍一拍额度 | 插件生成/改写和宿主模型共用同一套 finalize 标记，没有区分来源 | 宿主先保存模型动作并只把净正文交给插件；插件 generate/reply/handle/before_send 的输出统一清掉动作标记，不触发拍一拍、表情包、静默或额度；builtin 回退和宿主模型原有动作保留 | 4.3.0 | `tests/plugin-chat-hooks.test.js` |
 | 133 | 非本地 dryRun 也被记录为已发送，插件观察者无法区分“没交付”和“已交回桥接” | `chat.dispatched@1` 只看 `outbound.ok`，没排除未携带本地 handoff 的 dryRun | `sent` 要求非本地 dryRun 明确排除；本地 handoff 可记为已提交，但文档仍明确不代表微信已送达 | 4.3.0 | `tests/plugin-task-authorization.test.js`、`tests/plugin-chat-hooks.test.js` |

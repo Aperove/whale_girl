@@ -24,7 +24,7 @@ function installPlugin(root, { id = 'word-count', source, manifest: extra = {} }
   fs.writeFileSync(path.join(directory, 'plugin.json'), manifest);
   fs.writeFileSync(path.join(directory, 'plugin.js'), entry);
   fs.writeFileSync(path.join(directory, 'grant.json'), JSON.stringify({
-    enabled: true, level: 4, fullAccess: true, nodeFullConfirmed: true, epoch: crypto.randomUUID(),
+    enabled: true, level: 4, fullAccess: true, nodeFullConfirmed: true, chatConfirmed: false, epoch: crypto.randomUUID(),
     packageHash: sha(manifest), manifestHash: sha(manifest), entryHash: sha(entry),
     approvedProviders: Object.keys(JSON.parse(manifest).provides),
     approvedCalls: JSON.parse(manifest).calls, settings: {},
