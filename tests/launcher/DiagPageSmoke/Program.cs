@@ -8,6 +8,8 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
+using System.Windows.Markup;
+using System.Xml.Linq;
 using WhaleLauncher;
 using WhaleLauncher.Views;
 
@@ -25,16 +27,43 @@ internal static class Program
             return;
         }
 
-        Console.WriteLine("诊断页 smoke：版本超时");
-        CheckVersionTimeout();
+        var elapsed = Stopwatch.StartNew();
+        // 独立线程计时，Dispatcher 被模态窗口或同步回调阻塞时也必须失败退出。
+        using var watchdog = new Timer(_ =>
+        {
+            Console.Error.WriteLine($"诊断页 smoke：总超时（{elapsed.Elapsed.TotalSeconds:F1}s），强制失败退出");
+            Environment.Exit(124);
+        }, null, TimeSpan.FromSeconds(45), Timeout.InfiniteTimeSpan);
+        try
+        {
+            Console.WriteLine("诊断页 smoke：版本超时");
+            CheckVersionTimeout();
 
-        Console.WriteLine("诊断页 smoke：页面运行时");
-        var app = new App();
-        app.InitializeComponent();
-        app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
-        CheckDiagPageRuntime();
-        app.Shutdown();
-        Console.WriteLine("诊断页运行时检查通过");
+            Console.WriteLine("诊断页 smoke：页面运行时（纯 Application）");
+            var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            app.DispatcherUnhandledException += (_, e) =>
+            {
+                Console.Error.WriteLine("诊断页 smoke：Dispatcher 异常：" + e.Exception);
+                Environment.Exit(1);
+            };
+            // 只解析真实应用的资源，不能实例化 App，否则首个消息泵可能进入生产 OnStartup。
+            using var resource = typeof(Program).Assembly.GetManifestResourceStream("SmokeAppResources.xaml");
+            Require(resource != null, "缺少诊断页应用资源");
+            var document = XDocument.Load(resource);
+            XNamespace presentation = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
+            var dictionary = new XElement(presentation + "ResourceDictionary",
+                document.Root.Attributes().Where(x => x.IsNamespaceDeclaration),
+                document.Root.Element(presentation + "Application.Resources").Elements());
+            app.Resources = (ResourceDictionary)XamlReader.Parse(dictionary.ToString());
+            CheckDiagPageRuntime();
+            app.Shutdown();
+            Console.WriteLine($"诊断页运行时检查通过（{elapsed.Elapsed.TotalSeconds:F2}s）");
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine("诊断页 smoke：失败：" + ex);
+            Environment.ExitCode = 1;
+        }
     }
 
     private static void CheckVersionTimeout()

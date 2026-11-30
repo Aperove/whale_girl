@@ -5,6 +5,7 @@
     <UseWPF>true</UseWPF>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="../../../launcher/App.xaml" LogicalName="SmokeAppResources.xaml" />
     <ProjectReference Include="../../../launcher/WhaleLauncher.csproj" />
   </ItemGroup>
 </Project>
