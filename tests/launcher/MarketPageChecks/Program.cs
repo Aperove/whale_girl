@@ -2,8 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
+using System.Text;
+using System.Text.Json;
+using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -29,6 +33,8 @@ internal static class Program
     private static DockPanel _listPanel;
     private static DockPanel _detailPanel;
     private static ScrollViewer _marketScroll;
+    private static object _market;
+    private static string _baseDir;
 
     [STAThread]
     private static int Main()
@@ -49,6 +55,7 @@ internal static class Program
             EmojiDescription();
             CardClickExcludesButtons();
             BackRestoresScroll();
+            DetailPermissionChoicesDriveEnableAndSettings();
         }
         catch (Exception ex)
         {
@@ -67,11 +74,12 @@ internal static class Program
         _pageType = asm.GetType("WhaleLauncher.Views.PluginMarketPage", throwOnError: true);
         var marketType = asm.GetType("WhaleLauncher.PluginMarket", throwOnError: true);
         // 沙箱可能拒绝写系统临时目录；放进本次构建输出目录，跑完留在 artifacts 下便于复现。
-        var root = Path.Combine(AppContext.BaseDirectory, "fixture-data", Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(root);
+        _baseDir = Path.Combine(AppContext.BaseDirectory, "fixture-data", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(_baseDir);
         var market = Activator.CreateInstance(marketType,
-            BindingFlags.Instance | BindingFlags.NonPublic, null, new object[] { root }, null);
-        var supervisor = new RuntimeSupervisor(root);
+            BindingFlags.Instance | BindingFlags.NonPublic, null, new object[] { _baseDir }, null);
+        _market = market;
+        var supervisor = new RuntimeSupervisor(_baseDir);
         _page = Activator.CreateInstance(_pageType,
             BindingFlags.Instance | BindingFlags.NonPublic, null, new object[] { market, "4.3.0", supervisor }, null);
         _pageElement = (FrameworkElement)_page;
@@ -273,6 +281,126 @@ internal static class Program
             $"{offset} -> {_marketScroll.VerticalOffset}");
     }
 
+    private static void DetailPermissionChoicesDriveEnableAndSettings()
+    {
+        BuildPage();
+        var id = "permission-demo";
+        var zip = Path.Combine(_baseDir, id + ".zip");
+        using (var output = File.Create(zip))
+        using (var archive = new ZipArchive(output, ZipArchiveMode.Create))
+        {
+            var manifest = Encoding.UTF8.GetBytes("""
+                {"format":"whale-plugin/1","level":2,"id":"permission-demo","name":"权限演示","author":"测试",
+                 "version":"1.0.0","minAppVersion":"4.1.5","description":"测试","appEpoch":1,
+                 "runtime":"wasm-restricted","entry":"plugin.wasm",
+                 "provides":{"tool.run@1":{"mode":"tool","scope":"manual"}},"calls":[]}
+                """);
+            using (var entry = archive.CreateEntry("plugin.json").Open()) entry.Write(manifest);
+            using (var entry = archive.CreateEntry("plugin.wasm").Open())
+                entry.Write([0, 97, 115, 109, 1, 0, 0, 0]);
+        }
+
+        var marketType = _market.GetType();
+        var installedMethod = marketType.GetMethod("InstallLocal", BindingFlags.Instance | BindingFlags.NonPublic);
+        Check((bool)installedMethod.Invoke(_market, new object[] { zip, null }), "权限夹具安装");
+        var installed = ((Array)marketType.GetMethod("Installed", BindingFlags.Instance | BindingFlags.NonPublic)
+            .Invoke(_market, null)).GetValue(0);
+        var infoType = installed.GetType();
+        var catalog = Array.CreateInstance(infoType, 1);
+        catalog.SetValue(installed, 0);
+        _pageType.GetField("_catalog", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(_page, catalog);
+        PrivateMethod("Render", 0).Invoke(_page, null);
+
+        PrivateMethod("ShowPluginDetail", 1).Invoke(_page, new[] { installed });
+        Pump();
+        var provider = Descendants(_detailPanel).OfType<CheckBox>()
+            .SingleOrDefault(box => Equals(box.Tag, "provider:tool.run@1"));
+        Check(provider != null, "详情权限区存在 provider 复选框");
+        if (provider == null) return;
+        Check(provider.IsChecked == true && provider.IsEnabled, "未启用时 provider 默认勾选且可操作");
+        provider.IsChecked = false;
+
+        var enable = Descendants(_detailPanel).OfType<Button>()
+            .SingleOrDefault(button => Equals(button.Content, "启用"));
+        Check(enable != null, "详情存在启用按钮");
+        if (enable == null) return;
+        enable.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var grantPath = Path.Combine(_baseDir, "data", "plugins", id, "grant.json");
+        PumpUntil(() => File.Exists(grantPath));
+        Check(File.Exists(grantPath), "启用路径写入授权");
+        if (!File.Exists(grantPath)) return;
+        using (var grant = JsonDocument.Parse(File.ReadAllBytes(grantPath)))
+        {
+            Check(grant.RootElement.GetProperty("approvedProviders").GetArrayLength() == 0,
+                "用户取消勾选的 provider 不写入授权");
+        }
+
+        PrivateMethod("ShowMessageSettings", 1).Invoke(_page, new[] { installed });
+        Pump();
+        var approved = Descendants(_detailPanel).OfType<CheckBox>()
+            .SingleOrDefault(box => Equals(box.Tag, "provider:tool.run@1"));
+        Check(approved != null && approved.IsChecked == false,
+            "设置页用未勾选复选框显示当前未批准 provider");
+
+        var providerType = _pageType.Assembly.GetType("WhaleLauncher.PluginProvider", throwOnError: true);
+        var providesType = typeof(Dictionary<,>).MakeGenericType(typeof(string), providerType);
+        var provides = Activator.CreateInstance(providesType);
+        var providerCtor = providerType.GetConstructors(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+            .OrderByDescending(c => c.GetParameters().Length).First();
+        providesType.GetProperty("Item").SetValue(provides,
+            providerCtor.Invoke(new object[] { "tool", "manual", null }), new object[] { "tool.run@1" });
+        providesType.GetProperty("Item").SetValue(provides,
+            providerCtor.Invoke(new object[] { "enhance", "all", null }), new object[] { "chat.reply@1" });
+        var ctor = infoType.GetConstructors(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+            .OrderByDescending(c => c.GetParameters().Length).First();
+        var richValues = new Dictionary<string, object>(StringComparer.Ordinal)
+        {
+            ["Id"] = "permission-rich", ["Name"] = "权限完整演示", ["Author"] = "测试",
+            ["Version"] = "1.0.0", ["MinAppVersion"] = "4.1.5", ["Description"] = "测试",
+            ["Api"] = 5, ["Kind"] = "plugin", ["Provides"] = provides,
+            ["Calls"] = new[] { "status.read@1", "message.submit@1" },
+            ["Level"] = 4, ["DataAccess"] = new[] { "chat.history" },
+        };
+        var rich = ctor.Invoke(ctor.GetParameters().Select(parameter =>
+            richValues.TryGetValue(parameter.Name ?? string.Empty, out var bound)
+                ? bound
+                : parameter.HasDefaultValue ? parameter.DefaultValue
+                : parameter.ParameterType.IsValueType ? Activator.CreateInstance(parameter.ParameterType)
+                : null).ToArray());
+        var chooser = PrivateMethod("CreatePermissionChooser", 4).Invoke(_page,
+            new object[] { rich, null, true, "测试权限" });
+        var root = (StackPanel)chooser.GetType().GetProperty("Root",
+            BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public).GetValue(chooser);
+        var call = Descendants(root).OfType<CheckBox>()
+            .SingleOrDefault(box => Equals(box.Tag, "call:status.read@1"));
+        var disabledCall = Descendants(root).OfType<CheckBox>()
+            .SingleOrDefault(box => Equals(box.Tag, "call:message.submit@1"));
+        var data = Descendants(root).OfType<CheckBox>()
+            .SingleOrDefault(box => Equals(box.Tag, "data:chat.history"));
+        var tags = string.Join(",", Descendants(root).OfType<CheckBox>().Select(box => box.Tag));
+        Check(call != null && call.IsChecked == true && call.IsEnabled, "初次启用宿主 call 默认勾选",
+            (call == null ? "null" : $"{call.IsChecked}/{call.IsEnabled}") + " " + tags);
+        Check(disabledCall != null && disabledCall.IsEnabled == false && disabledCall.IsChecked == false,
+            "宿主禁用 call 显示为不可授权", tags);
+        Check(data != null && data.IsChecked == true && data.IsEnabled, "初次启用 dataAccess 默认勾选",
+            (data == null ? "null" : $"{data.IsChecked}/{data.IsEnabled}") + " " + tags);
+        var richProvider = Descendants(root).OfType<CheckBox>()
+            .SingleOrDefault(box => Equals(box.Tag, "provider:chat.reply@1"));
+        Check(richProvider != null && richProvider.IsChecked == true
+            && richProvider.Content?.ToString()?.Contains("改写回复草稿", StringComparison.Ordinal) == true,
+            "provider 默认保留并显示中文用途", richProvider?.Content);
+        Check(Descendants(root).OfType<TextBlock>().Any(text =>
+                text.Text.Contains("不能撤销 Node 系统权限", StringComparison.Ordinal)),
+            "4 级权限区明确 Node 系统权限不可关闭");
+        var selected = chooser.GetType().GetMethod("Selected",
+            BindingFlags.Instance | BindingFlags.NonPublic).Invoke(chooser, null);
+        var selectedType = selected.GetType();
+        Check(((string[])selectedType.GetProperty("Calls").GetValue(selected)).Contains("status.read@1"),
+            "call 勾选进入启用选择");
+        Check(((string[])selectedType.GetProperty("DataAccess").GetValue(selected)).Contains("chat.history"),
+            "dataAccess 勾选进入启用选择");
+    }
+
     // ---------- 构造与反射 ----------
 
     private static MethodInfo PrivateMethod(string name, int parameterCount = -1) =>
@@ -372,6 +500,15 @@ internal static class Program
         Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,
             new Action(() => frame.Continue = false));
         Dispatcher.PushFrame(frame);
+    }
+
+    private static void PumpUntil(Func<bool> done)
+    {
+        for (var attempt = 0; attempt < 50 && !done(); attempt++)
+        {
+            Pump();
+            Thread.Sleep(10);
+        }
     }
 
     private static List<Border> CardBorders() =>

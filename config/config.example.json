@@ -210,6 +210,10 @@
     "timeoutMs": 90000,
     "maxSeconds": 120
   },
+  "cover": {
+    "_说明": "翻唱插件原音频投递的宿主根目录。必须填绝对路径；留空表示完全不开放 message.sendCover@1。插件自己的 dataDir 不能替代这里。",
+    "dataRoot": ""
+  },
   "storage": {
     "_说明": "媒体缓存（微信图片/表情包/语音 wav）清理策略：启动时按天数+总量清一次",
     "mediaKeepDays": 7,

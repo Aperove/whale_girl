@@ -1,5 +1,6 @@
 'use strict';
 
+const path = require('node:path');
 const { getByPath } = require('./objpath');
 const time = require('./time');
 const { parseBoolean, parseNumber } = require('./configValues');
@@ -108,6 +109,7 @@ const FIELDS = {
   'voice.model': { type: 'string', maxLen: 120 },
   'voice.timeoutMs': { type: 'int', min: 1000, max: 300000 },
   'voice.maxSeconds': { type: 'int', min: 1, max: 600 },
+  'cover.dataRoot': { type: 'absolutePath', maxLen: 1000, redactValue: true },
 
   // ---- 联网 / 链接 ----
   'links.enabled': { type: 'bool' },
@@ -201,6 +203,8 @@ function describe(expected) {
       return 'IANA 时区（如 Asia/Shanghai；留空 = 系统时区）';
     case 'enum':
       return `以下之一：${(expected.values || []).join(' / ')}`;
+    case 'absolutePath':
+      return '绝对路径（留空表示不开放）';
     default:
       return expected.type;
   }
@@ -262,6 +266,14 @@ function checkValue(value, spec) {
     // Key 这类透传凭据不该夹空白：粘贴时带上的换行/空格会让请求头直接失效。
     if (spec.noWhitespace && /\s/.test(value)) return `不能包含空格或换行`;
     if (spec.maxLen && value.length > spec.maxLen) return `太长（最多 ${spec.maxLen} 个字符）`;
+    return null;
+  }
+  if (spec.type === 'absolutePath') {
+    if (typeof value !== 'string') return `应该是字符串，实际是 ${shownValue(value, spec)}`;
+    const text = value.trim();
+    if (!text) return null;
+    if (/\0/.test(text) || !path.isAbsolute(text)) return '必须是绝对路径；留空表示不开放';
+    if (spec.maxLen && text.length > spec.maxLen) return `太长（最多 ${spec.maxLen} 个字符）`;
     return null;
   }
   return null;

@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -58,38 +59,60 @@ public sealed class AutoVoiceSettings
 
 public static class AutoVoiceWorker
 {
-    public sealed record Job(string Text, long Hwnd);
+    public sealed record Job(string Text, long Hwnd, string Mode = "tts", string Sha256 = "", long Size = 0);
     public sealed record Go(string Chat);
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hwnd, int command);
     public static bool ValidPath(string root, string file)
     {
-        var dir=Path.GetFullPath(Path.Combine(root,"data","voice-send-jobs"));
-        return Path.GetDirectoryName(Path.GetFullPath(file)).Equals(dir,StringComparison.OrdinalIgnoreCase)
-            && System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(file),"^[a-f0-9]{32}\\.json$");
+        try
+        {
+            var dir = Path.GetFullPath(Path.Combine(root, "data", "voice-send-jobs"));
+            var full = Path.GetFullPath(file);
+            if (!Path.GetDirectoryName(full).Equals(dir, StringComparison.OrdinalIgnoreCase)
+                || !System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(full), "^[a-f0-9]{32}\\.json$"))
+                return false;
+            if (!CoverAudio.PathHasNoReparsePoint(dir)) return false;
+            return !File.Exists(full) || CoverAudio.PathHasNoReparsePoint(full);
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     public static async Task<int> Run(string root,string path)
     {
         if (!ValidPath(root,path)) return 2;
         bool recording=false; string audio=path+".wav";
+        FileStream audioLease=null;
         var metrics=new BreezeSpeech.RequestMetrics();
         using var cancel=new CancellationTokenSource(TimeSpan.FromSeconds(200));
         using var monitor=new System.Threading.Timer(_=>{try{if(File.Exists(path+".cancel")||!AutoVoiceSettings.IsEnabled(root))cancel.Cancel();}catch(ObjectDisposedException){}},null,100,100);
         try
         {
             using (new FileStream(path+".claimed",FileMode.CreateNew,FileAccess.Write)) { }
+            using var jobLease=CoverAudio.OpenReadLocked(path);
             var info=new FileInfo(path);
             if(DateTime.UtcNow-info.LastWriteTimeUtc>TimeSpan.FromMinutes(3))throw new Exception("任务已过期");
-            var job=JsonSerializer.Deserialize<Job>(File.ReadAllText(path));
+            using var jobReader=new StreamReader(jobLease,Encoding.UTF8,true,4096,leaveOpen:true);
+            var job=JsonSerializer.Deserialize<Job>(jobReader.ReadToEnd());
             var settings=AutoVoiceSettings.Load(root);
             if(!settings.Enabled)throw new Exception("自动语音未启用");
-            SpeechProviders.Get(settings.Provider);
             if(string.IsNullOrWhiteSpace(settings.Device))throw new Exception("尚未选择虚拟声卡");
             var shortcut=RecordingShortcut.Parse(settings.RecordingHotkey);
-            var key=BreezeSpeech.LoadKey(SpeechProviders.KeyFile(root,settings.Provider));
-            double seconds=double.IsFinite(settings.SynthTimeoutSec)?Math.Clamp(settings.SynthTimeoutSec,5,90):85;
-            await SpeechProviders.Generate(settings.Provider,key,settings.Model,settings.Voice,job.Text,settings.Instructions,audio,cancel.Token,metrics,TimeSpan.FromSeconds(seconds));
+            if (string.Equals(job.Mode, "cover", StringComparison.OrdinalIgnoreCase))
+            {
+                audioLease=CoverAudio.VerifyAndLock(audio, job.Sha256, job.Size);
+            }
+            else
+            {
+                SpeechProviders.Get(settings.Provider);
+                var key=BreezeSpeech.LoadKey(SpeechProviders.KeyFile(root,settings.Provider));
+                double seconds=double.IsFinite(settings.SynthTimeoutSec)?Math.Clamp(settings.SynthTimeoutSec,5,90):85;
+                await SpeechProviders.Generate(settings.Provider,key,settings.Model,settings.Voice,job.Text,settings.Instructions,audio,cancel.Token,metrics,TimeSpan.FromSeconds(seconds));
+                audioLease=CoverAudio.OpenReadLocked(audio);
+            }
             File.WriteAllText(path+".ready","ready");
             var deadline=DateTime.UtcNow.AddSeconds(25);
             while(!File.Exists(path+".go")){cancel.Token.ThrowIfCancellationRequested();if(DateTime.UtcNow>deadline)throw new Exception("桥接没有确认目标会话");await Task.Delay(100,cancel.Token);}
@@ -102,6 +125,8 @@ public static class AutoVoiceWorker
             // From here on, failure is uncertain: never automatically send text again.
             recording=true;
             await VoiceSendEngine.Play(audio,settings.Device,target,cancel.Token,shortcut.Label);
+            audioLease.Dispose();
+            audioLease=null;
             File.WriteAllText(path+".result",JsonSerializer.Serialize(new {Status="sent_unconfirmed",metrics.RequestMs,metrics.HeadersMs,metrics.HttpStatus}));
             return 0;
         }
@@ -111,6 +136,10 @@ public static class AutoVoiceWorker
             File.WriteAllText(path+".result",JsonSerializer.Serialize(new {Status=recording?"uncertain":"failed",Error=ex.Message,ErrorKind=kind,metrics.RequestMs,metrics.HeadersMs,metrics.HttpStatus}));
             return recording?3:2;
         }
-        finally { try { File.Delete(audio); } catch { } }
+        finally
+        {
+            audioLease?.Dispose();
+            try { File.Delete(audio); } catch { }
+        }
     }
 }

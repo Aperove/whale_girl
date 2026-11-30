@@ -50,6 +50,25 @@ namespace WhaleLauncher.Views
         private bool _contentBlocked;
 
         private sealed record GateOverride(FrameworkElement Element, bool Enabled, Effect Effect);
+        private sealed record PluginPermissionSelection(string[] Providers, string[] Calls, string[] DataAccess);
+
+        private sealed class PermissionChooser
+        {
+            private readonly List<(CheckBox Box, string Name)> _providers = new();
+            private readonly List<(CheckBox Box, string Name)> _calls = new();
+            private readonly List<(CheckBox Box, string Name)> _dataAccess = new();
+
+            internal StackPanel Root { get; } = new();
+
+            internal void AddProvider(CheckBox box, string name) { _providers.Add((box, name)); Root.Children.Add(box); }
+            internal void AddCall(CheckBox box, string name) { _calls.Add((box, name)); Root.Children.Add(box); }
+            internal void AddDataAccess(CheckBox box, string name) { _dataAccess.Add((box, name)); Root.Children.Add(box); }
+
+            internal PluginPermissionSelection Selected() => new(
+                _providers.Where(item => item.Box.IsChecked == true).Select(item => item.Name).ToArray(),
+                _calls.Where(item => item.Box.IsChecked == true).Select(item => item.Name).ToArray(),
+                _dataAccess.Where(item => item.Box.IsChecked == true).Select(item => item.Name).ToArray());
+        }
 
         internal PluginMarketPage(PluginMarket market, string version, RuntimeSupervisor sup)
         {
@@ -409,8 +428,91 @@ namespace WhaleLauncher.Views
             "bridge.status@1" => "bridge.status@1（读取桥接在线状态）",
             "plugins.status@1" => "plugins.status@1（读取已安装插件摘要）",
             "message.send@1" => "message.send@1（向微信排队发送消息；排队不等于已送达）",
-            _ => call,
+            "message.sendCover@1" => "message.sendCover@1（向微信排队发送语音封面；独立授权，排队不等于已送达）",
+            _ => call + "（未识别的宿主能力；按外部副作用处理，默认不授权）",
         };
+
+        private static string ProviderDisclosure(string provider) => provider switch
+        {
+            "tool.run@1" => "手动运行工具",
+            "chat.handle@1" => "全接管回复",
+            "chat.generate@1" => "替换本轮模型生成",
+            "chat.reply@1" => "改写回复草稿",
+            "chat.received@1" => "观察收到的新消息",
+            "chat.pre_reply@1" => "回复前放行、跳过或唤醒",
+            "chat.prompt@1" => "改写本轮系统提示词",
+            "chat.before_send@1" => "发送前改写最终文本",
+            "chat.search@1" => "替换或增强联网检索",
+            "chat.dispatched@1" => "观察回复发送结果",
+            "task.tick@1" => "定时任务",
+            "app.start@1" => "插件启动通知",
+            "app.stop@1" => "插件停机通知",
+            _ => "插件声明能力",
+        };
+
+        private PermissionChooser CreatePermissionChooser(PluginInfo info, PluginGrantSummary approved,
+            bool editable, string heading)
+        {
+            var chooser = new PermissionChooser();
+            chooser.Root.Margin = new Thickness(0, 10, 0, 2);
+            chooser.Root.Children.Add(Small(heading));
+            chooser.Root.Children.Add(Small(info.RequiresFullAccess
+                ? "4 级 Node 固定以当前 Windows 用户权限运行，可以访问文件、网络和启动进程；下面的勾选只限制宿主调用和聊天数据，不能撤销 Node 系统权限。"
+                : "默认勾选清单声明的权限项；可按最小权限逐项取消，宿主未开放的 call 不能勾选。"));
+            AddPermissionSection(chooser.Root, "Provider（扩展点）");
+            foreach (var pair in info.Provides)
+            {
+                var box = new CheckBox
+                {
+                    Content = pair.Key + "（" + ProviderDisclosure(pair.Key) + "；" + pair.Value.Mode + " / " + pair.Value.Scope
+                        + (pair.Value.IntervalSeconds is int seconds ? " / " + seconds + " 秒" : "") + "）",
+                    Tag = "provider:" + pair.Key,
+                    IsEnabled = editable,
+                    IsChecked = approved == null || approved.Providers.Contains(pair.Key, StringComparer.Ordinal),
+                    Margin = new Thickness(0, 2, 0, 2),
+                };
+                chooser.AddProvider(box, pair.Key);
+            }
+            AddPermissionSection(chooser.Root, "宿主调用（host.call）");
+            foreach (var call in info.Calls)
+            {
+                var hostEnabled = PluginMarket.HostCallEnabled(call);
+                var box = new CheckBox
+                {
+                    Content = hostEnabled ? CallDisclosure(call) : call + "（宿主未开放，不会授权）",
+                    Tag = "call:" + call,
+                    IsEnabled = editable && hostEnabled,
+                    IsChecked = hostEnabled
+                        && (approved == null || approved.Calls.Contains(call, StringComparer.Ordinal)),
+                    Margin = new Thickness(0, 2, 0, 2),
+                };
+                chooser.AddCall(box, call);
+            }
+            if (info.DataAccess is { Length: > 0 })
+            {
+                AddPermissionSection(chooser.Root, "额外聊天数据（dataAccess）");
+                foreach (var access in info.DataAccess)
+                {
+                    var box = new CheckBox
+                    {
+                        Content = ChatDataDisclosure(access),
+                        Tag = "data:" + access,
+                        IsEnabled = editable,
+                        IsChecked = approved == null || approved.DataAccess.Contains(access, StringComparer.Ordinal),
+                        Margin = new Thickness(0, 2, 0, 2),
+                    };
+                    chooser.AddDataAccess(box, access);
+                }
+            }
+            return chooser;
+        }
+
+        private void AddPermissionSection(Panel panel, string title) =>
+            panel.Children.Add(new TextBlock
+            {
+                Text = title, Margin = new Thickness(0, 8, 0, 2), FontWeight = FontWeights.SemiBold,
+                TextWrapping = TextWrapping.Wrap,
+            });
 
         private async void OnPluginsEnabled(object sender, RoutedEventArgs e)
         {
@@ -935,12 +1037,21 @@ namespace WhaleLauncher.Views
                 ? "暂未提供" : info.Display.UpdatedAt)));
             content.Children.Add(Small(PluginMarket.SafeText(info.Description, 600)));
 
+            PermissionChooser permissions = null;
+            if (info.IsUnified)
+            {
+                var approved = enabled ? _market.ApprovedGrant(info.Id) : null;
+                permissions = CreatePermissionChooser(info, approved, editable: !enabled,
+                    enabled ? "当前已批准权限" : "启用权限（逐项确认，空选也可启用）");
+                content.Children.Add(permissions.Root);
+            }
+
             var actions = new WrapPanel { Margin = new Thickness(0, 10, 0, 4) };
             content.Children.Add(actions);
             // 卡片改成四行后不再放「相关文档」；入口跟着详情走，避免丢掉目录文档。
             var inCatalog = !_showInstalled || _catalog.Any(entry => entry.Id == info.Id && entry.Version == info.Version
                 && entry.Api == info.Api && PluginMarket.SameAuthor(entry.Author, info.Author));
-            AddDetailActions(actions, info, installed, enabled, inCatalog);
+            AddDetailActions(actions, info, installed, enabled, inCatalog, permissions);
 
             var readmeHost = new StackPanel();
             content.Children.Add(readmeHost);
@@ -989,7 +1100,8 @@ namespace WhaleLauncher.Views
             }
         }
 
-        private void AddDetailActions(Panel actions, PluginInfo info, PluginInfo installed, bool enabled, bool inCatalog)
+        private void AddDetailActions(Panel actions, PluginInfo info, PluginInfo installed, bool enabled, bool inCatalog,
+            PermissionChooser permissions)
         {
             var compatible = PluginMarket.Compatible(info, _version, UpdateManifestService.LocalEpoch(_sup.BaseDir));
             var newer = installed != null && Version.TryParse(info.Version, out var directory)
@@ -1012,7 +1124,7 @@ namespace WhaleLauncher.Views
             if (installed != null)
             {
                 AddButton(actions, enabled ? "停用" : "启用",
-                    () => ToggleDetailPlugin(info, installed, enabled), false);
+                    () => ToggleDetailPlugin(info, installed, enabled, permissions?.Selected()), false);
                 if (!info.IsTheme && (info.IsUnified || (enabled && info.IsPersona)) && compatible)
                 {
                     var settings = new Button
@@ -1061,7 +1173,8 @@ namespace WhaleLauncher.Views
             else await ShowPersonaSettings(info);
         }
 
-        private async Task<string> ToggleDetailPlugin(PluginInfo info, PluginInfo installed, bool enabled)
+        private async Task<string> ToggleDetailPlugin(PluginInfo info, PluginInfo installed, bool enabled,
+            PluginPermissionSelection selected)
         {
             if (info.IsTheme)
             {
@@ -1085,14 +1198,16 @@ namespace WhaleLauncher.Views
                     + CapabilityDetails(info), "授权 4 级插件", danger: true, okText: "确认完整系统权限并启用");
                 if (!full) return "已取消启用";
             }
-            if (!enabled && info.RequiresChatAccess)
+            if (!enabled && info.Level == 3 && selected != null
+                && PluginMarket.DeclaresChatContent(selected.Providers))
             {
                 chat = AppDialog.Confirm(Window.GetWindow(this),
                     "此插件在受限 Wasm 环境运行，会读取当前会话消息；按声明还可能读取本轮系统提示词或最近 12 条会话历史，并可能在发送前改写回复、或在生成前参与是否回复的判断。它不能直接联网、读写文件或执行系统命令。\n\n"
                     + CapabilityDetails(info), "授权 3 级插件", okText: "允许访问当前聊天并启用", critical: true);
                 if (!chat) return "已取消启用";
             }
-            _market.SetEnabled(info.Id, !enabled, full, chat);
+            _market.SetEnabled(info.Id, !enabled, full, chat,
+                selected?.Providers, selected?.Calls, selected?.DataAccess);
             return enabled ? "已停用" : "已启用。";
         }
 
@@ -1200,15 +1315,23 @@ namespace WhaleLauncher.Views
             });
             body.Children.Add(Small(PluginMarket.SafeText(info.Id, 64) + " · v" + info.Version + " · " + PermissionLabel(info)));
             body.Children.Add(Small(PluginMarket.SafeText(info.Author, 80) + " · " + info.CompatibilityLabel));
-            body.Children.Add(Small(CapabilityDetails(info)));
+            body.Children.Add(Small("清单声明（不等于当前已批准）：\n" + CapabilityDetails(info)));
+            if (info.IsUnified)
+            {
+                var approved = _market.ApprovedGrant(info.Id);
+                body.Children.Add(CreatePermissionChooser(info,
+                    approved ?? new PluginGrantSummary(Array.Empty<string>(), Array.Empty<string>(), Array.Empty<string>()),
+                    editable: false,
+                    approved == null ? "当前无有效授权（保存设置不会新增权限）" : "当前已批准权限（保存设置不会改变）").Root);
+            }
             var settings = _market.MessageSettings(info.Id);
             try
             {
                 if (PluginDetailPanel.TryCreate(info, settings, json =>
                 {
-                    // 既有保存路径：校验、落盘，并在插件已启用时按原有规则重签授权。
+                    // 保存设置只更新授权内的设置快照，不重新选择或扩大权限集合。
                     _market.SetMessageSettings(info.Id, json);
-                    return Task.FromResult("设置已保存；已启用插件会按现有规则更新授权代次。");
+                    return Task.FromResult("设置已保存；现有授权集合保持不变。");
                 }, RunUnifiedTool(info), out var panel, out var reason))
                 {
                     body.Children.Add(panel);

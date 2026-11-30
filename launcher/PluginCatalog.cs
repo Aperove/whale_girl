@@ -20,6 +20,12 @@ namespace WhaleLauncher
         // 唯一裸 raw 链接：人设目录、README/图片都从同一根前缀派生，避免再写第二条裸链接。
         private static readonly string MarketRoot = V5CatalogUrl[..(V5CatalogUrl.LastIndexOf('/') + 1)];
         private static readonly string PersonaCatalogUrl = MarketRoot + "index-personas.json";
+        internal static readonly string[] LegacyCatalogUrls =
+        [
+            MarketRoot + "index.json",
+            MarketRoot + "index-v2.json",
+            MarketRoot + "index-v3.json",
+        ];
         private const int CatalogLimit = 256 * 1024;
         private const int PackageLimit = 16 * 1024 * 1024;
         private static readonly HttpClient Http = CreateClient();
@@ -40,23 +46,74 @@ namespace WhaleLauncher
         internal static async Task<PluginInfo[]> CatalogAsync()
         {
             var personas = await LoadCatalogAsync(PersonaCatalogUrl, 1, "persona");
-            // v5 目录是增量：404/网络/格式问题都不能把整个人设市场判失败。
+            var result = new List<PluginInfo>(personas);
+            // 各代目录都是增量：单个目录 404/网络/格式问题不能把整个人设市场判失败。
             try
             {
-                var v5 = await LoadV5Async();
-                return personas.Concat(v5).ToArray();
+                result.AddRange(await LoadV5Async());
             }
             catch (Exception ex) when (ex is HttpRequestException or InvalidDataException
                 or OperationCanceledException or IOException or JsonException)
             {
-                return personas;
             }
+            for (var index = 0; index < LegacyCatalogUrls.Length; index++)
+            {
+                try { result.AddRange(await LoadLegacyCatalogAsync(LegacyCatalogUrls[index], index + 1)); }
+                catch (Exception ex) when (ex is HttpRequestException or InvalidDataException
+                    or OperationCanceledException or IOException or JsonException)
+                {
+                }
+            }
+            return result.GroupBy(item => item.Id, StringComparer.Ordinal).Select(group => group.First()).ToArray();
         }
 
         private static async Task<PluginInfo[]> LoadV5Async()
         {
             var bytes = await DownloadAsync(V5CatalogUrl, CatalogLimit);
             return ParseV5(bytes);
+        }
+
+        private static async Task<PluginInfo[]> LoadLegacyCatalogAsync(string url, int api)
+        {
+            var bytes = await DownloadAsync(url, CatalogLimit, stopOnNotFound: true);
+            if (!PluginMarket.MarketSignatureEnabled) return ParseLegacyCatalog(bytes, api);
+            string signature = null;
+            try
+            {
+                signature = Encoding.UTF8.GetString(await DownloadAsync(url + ".sig", 4096, stopOnNotFound: true)).Trim();
+            }
+            catch (DownloadMissingException)
+            {
+            }
+            if (string.IsNullOrWhiteSpace(signature)) return ParseLegacyCatalog(bytes, api);
+            if (!PluginTrust.Verify(bytes, signature))
+                throw new InvalidDataException("旧版市场目录签名无效，已拒绝加载");
+            return ParseLegacyCatalog(bytes, api);
+        }
+
+        /// <summary>旧目录条目先映射为 v5 展示信息；无法等价映射的 HostAction/hook/Api4 直接丢弃。</summary>
+        internal static PluginInfo[] ParseLegacyCatalog(byte[] bytes, int expectedApi)
+        {
+            using var json = JsonDocument.Parse(bytes);
+            if (json.RootElement.ValueKind != JsonValueKind.Array)
+                throw new InvalidDataException("旧版市场目录格式无效");
+            var result = new List<PluginInfo>();
+            foreach (var item in json.RootElement.EnumerateArray())
+            {
+                try
+                {
+                    var legacy = item.Deserialize<PluginInfo>(ReadOptions);
+                    if (legacy == null || legacy.Api != expectedApi
+                        || string.IsNullOrWhiteSpace(legacy.Download)
+                        || !Regex.IsMatch(legacy.Sha256 ?? "", @"\A[0-9a-fA-F]{64}\z")) continue;
+                    var info = PluginMarket.MapLegacyCatalog(legacy with { Display = ParseDisplay(item) });
+                    if (info != null && PluginMarket.ValidCatalog(info)) result.Add(info);
+                }
+                catch (JsonException)
+                {
+                }
+            }
+            return result.ToArray();
         }
 
         /// <summary>v5 目录条目 → PluginInfo。单条非法只丢该条，不拖垮整份目录。</summary>

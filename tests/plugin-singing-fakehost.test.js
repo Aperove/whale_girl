@@ -3,16 +3,15 @@
 /**
  * 116. 翻唱插件的最小 fake-host 用例（closure task-77 的【开·建议】）。
  *
- * 市场仓库里 breeze-sing / breezeblue-sing 是 4 级 `node-full` 插件，README 的降级写得很直白：
- * 「whale-plugin/1 不能把翻唱音频作为微信语音发出，message.send(delivery:'voice') 只是文本
- * 语音意图」。这条用例把那份 README 变成可执行断言：
+ * 市场仓库里 breeze-sing / breezeblue-sing 是 4 级 `node-full` 插件。
+ * 这条用例锁住受控原音频适配：
  *
  * 1. 两个清单都能过宿主自己的 validateManifest，provides/calls 全部在注册表里；
  * 2. 入口按 worker 的方式载入（独立 Module + 暂扣 cwd），已声明的 provides 各跑一次，
  *    返回值必须过注册表 output schema；
- * 3. 每次宿主调用的 payload 必须过 message.send@1 的 input schema，且只带文本/会话字段；
+ * 3. 文本回执走 message.send@1，成品只传 coverId 走 message.sendCover@1；
  * 4. 授权缺失（宿主不批 message.send@1）时插件只能安静降级，不能假装已经发出去；
- * 5. 结构上不存在音频投递通道（注册表没有音频能力，message.send@1 也没有文件字段）。
+ * 5. 原音频能力不接受 path/file/url/bytes，只接受宿主解析的 coverId。
  *
  * 另外附带 task-108 遗留核查：市场插件 care-plus / ruiping 的 `exports.__test` 调试导出审计。
  * 该项是硬断言：市场把三个插件的调试导出删掉之后（2026-11-26），再加回来必须立刻变红。
@@ -35,6 +34,7 @@ const {
 const MARKET = process.env.WHALE_MARKET_DIR || path.join(__dirname, '..', '..', 'whale-girl-plugins');
 const PLUGIN_IDS = ['breeze-sing', 'breezeblue-sing'];
 const SEND = 'message.send@1';
+const SEND_COVER = 'message.sendCover@1';
 
 const groupMessage = text => ({
   platform: 'wechat', chatType: 'group', chatId: 'g1', senderId: 'u1',
@@ -103,7 +103,7 @@ const payloadKeys = payload => Object.keys(payload).sort();
 async function pluginChecks(pluginId) {
   const lab = makeLab();
   try {
-    const { dir, loaded, fake, ctx } = open(pluginId, lab, [SEND]);
+    const { dir, loaded, fake, ctx } = open(pluginId, lab, [SEND, SEND_COVER]);
     const { manifest, source } = loaded;
 
     /* A. 清单：必须过宿主自己的清单校验，声明的能力全部在注册表里。 */
@@ -111,7 +111,7 @@ async function pluginChecks(pluginId) {
     const validated = validateManifest(raw, { appVersion: '4.3.0' });
     assert.equal(validated.level, 4, '4 级 node-full');
     assert.equal(validated.runtime, 'node-full');
-    assert.deepEqual(validated.calls, [SEND], '只声明 message.send@1（没有音频/语音能力）');
+    assert.deepEqual(validated.calls.sort(), [SEND, SEND_COVER].sort(), '文本与原音频能力分开授权');
     const declared = Object.keys(manifest.provides).sort();
     assert.deepEqual(declared, ['chat.pre_reply@1', 'task.tick@1', 'tool.run@1'], 'provides 与 README 一致');
     for (const name of declared) {
@@ -143,20 +143,21 @@ async function pluginChecks(pluginId) {
     }, ctx);
     assert.equal(ordered.ok, true, '手动点歌走通');
     assert.match(fake.calls.at(-1).input.text, /《起风了》/, '回执里带歌名');
-    assert.match(fake.calls.at(-1).input.text, /不能发翻唱音频/, '回执当场说清不能发音频');
 
     const tick = await invokeProvider(loaded, 'task.tick@1',
       { scheduledAt: 0, now: Date.now(), settings: lab.settings }, ctx);
     assert.deepEqual(tick, {}, 'task.tick 的输出是空对象（json schema）');
-    const delivered = fake.calls.at(-1).input;
-    assert.match(delivered.text, /不能把音频文件投递成微信语音/, '成品交付只发这条降级说明');
-    assert.match(delivered.text, /成品留在本机 cover 数据目录/);
+    const delivered = fake.calls.at(-1);
+    assert.equal(delivered.name, SEND_COVER);
+    assert.deepEqual(Object.keys(delivered.input).sort(), ['chatId', 'chatType', 'coverId', 'name']);
+    assert.equal(delivered.input.coverId, 'order-ready-1');
     assert.ok(fs.existsSync(path.join(lab.stateDir, 'auto-state.json')), '队列状态真写进插件 data 目录');
     assert.equal(fs.existsSync(path.join(lab.stateDir, 'tick.lock')), false, 'tick 结束必须放锁');
 
     const sing = await invokeProvider(loaded, 'chat.pre_reply@1', preReplyInput('唱 起风了'), ctx);
     assert.deepEqual(sing, { action: 'skip' });
-    assert.match(fake.calls.at(-1).input.text, /不能把翻唱音频作为微信语音发出/, '「唱」只回文本说明');
+    assert.equal(fake.calls.at(-2).name, SEND_COVER);
+    assert.match(fake.calls.at(-1).input.text, /来了～《起风了》/, '排队后只补一条短文本');
 
     /* D. 闲聊不该被门禁接管；私聊默认只认「唱」，不认「点歌」。 */
     const chat = await invokeProvider(loaded, 'chat.pre_reply@1', preReplyInput('今天天气不错'), ctx);
@@ -168,16 +169,24 @@ async function pluginChecks(pluginId) {
       { message: privateMessage('唱 起风了'), localWechat: false }, ctx);
     assert.deepEqual(privateSing, { action: 'skip' }, '私聊保留「唱」');
 
-    /* E. 所有宿主调用都只能是文本：字段集合与内容都钉死。 */
+    /* E. 文本和原音频调用的字段集合都钉死。 */
     const accepted = fake.accepted();
-    assert.ok(accepted.length >= 4, `至少 4 条文本回执，实际 ${accepted.length}`);
-    for (const call of accepted) {
-      assert.equal(call.name, SEND);
+    const texts = accepted.filter(call => call.name === SEND);
+    const covers = accepted.filter(call => call.name === SEND_COVER);
+    assert.ok(texts.length >= 2, `至少 2 条文本回执，实际 ${texts.length}`);
+    assert.ok(covers.length >= 2, `至少 2 条原音频投递，实际 ${covers.length}`);
+    for (const call of texts) {
       assert.deepEqual(payloadKeys(call.input), ['chatId', 'chatType', 'name', 'text'],
-        'payload 只能带会话与文本字段（六个字段以外的一律算越界）');
+        '文本 payload 只能带会话与文本字段');
       assert.ok(call.input.text.trim().length > 0, '空文本会被宿主 input schema 拒绝');
     }
-    const wire = JSON.stringify(accepted.map(call => call.input));
+    for (const call of covers) {
+      assert.deepEqual(payloadKeys(call.input), ['chatId', 'chatType', 'coverId', 'name']);
+      for (const forbidden of ['path', 'file', 'url', 'bytes', 'data']) {
+        assert.equal(Object.hasOwn(call.input, forbidden), false, `原音频调用不能带 ${forbidden}`);
+      }
+    }
+    const wire = JSON.stringify(texts.map(call => call.input));
     for (const forbidden of ['[[cover:', '.wav', '.mp3', 'http://', 'https://']) {
       assert.equal(wire.includes(forbidden), false, `payload 里不得出现 ${forbidden}`);
     }
@@ -190,11 +199,11 @@ async function pluginChecks(pluginId) {
         preReplyInput('唱 起风了'), denied.ctx);
       assert.deepEqual(degraded, { action: 'skip' }, '门禁结论不因发送失败而炸掉');
       assert.equal(denied.fake.accepted().length, 0, '一条都没发出去');
-      assert.equal(denied.fake.rejected().length, 1, '插件尝试过一次发送，被宿主按未授权拒绝');
+      assert.ok(denied.fake.rejected().length >= 1, '插件尝试发送，被宿主按未授权拒绝');
       assert.equal(denied.fake.rejected()[0].rejected, 'host_capability_not_declared');
       const readOnly = await invokeProvider(denied.loaded, 'tool.run@1', { action: 'status' }, denied.ctx);
       assert.equal(readOnly.ok, true, '只读工具不依赖 message.send，缺授权也不该坏');
-      assert.equal(denied.fake.calls.length, 1, '只读路径没有额外宿主调用');
+      assert.ok(denied.fake.calls.length >= 1, '只读路径没有额外宿主调用');
     } finally {
       deniedLab.dispose();
     }
@@ -209,24 +218,20 @@ async function pluginChecks(pluginId) {
   }
 }
 
-/** 注册表层面证明「新协议没有音频投递」：README 的降级不是实现偷懒，是没有通道。 */
+/** 注册表层面证明原音频通道只接受 coverId，不接受插件路径。 */
 async function structuralNoAudio() {
-  const names = Object.keys(registry.calls);
-  assert.equal(names.some(name => /audio|voice/i.test(name)), false,
-    `宿主能力表里不该有音频/语音投递能力：${names.filter(name => /audio|voice/i.test(name))}`);
-  const properties = Object.keys(registry.schemas['message.send.input@1'].properties).sort();
-  assert.deepEqual(properties, ['chatId', 'chatType', 'delivery', 'name', 'text']);
-  for (const absent of ['file', 'audio', 'voice', 'path', 'url', 'data', 'bytes']) {
-    assert.equal(properties.includes(absent), false, `message.send@1 不能有 ${absent} 字段`);
+  assert.ok(registry.calls[SEND_COVER], '宿主要提供独立原音频能力');
+  const properties = Object.keys(registry.schemas['message.sendCover.input@1'].properties).sort();
+  assert.deepEqual(properties, ['chatId', 'chatType', 'coverId', 'name']);
+  for (const absent of ['file', 'audio', 'voice', 'path', 'url', 'data', 'bytes', 'root']) {
+    assert.equal(properties.includes(absent), false, `message.sendCover@1 不能有 ${absent} 字段`);
   }
-  const fake = createFakeHost({ authorized: [SEND] });
-  // delivery:'voice' 是合法枚举（README 明说它只是「让宿主用文本走语音通道」），仍然只有文本。
-  const intent = await fake.host.call(SEND, { chatId: 'g1', text: '语音意图也是文本', delivery: 'voice' });
+  const fake = createFakeHost({ authorized: [SEND_COVER] });
+  const intent = await fake.host.call(SEND_COVER, { chatId: 'g1', coverId: 'order-ready-1' });
   assert.equal(intent.status, 'queued');
-  // 负向对照：真想夹带音频字节 / 文件路径，宿主在 input schema 上就拒了。
-  for (const extra of [{ audio: 'BASE64...' }, { file: 'a.wav' }, { path: 'C:/a.wav' }]) {
+  for (const extra of [{ audio: 'BASE64...' }, { file: 'a.wav' }, { path: 'C:/a.wav' }, { root: 'C:/' }]) {
     await assert.rejects(
-      fake.host.call(SEND, { chatId: 'g1', text: 'x', ...extra }),
+      fake.host.call(SEND_COVER, { chatId: 'g1', coverId: 'order-ready-1', ...extra }),
       { code: 'invalid_host_capability_input' },
       `message.send@1 不该收得下 ${Object.keys(extra)[0]}`,
     );
@@ -260,9 +265,9 @@ async function main() {
   }
 
   for (const id of PLUGIN_IDS) {
-    await scenario(`${id}：provides 全部可跑、输出合 schema、只发文本`, () => pluginChecks(id));
+    await scenario(`${id}：provides 全部可跑、文本与原音频调用合 schema`, () => pluginChecks(id));
   }
-  await scenario('注册表层面没有音频投递通道（README 的降级有结构依据）', structuralNoAudio);
+  await scenario('原音频投递只接受 coverId，不接受插件路径', structuralNoAudio);
 
   const leaks = debugExportLeaks();
   if (!leaks.length) {

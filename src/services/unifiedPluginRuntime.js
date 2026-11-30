@@ -236,16 +236,18 @@ class UnifiedPluginRuntime {
       if (!declared || manifest.id !== id || manifest.level !== grant.level) return null;
       const policy = registry.levels[manifest.level];
       const dataAccess = manifest.dataAccess === undefined ? [] : manifest.dataAccess;
-      const grantedData = grant.approvedDataAccess === undefined ? [] : grant.approvedDataAccess;
       const allowedData = declaresChatData(declared) ? policy.dataAccess || [] : [];
-      if (!listAllowed(dataAccess, allowedData) || !listAllowed(grantedData, dataAccess)
-        || grantedData.length !== dataAccess.length) return null;
+      // 早期开发版 grant 在清单没有 dataAccess 时可能省略该字段；只对这个无权限场景按空数组兼容。
+      const grantedData = grant.approvedDataAccess === undefined && dataAccess.length === 0
+        ? [] : grant.approvedDataAccess;
+      if (!listAllowed(dataAccess, allowedData) || !listAllowed(grantedData, dataAccess)) return null;
       const full = manifest.level === 4;
+      const chat = manifest.level === 3 && hasChatDataGrant(grant);
       if (grant.fullAccess !== full || grant.nodeFullConfirmed !== full
         || !listAllowed(manifest.calls, policy.calls)
         || !listAllowed(grant.approvedProviders, Object.keys(declared))
         || !listAllowed(grant.approvedCalls, manifest.calls.filter(name => registry.calls[name].enabled !== false))
-        || manifest.level === 3 && hasChatDataGrant(grant) && grant.chatConfirmed !== true) return null;
+        || grant.chatConfirmed !== chat) return null;
       const filename = path.join(installPath, policy.entry);
       const rawEntry = bytes(filename, policy.maxEntryBytes);
       if (digest(rawManifest) !== grant.manifestHash || digest(rawEntry) !== grant.entryHash) return null;

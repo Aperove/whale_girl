@@ -93,6 +93,8 @@ test('插件可以写人设与普通设置，但写不进密钥', async t => {
   const read = await host.call('persona.read@1', {});
   const settings = await host.call('settings.write@1', {
     userName: '插件称呼', apiKey: 'sk-plugin-attempt', visionApiKey: 'sk-plugin-vision',
+    cover: { dataRoot: 'C:\\\\plugin-chosen-cover' }, coverRoot: 'C:\\\\plugin-chosen-cover',
+    dataRoot: 'C:\\\\plugin-chosen-cover',
   });
   // 切模型会换服务商和计费主体，属于设置页的明确操作，插件借人设写入也切不了。
   const switchAttempt = await host.call('persona.write@1', { model: 'plugin-model' });
@@ -118,4 +120,5 @@ test('插件可以写人设与普通设置，但写不进密钥', async t => {
   assert.ok(stored.includes('sk-host-key-123456') || stored === '', '本机写入的 Key 不该被插件覆盖');
   assert.equal(stored.includes('sk-plugin-attempt'), false);
   assert.equal(stored.includes('sk-plugin-vision'), false);
+  assert.equal(stored.includes('plugin-chosen-cover'), false, '插件不能扩权 cover.dataRoot');
 });

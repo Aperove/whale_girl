@@ -15,6 +15,7 @@ const { applySettings } = require('../settings');
 // model 也一样：切模型会换服务商和计费主体，属于设置页的明确操作，不该由人设写入顺带触发。
 const SECRET_FIELDS = ['apiKey', 'visionApiKey'];
 const PERSONA_PLUGIN_BLOCKED = ['model'];
+const PLUGIN_BLOCKED_SETTINGS = ['cover', 'coverDataRoot', 'coverRoot', 'dataRoot'];
 
 function bodyOf(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw error('invalid_host_capability_input');
@@ -24,6 +25,12 @@ function bodyOf(input) {
 function withoutSecrets(body) {
   const out = { ...body };
   for (const key of SECRET_FIELDS) delete out[key];
+  return out;
+}
+
+function pluginSettingsBody(body) {
+  const out = withoutSecrets(body);
+  for (const key of PLUGIN_BLOCKED_SETTINGS) delete out[key];
   return out;
 }
 
@@ -47,7 +54,7 @@ function create(runtime) {
 
     'settings.write@1': async (input, plugin) => {
       const body = bodyOf(input);
-      return applySettings(runtime, plugin ? withoutSecrets(body) : body);
+      return applySettings(runtime, plugin ? pluginSettingsBody(body) : body);
     },
   };
 }

@@ -4,8 +4,15 @@ const { publicConfig, applyConfigPatch, resetConfig, clearSecrets } = require('.
 const { statusPayload } = require('../../services/status');
 const { errorMessage } = require('../../infra/errors');
 const { json, readBody } = require('../util');
+const { isHostManagedConfigWrite } = require('../security');
 
-module.exports = function register(router) {
+function touchesCoverRoot(value) {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value)
+    && (Object.prototype.hasOwnProperty.call(value, 'cover.dataRoot')
+      || Object.prototype.hasOwnProperty.call(value, 'cover')));
+}
+
+function register(router) {
   router.get('/api/config', (runtime, req, res) => {
     const pub = publicConfig(runtime.config);
     return json(res, 200, {
@@ -21,6 +28,12 @@ module.exports = function register(router) {
   router.post('/api/config', async (runtime, req, res) => {
     const body = await readBody(req);
     try {
+      if (isHostManagedConfigWrite('/api/config', 'POST', body)) {
+        return json(res, 403, {
+          ok: false,
+          error: 'cover.dataRoot 只能由宿主维护 config.json，普通设置接口不能修改',
+        });
+      }
       const out = applyConfigPatch(runtime, body && body.patch);
       const pub = publicConfig(runtime.config);
       return json(res, 200, {
@@ -54,6 +67,12 @@ module.exports = function register(router) {
   router.post('/api/config/reset', async (runtime, req, res) => {
     const body = await readBody(req);
     try {
+      if (isHostManagedConfigWrite('/api/config/reset', 'POST', body)) {
+        return json(res, 403, {
+          ok: false,
+          error: 'cover.dataRoot 只能由宿主维护 config.json，普通设置接口不能重置',
+        });
+      }
       const out = resetConfig(runtime, body && body.paths);
       const pub = publicConfig(runtime.config);
       return json(res, 200, {
@@ -70,4 +89,7 @@ module.exports = function register(router) {
       return json(res, code, { ok: false, error: errorMessage(err, '恢复默认失败') });
     }
   });
-};
+}
+
+module.exports = register;
+module.exports.touchesCoverRoot = touchesCoverRoot;

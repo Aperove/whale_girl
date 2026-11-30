@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO.Compression;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -33,6 +34,14 @@ byte[] Pack(byte[] manifest, string filename, byte[] payload)
     return output.ToArray();
 }
 string Sha(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+byte[] Resource(string name)
+{
+    using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(name)
+        ?? throw new Exception("缺少测试资源：" + name);
+    using var output = new MemoryStream();
+    stream.CopyTo(output);
+    return output.ToArray();
+}
 
 var temp = Path.Combine(Environment.GetEnvironmentVariable("WHALE_TEST_TMP") ?? Path.GetTempPath(), "whale-market-checks-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(temp);
@@ -127,7 +136,15 @@ try
         && first["approvedCalls"][0].GetValue<string>() == "status.read@1", "绑定能力但不授权禁用调用");
     market.SetMessageSettings(id, "{\"flag\":false}");
     var next = JsonNode.Parse(File.ReadAllText(grantPath));
-    Check(first["epoch"].GetValue<string>() != next["epoch"].GetValue<string>() && !next["settings"]["flag"].GetValue<bool>(), "修改设置重签授权代次");
+    Check(first["epoch"].GetValue<string>() == next["epoch"].GetValue<string>()
+        && first["packageHash"].GetValue<string>() == next["packageHash"].GetValue<string>()
+        && first["manifestHash"].GetValue<string>() == next["manifestHash"].GetValue<string>()
+        && first["entryHash"].GetValue<string>() == next["entryHash"].GetValue<string>()
+        && first["approvedProviders"].ToJsonString() == next["approvedProviders"].ToJsonString()
+        && first["approvedCalls"].ToJsonString() == next["approvedCalls"].ToJsonString()
+        && first["approvedDataAccess"].ToJsonString() == next["approvedDataAccess"].ToJsonString()
+        && !next["settings"]["flag"].GetValue<bool>(),
+        "修改设置只换设置快照，保留原授权集合、代次和包摘要");
     if (args.Length > 0)
     {
         var runtime = Path.GetFullPath(Path.Combine("src", "services", "unifiedPluginRuntime.js"));
@@ -149,6 +166,216 @@ try
     Check(market.MessageSettings(id).Contains("false"), "同作者更新保留设置");
     market.Uninstall(id);
     Check(market.Installed().Length == 0 && !File.Exists(grantPath) && !File.Exists(entryPath), "卸载移除可执行文件与授权");
+
+    bool? NodeReads(string node, string dataDirectory, string pluginId = "unified-tool")
+    {
+        if (string.IsNullOrWhiteSpace(node)) return null;
+        var runtime = Path.GetFullPath(Path.Combine("src", "services", "unifiedPluginRuntime.js"));
+        var start = new ProcessStartInfo(node) { UseShellExecute = false, CreateNoWindow = true };
+        start.ArgumentList.Add("-e");
+        start.ArgumentList.Add("const { UnifiedPluginRuntime } = require(process.argv[1]); const plugin = new UnifiedPluginRuntime({dataDir:process.argv[2]}).read(process.argv[3]); process.exit(plugin ? 0 : 1);");
+        start.ArgumentList.Add(runtime);
+        start.ArgumentList.Add(dataDirectory);
+        start.ArgumentList.Add(pluginId);
+        using var nodeProcess = Process.Start(start);
+        nodeProcess.WaitForExit();
+        return nodeProcess.ExitCode == 0;
+    }
+
+    var legacyFixtures = new[]
+    {
+        ("text-counter", "text-counter-1.0.0.zip", 1),
+        ("context-notes", "context-notes-1.2.1.zip", 3),
+        ("followup-window", "followup-window-1.0.0.zip", 3),
+    };
+    var legacyPackages = new Dictionary<string, PluginPackage>(StringComparer.Ordinal);
+    foreach (var (legacyId, filename, level) in legacyFixtures)
+    {
+        var legacyArchive = Resource("LegacyPackage." + filename);
+        var mapping = PluginLegacyWasmMapper.MapArchive(legacyArchive);
+        var mappedPackage = PluginMarket.ReadPackage(legacyArchive);
+        Check(mappedPackage.Info.Id == legacyId && mappedPackage.Info.Level == level && mappedPackage.Info.IsUnified,
+            "旧包映射为统一协议：" + legacyId);
+        Check(mapping.PackageSha256 == Sha(legacyArchive)
+            && mapping.ManifestSha256 == Sha(mappedPackage.RawManifest)
+            && mapping.WasmSha256 == Sha(mappedPackage.Module)
+            && mappedPackage.RawManifest.SequenceEqual(mapping.ManifestBytes)
+            && mappedPackage.Module.SequenceEqual(mapping.WasmBytes),
+            "旧包 ZIP、合成清单与原 Wasm 摘要绑定：" + legacyId);
+        legacyPackages[legacyId] = mappedPackage;
+    }
+    var legacyCatalog1 = PluginCatalog.ParseLegacyCatalog(Resource("LegacyCatalog.index.json"), 1);
+    var legacyCatalog2 = PluginCatalog.ParseLegacyCatalog(Resource("LegacyCatalog.index-v2.json"), 2);
+    var legacyCatalog3 = PluginCatalog.ParseLegacyCatalog(Resource("LegacyCatalog.index-v3.json"), 3);
+    Check(legacyCatalog1.Length == 1 && PluginMarket.SameListing(legacyCatalog1[0], legacyPackages["text-counter"].Info),
+        "真实 Api1 目录条目通过 SameListing");
+    Check(legacyCatalog2.Length == 0, "Api2 daily-digest HostAction 不进入可运行目录");
+    Check(legacyCatalog3.Length == 2
+        && legacyCatalog3.All(item => PluginMarket.SameListing(item, legacyPackages[item.Id].Info)),
+        "真实 Api3 目录条目逐一通过 SameListing");
+    Check(legacyCatalog1.Concat(legacyCatalog3).All(item =>
+            Version.Parse(item.MinAppVersion) >= new Version(4, 3, 0)),
+        "旧目录映射的最低版本不会被合成清单降级");
+    var dailyDigest = Resource("LegacyPackage.daily-digest-1.0.0.zip");
+    RejectBecause(() => PluginMarket.ReadPackage(dailyDigest), "legacy_host_action_unsupported",
+        "HostAction.summary 旧包不能映射为可运行插件");
+
+    var legacyBase = Path.Combine(temp, "legacy-flow");
+    var legacyMarket = new PluginMarket(legacyBase);
+    var legacyFlowZip = Path.Combine(temp, "context-notes-1.2.1.zip");
+    var legacyArchiveBytes = Resource("LegacyPackage.context-notes-1.2.1.zip");
+    File.WriteAllBytes(legacyFlowZip, legacyArchiveBytes);
+    Check(legacyMarket.InstallLocal(legacyFlowZip), "旧 Api3 包可本地安装");
+    Check(!legacyMarket.Enabled("context-notes"), "旧包安装时不签发授权");
+    legacyMarket.SetEnabled("context-notes", true, chatAccessApproved: true);
+    Check(legacyMarket.Enabled("context-notes"), "旧包映射后可按 v5 规则启用");
+    var legacyGrantPath = Path.Combine(legacyBase, "data", "plugins", "context-notes", "grant.json");
+    var legacyPackage = PluginMarket.ReadPackage(legacyArchiveBytes);
+    var legacyGrant = JsonNode.Parse(File.ReadAllText(legacyGrantPath));
+    Check(legacyGrant["packageHash"].GetValue<string>() == Sha(legacyArchiveBytes)
+        && legacyGrant["manifestHash"].GetValue<string>() == Sha(legacyPackage.RawManifest)
+        && legacyGrant["entryHash"].GetValue<string>() == Sha(legacyPackage.Module),
+        "旧包授权绑定原始 ZIP、合成清单与原 Wasm");
+    Check(File.ReadAllBytes(Path.Combine(legacyBase, "data", "plugins", "context-notes.zip"))
+        .SequenceEqual(legacyArchiveBytes), "安装不改写旧 ZIP 原始字节");
+
+    using (var legacyInput = new ZipArchive(new MemoryStream(legacyArchiveBytes), ZipArchiveMode.Read))
+    using (var legacyManifestStream = legacyInput.GetEntry("plugin.json").Open())
+    using (var legacyManifestJson = JsonDocument.Parse(legacyManifestStream))
+    {
+        var oldListing = legacyManifestJson.RootElement.Deserialize<PluginInfo>(new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        var projected = PluginMarket.MapLegacyCatalog(oldListing with
+        {
+            Download = "https://raw.githubusercontent.com/Banan1cee/whale-girl-plugins/main/packages/context-notes-1.2.1.zip",
+            Sha256 = Sha(legacyArchiveBytes),
+        });
+        Check(projected != null && PluginMarket.SameListing(projected, legacyPackage.Info),
+            "旧目录映射信息通过 SameListing 完整性校验");
+    }
+
+    var legacyEpoch = legacyGrant["epoch"].GetValue<string>();
+    legacyMarket.SetMessageSettings("context-notes", "{}");
+    var afterLegacySettings = JsonNode.Parse(File.ReadAllText(legacyGrantPath));
+    Check(legacyMarket.Enabled("context-notes") && afterLegacySettings["epoch"].GetValue<string>() == legacyEpoch,
+        "旧包设置保存保留授权代次与批准集合");
+    var legacyNode = NodeReads(args.FirstOrDefault(), Path.Combine(legacyBase, "data"), "context-notes");
+    if (legacyNode != null) Check(legacyNode.Value, "Node 运行时接受旧包映射后的完整授权");
+    legacyMarket.Uninstall("context-notes");
+
+    // C# Enabled 与真实 Node runtime 使用同一批非法 grant；任何一方单独放行都会让 UI 与执行端分叉。
+    var partialManifest = Encoding.UTF8.GetBytes("""
+        {"format":"whale-plugin/1","level":4,"id":"unified-tool","name":"工具","author":"测试","version":"1.0.0",
+         "minAppVersion":"4.1.5","description":"测试","runtime":"node-full","entry":"plugin.js",
+         "provides":{"tool.run@1":{"mode":"tool","scope":"manual"},"chat.reply@1":{"mode":"enhance","scope":"all"}},
+         "calls":["status.read@1","message.submit@1"],"dataAccess":["chat.history","model.prompt"],
+         "settingsSchema":{"type":"object","properties":{"flag":{"type":"boolean"}},"additionalProperties":false}}
+        """);
+    var partialArchive = Pack(partialManifest, "plugin.js", script);
+    File.WriteAllBytes(zipPath, partialArchive);
+    Check(market.InstallLocal(zipPath), "安装可用于部分授权的插件");
+    market.SetEnabled(id, true, fullAccessApproved: true, approvedProviders: ["tool.run@1"],
+        approvedCalls: [], approvedDataAccess: ["model.prompt"]);
+    Check(market.Enabled(id), "合法部分授权启用");
+    var partialGrant = JsonNode.Parse(File.ReadAllText(grantPath));
+    Check(partialGrant["approvedProviders"].ToJsonString() == "[\"tool.run@1\"]"
+        && partialGrant["approvedCalls"].AsArray().Count == 0
+        && partialGrant["approvedDataAccess"].ToJsonString() == "[\"model.prompt\"]",
+        "部分授权只写入选中的子集");
+    var partialNode = NodeReads(args.FirstOrDefault(), data);
+    if (partialNode != null) Check(partialNode.Value, "Node 接受同一份合法部分授权");
+
+    var partialEpoch = partialGrant["epoch"].GetValue<string>();
+    var partialPackageHash = partialGrant["packageHash"].GetValue<string>();
+    var partialManifestHash = partialGrant["manifestHash"].GetValue<string>();
+    var partialEntryHash = partialGrant["entryHash"].GetValue<string>();
+    market.SetMessageSettings(id, "{\"flag\":true}");
+    var preservedGrant = JsonNode.Parse(File.ReadAllText(grantPath));
+    Check(preservedGrant["epoch"].GetValue<string>() == partialEpoch
+        && preservedGrant["packageHash"].GetValue<string>() == partialPackageHash
+        && preservedGrant["manifestHash"].GetValue<string>() == partialManifestHash
+        && preservedGrant["entryHash"].GetValue<string>() == partialEntryHash
+        && preservedGrant["approvedProviders"].ToJsonString() == "[\"tool.run@1\"]"
+        && preservedGrant["approvedCalls"].AsArray().Count == 0
+        && preservedGrant["approvedDataAccess"].ToJsonString() == "[\"model.prompt\"]"
+        && preservedGrant["settings"]["flag"].GetValue<bool>(),
+        "保存设置保留当前部分授权、代次和包摘要");
+
+    var settingsPath = Path.Combine(installed, "settings.json");
+    var settingsBeforeFailure = File.ReadAllText(settingsPath);
+    using (new FileStream(grantPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        Reject(() => market.SetMessageSettings(id, "{\"flag\":false}"), "grant 写入失败时设置保存必须失败");
+    Check(File.ReadAllText(settingsPath) == settingsBeforeFailure,
+        "grant 写入失败时设置文件回滚到保存前内容");
+    Check(market.Enabled(id), "grant 写入失败回滚后原合法授权仍有效");
+
+    var invalidGrants = new (string Name, Action<JsonNode> Mutate)[]
+    {
+        ("provider-not-array", grant => grant["approvedProviders"] = "tool.run@1"),
+        ("provider-duplicate", grant => grant["approvedProviders"] = new JsonArray("tool.run@1", "tool.run@1")),
+        ("provider-unknown", grant => grant["approvedProviders"] = new JsonArray("tool.run@1", "not-declared@1")),
+        ("call-not-array", grant => grant["approvedCalls"] = null),
+        ("call-duplicate", grant => grant["approvedCalls"] = new JsonArray("status.read@1", "status.read@1")),
+        ("call-unknown", grant => grant["approvedCalls"] = new JsonArray("status.read@1", "not-declared@1")),
+        ("call-disabled", grant => grant["approvedCalls"] = new JsonArray("message.submit@1")),
+        ("data-not-array", grant => grant["approvedDataAccess"] = "chat.history"),
+        ("data-duplicate", grant => grant["approvedDataAccess"] = new JsonArray("chat.history", "chat.history")),
+        ("data-unknown", grant => grant["approvedDataAccess"] = new JsonArray("chat.history", "not-declared")),
+        ("data-missing-with-declaration", grant => ((JsonObject)grant).Remove("approvedDataAccess", out _)),
+    };
+    foreach (var (name, mutate) in invalidGrants)
+    {
+        var invalid = JsonNode.Parse(preservedGrant.ToJsonString());
+        mutate(invalid);
+        File.WriteAllText(grantPath, invalid.ToJsonString());
+        var csharpEnabled = market.Enabled(id);
+        var nodeEnabled = NodeReads(args.FirstOrDefault(), data);
+        Check(!csharpEnabled, "C# 拒绝非法授权：" + name);
+        if (nodeEnabled != null) Check(!nodeEnabled.Value, "Node 拒绝同一非法授权：" + name);
+    }
+
+    File.WriteAllText(grantPath, preservedGrant.ToJsonString());
+    Check(market.Enabled(id), "恢复合法授权后可读");
+    var restoredNode = NodeReads(args.FirstOrDefault(), data);
+    if (restoredNode != null) Check(restoredNode.Value, "Node 也认可恢复后的合法授权");
+    Reject(() => market.SetEnabled(id, true, fullAccessApproved: true,
+        approvedProviders: ["tool.run@1", "tool.run@1"]), "重复 provider 不能写入 grant");
+    Reject(() => market.SetEnabled(id, true, fullAccessApproved: true,
+        approvedCalls: ["message.submit@1"]), "禁用 call 不能写入 grant");
+    market.SetEnabled(id, true, fullAccessApproved: true, approvedProviders: Array.Empty<string>(),
+        approvedCalls: Array.Empty<string>(), approvedDataAccess: Array.Empty<string>());
+    Check(market.Enabled(id), "三个授权集合均可为空");
+    var emptyNode = NodeReads(args.FirstOrDefault(), data);
+    if (emptyNode != null) Check(emptyNode.Value, "Node 接受三个空授权集合");
+    market.Uninstall(id);
+
+    var noDataManifest = JsonNode.Parse(Encoding.UTF8.GetString(partialManifest)).AsObject();
+    noDataManifest.Remove("dataAccess");
+    File.WriteAllBytes(zipPath, Pack(Encoding.UTF8.GetBytes(noDataManifest.ToJsonString()), "plugin.js", script));
+    Check(market.InstallLocal(zipPath), "安装未声明 dataAccess 的历史兼容插件");
+    market.SetEnabled(id, true, fullAccessApproved: true);
+    var noDataGrant = JsonNode.Parse(File.ReadAllText(grantPath));
+    noDataGrant.AsObject().Remove("approvedDataAccess");
+    File.WriteAllText(grantPath, noDataGrant.ToJsonString());
+    Check(market.Enabled(id), "未声明 dataAccess 时历史 grant 缺字段按空数组兼容");
+    var missingDataNode = NodeReads(args.FirstOrDefault(), data);
+    if (missingDataNode != null) Check(missingDataNode.Value, "Node 同样兼容未声明 dataAccess 的缺省字段");
+    market.Uninstall(id);
+
+    noDataManifest["calls"] = new JsonArray("status.read@1", "message.sendCover@1");
+    File.WriteAllBytes(zipPath, Pack(Encoding.UTF8.GetBytes(noDataManifest.ToJsonString()), "plugin.js", script));
+    Check(market.InstallLocal(zipPath), "安装含语音封面调用的插件");
+    market.SetEnabled(id, true, fullAccessApproved: true);
+    var defaultCoverGrant = JsonNode.Parse(File.ReadAllText(grantPath));
+    Check(defaultCoverGrant["approvedCalls"].AsArray().Select(item => item.GetValue<string>())
+            .SequenceEqual(new[] { "status.read@1" }),
+        "message.sendCover@1 不随普通默认调用集合自动获批");
+    market.SetEnabled(id, true, fullAccessApproved: true, approvedProviders: ["tool.run@1"],
+        approvedCalls: ["message.sendCover@1"], approvedDataAccess: Array.Empty<string>());
+    var explicitCoverGrant = JsonNode.Parse(File.ReadAllText(grantPath));
+    Check(explicitCoverGrant["approvedCalls"].AsArray().Select(item => item.GetValue<string>())
+            .SequenceEqual(new[] { "message.sendCover@1" }),
+        "message.sendCover@1 可单独勾选授权");
+    market.Uninstall(id);
 
     // 启动器只验证 Wasm 文件头；模块完整性、导入及 ABI 交由执行器验证。
     byte[] wasm = [0, 97, 115, 109, 1, 0, 0, 0];
@@ -208,7 +435,9 @@ try
         {
             market.SetMessageSettings(id, "{\"count\":1}");
             var revisedGrant = JsonNode.Parse(File.ReadAllText(grantPath));
-            Check(revisedGrant["chatConfirmed"].GetValue<bool>() && revisedGrant["epoch"].GetValue<string>() != grant["epoch"].GetValue<string>(), "设置重签保留已有聊天确认");
+            Check(revisedGrant["chatConfirmed"].GetValue<bool>()
+                && revisedGrant["epoch"].GetValue<string>() == grant["epoch"].GetValue<string>(),
+                "设置更新只换快照并保留已有聊天确认");
             revisedGrant["chatConfirmed"] = false;
             File.WriteAllText(grantPath, revisedGrant.ToJsonString());
             Check(!market.Enabled(id), "聊天确认丢失时不认可授权");
@@ -326,7 +555,8 @@ namespace WhaleLauncher
 {
     internal static class UpdateManifestService
     {
-        internal static string LocalVersion(string _) => "4.1.5";
+        internal static string LocalVersion(string baseDir) =>
+            baseDir.Contains("legacy-flow", StringComparison.OrdinalIgnoreCase) ? "4.3.0" : "4.1.5";
         internal static int LocalEpoch(string _) => 1;
     }
 }
