@@ -106,7 +106,7 @@ test('开发者入口链接官方材料并提供只读 ZIP 校验', () => {
   const page = read('launcher/Views/PluginMarketPage.xaml.cs');
   const links = read('launcher/PluginDeveloperLinks.cs');
   assert.match(xaml, /x:Name="DocumentsToggle"/);
-  assert.match(xaml, /Content="插件作者入门"/);
+  assert.match(xaml, /Content="插件作者入门（含 AI 制作）"/);
   assert.match(xaml, /Click="OnProtocolGuide"/);
   assert.match(page, /SetDocumentsExpanded/);
   assert.match(page, /ShowGuide\("PluginProtocolGuide"\)/);

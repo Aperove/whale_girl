@@ -5,6 +5,15 @@
 
 ## 插件任务入口
 
+### 给制作插件的 AI：先发现官方 Skill
+
+- 遇到「制作插件 / 把功能做成插件」任务，优先使用 `whale-plugin-author`。正式维护源为 `Banan1cee/whale-girl-plugins` 的 `scripts/skills/whale-plugin-author/`，不是宿主仓库内的旧副本。
+- 未安装时先说明来源和安装目标，按用户授权使用现有 GitHub skill-installer；解析并记录 main 的完整提交，不覆盖同名 skill。默认作者链路不需要下载宿主源码，勿另维护一份协议或模板。
+- 先明确目标、触发、数据、设置、交付与验证范围，优先满足需求的最低等级：0–3 → 4 → 定向源码调查。缺编译器、Node 好写或模板方便不能成为升级理由。
+- 4 级公开能力仍不足才只读调查最小宿主范围；调查不授权修改宿主、启动器或校验器。制作不自动安装/启用插件、真实发送、投稿或推送。
+- 用户入口与可复制安装提示词见 `docs/插件作者入门.md`；这是给编码 AI 的作者工具，不是装进鲸鲸的插件，也不应自动加载到聊天机器人。
+
+
 - 4.3.0 起只有一种可执行插件协议 **whale-plugin/1**，规范见 `docs/插件协议.md`。旧 Api 1/2/3/4 可执行插件不再运行（卡片只显示和卸载），纯数据人设包继续支持。
 - 修改插件清单、权限或执行入口前，先看 `docs/插件协议.md`。包只含 `plugin.json` 和对应等级的入口（1–3 级 `plugin.wasm`，4 级 `plugin.js`）。宿主、启动器和作者 CLI 以 `src/services/pluginProtocolRegistry.json` 为等级、能力、模式、作用域及输入输出 schema 的唯一来源。
 - 作者工具：`npm run plugin -- init|validate|test|pack|trial`，模板在 `templates/plugins/`。validate/test/trial 都是静态检查，不执行插件代码，不安装、不授权。
