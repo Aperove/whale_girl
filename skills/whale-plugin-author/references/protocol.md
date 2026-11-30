@@ -12,7 +12,7 @@
 | 1 | `wasm-restricted` | `plugin.wasm` | `tool.run@1` | 必须 `[]` |
 | 2 | `wasm-restricted` | `plugin.wasm` | `tool.run@1` | 必须 `[]` |
 | 3 | `wasm-restricted` | `plugin.wasm` | `tool.run@1`、`chat.received@1`、`chat.pre_reply@1`、`chat.prompt@1`、`chat.before_send@1`、`chat.reply@1` | 必须 `[]` |
-| 4 | `node-full` | `plugin.js` | `tool.run@1`、`chat.received@1`、`chat.pre_reply@1`、`chat.prompt@1`、`chat.before_send@1`、`chat.reply@1`、`chat.generate@1`、`chat.handle@1`、`chat.search@1`、`task.tick@1`、`chat.dispatched@1`、`app.start@1`、`app.stop@1` | 38 项（§4） |
+| 4 | `node-full` | `plugin.js` | `tool.run@1`、`chat.received@1`、`chat.pre_reply@1`、`chat.prompt@1`、`chat.before_send@1`、`chat.reply@1`、`chat.generate@1`、`chat.handle@1`、`chat.search@1`、`task.tick@1`、`chat.dispatched@1`、`app.start@1`、`app.stop@1` | 39 项（§4） |
 
 - 1 级：`run` 返回整数就是结果。
 - 2–3 级：`run` 必须返回 `0`，结果通过 `output_byte` 写 UTF-8；2 级工具收到原始文本，3 级聊天能力收到 JSON 信封（§6）。
@@ -132,16 +132,17 @@ JSON Schema 子集，根必须是 `object`，深度 ≤8，只允许这些关键
 
 ## 4. 宿主能力（calls，只有 4 级能声明）
 
-注册表里共 51 项能力，但 4 级清单**只能声明下面 38 项**（不在名单里的写在 `calls` 会让清单校验失败）。按风险分组，声明越少越安全。
+注册表里共 53 项能力，但 4 级清单**只能声明下面 39 项**（不在名单里的写在 `calls` 会让清单校验失败）。按风险分组，声明越少越安全。
 
 - 只读、无副作用：`status.read@1`、`settings.read@1`、`features.read@1`、`persona.read@1`、`reminders.list@1`、`reminders.rules@1`、`stickers.status@1`、`care.decide@1`、`digest.status@1`、`plugins.status@1`、`moments.snapshot@1`、`moments.result@1`、`moments.settings@1`、`wechat.status@1`、`bridge.status@1`
 - 读隐私数据（需在启用确认里逐项同意）：`memory.recent@1`、`memory.recall@1`、`contacts.search@1`、`contacts.get@1`、`contacts.list@1`、`diary.status@1`、`diary.read@1`、`moments.latest@1`、`moments.request@1`
 - 联网或计费：`search.query@1`（联网）、`model.complete@1`、`digest.generate@1`、`diary.generate@1`（计费）
-- 写入或外发：`message.send@1`、`persona.write@1`、`settings.write@1`、`memory.write@1`、`reminders.create@1`、`reminders.cancel@1`、`stickers.enqueue@1`、`moments.action@1`、`moments.publish@1`
+- 写入或外发：`message.send@1`、`persona.write@1`、`settings.write@1`、`memory.write@1`、`reminders.create@1`、`reminders.cancel@1`、`stickers.enqueue@1`、`moments.action@1`、`moments.publish@1`、`features.control@1`
 - 保留不可用：`message.submit@1`（可以声明，调用永远得到 `host_capability_disabled`）
 
-- 不能在 `calls` 里声明的 13 项（注册表有、但当前等级不开放，写了会 `manifest_calls_invalid`）：`reminders.enqueue@1`、`reminders.due@1`、`reminders.ack@1`、`reminders.permission@1`、`reminders.pendingFor@1`、`stickers.gate@1`、`stickers.pending@1`、`stickers.claim@1`、`stickers.ack@1`、`stickers.cancel@1`、`moments.claim@1`、`moments.complete@1`、`contacts.sync@1`。
+- 不能在 `calls` 里声明的 14 项（注册表有、但当前等级不开放，写了会 `manifest_calls_invalid`）：`reminders.enqueue@1`、`reminders.due@1`、`reminders.ack@1`、`reminders.permission@1`、`reminders.pendingFor@1`、`stickers.gate@1`、`stickers.pending@1`、`stickers.claim@1`、`stickers.ack@1`、`stickers.cancel@1`、`moments.claim@1`、`moments.complete@1`、`contacts.sync@1`、`pat.ack@1`。
 
+- `features.control@1` 的输入只有 `{action:'disable'|'release', key}`。`disable` 只对 `stickers`、`pat`、`envContext`、`memorySnapshot`、`relations`、`momentsPublish`、`careGroups`、`careOthers`、`proactiveCare` 这九项运行时开关生效；不能启用用户关闭的基础功能，也不能改 `plugins`、`groupAddressGuard`、`wechatAccountGuard`、`careOnlyMaster`、`memoryV2`、`mediaCleanup`。多个插件可分别禁同一项，`release` 只撤销调用者自己的覆盖；覆盖不写回 `config.json`，撤权、换授权代次或进程重启后失效。
 - `message.send@1`：输入 `{chatId, text, delivery?, name?, chatType?}`；`delivery:"voice"` 是让宿主用文本合成语音发，不能上传音频文件；返回 `{id, status:'queued', confirmed:false}` 只表示已排队，真正能不能发还要过宿主发送策略（禁言/白名单/额度）。
 - `message.submit@1`：注册表里 `enabled:false`，可以写进 `calls` 但永远不执行，调用会得到 `host_capability_disabled`。
 - 宿主能力失败时插件拿到的是统一错误码（见 `testing.md`，例如 `host_call_failed`），不要按内部实现分支。

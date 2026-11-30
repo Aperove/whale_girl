@@ -13,6 +13,7 @@ const time = require('../../infra/time');
 const features = require('../../infra/features');
 const settings = require('../settings');
 const careService = require('../care');
+const { capturePluginAuthorization, isPluginTaskAuthorized } = require('../pluginTaskAuthorization');
 const { error, text, list } = require('./helpers');
 
 function create(runtime, { search = searchService.search } = {}) {
@@ -21,9 +22,21 @@ function create(runtime, { search = searchService.search } = {}) {
 
     'settings.read@1': () => settings.getSettings(runtime),
 
-    'features.read@1': () => ({ features: features.list().map(item => ({
-      key: item.key, label: text(item.label, 80), value: features.isOn(runtime.config, item.key),
-    })) }),
+    'features.read@1': () => ({ features: features.list(runtime.config) }),
+
+    // 只允许 4 级插件临时叠加“禁用”。检查闭包绑定原授权快照，设置变更、撤权、
+    // 停用或卸载后下一次读取会让旧覆盖自动失效，不需要插件或配置代理来清理。
+    'features.control@1': (input, plugin) => {
+      if (!plugin?.id) throw error('feature_control_forbidden');
+      const authorization = capturePluginAuthorization(plugin);
+      const allowed = () => isPluginTaskAuthorized(runtime.plugins, authorization, 'features.control@1');
+      if (!allowed()) throw error('grant_revoked');
+      const state = input.action === 'disable'
+        ? features.disable(runtime.config, input.key, plugin, allowed)
+        : features.release(runtime.config, input.key, plugin);
+      if (!state) throw error('feature_control_not_allowed');
+      return { action: input.action, ...state };
+    },
 
     // 判定投影给两拨调用方：桥接要 windows/gap/wait 这些排期字段，
     // 插件只需要 due/reason/target；返回一份完整结果，避免两边各算一遍。

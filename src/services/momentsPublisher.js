@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { EMOTIONS, listImages, invalidateScan } = require('../adapters/stickers');
 const time = require('../infra/time');
+const features = require('../infra/features');
 const { describeError } = require('../infra/errors');
 const { installPresets } = require('../adapters/stickerPresets');
 
@@ -64,7 +65,7 @@ class MomentsPublisher {
   settings() {
     const m = this.config.moments || {};
     return {
-      featureEnabled: m.publishFeatureEnabled === true,
+      featureEnabled: m.publishFeatureEnabled === true && features.isOn(this.config, 'momentsPublish'),
       enabled: m.publishEnabled === true,
       withImage: m.publishWithImage === true,
       account: String(m.publishAccount || ''),

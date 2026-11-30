@@ -134,8 +134,9 @@ test('正常停止仅压缩记忆一次，重复关闭不重复写快照',async 
  await app.close();await app.close();assert.equal(closes,1);
 });
 
-test('命令行记忆工具可运行，服务在线时拒绝直接覆盖磁盘记忆',async t=>{
+test('命令行记忆工具可运行，服务在线或数据锁存活时拒绝直接覆盖磁盘记忆',async t=>{
  const {spawnSync}=require('node:child_process');const net=require('node:net');
+  const dataLock=source('src/memory/dataLock');
  const root=fixture(t);fs.mkdirSync(path.join(root,'scripts'));fs.mkdirSync(path.join(root,'data'));
  fs.cpSync(path.join(__dirname,'../src'),path.join(root,'src'),{recursive:true});
  fs.copyFileSync(path.join(__dirname,'../scripts/memory-tool.js'),path.join(root,'scripts/memory-tool.js'));
@@ -152,11 +153,23 @@ test('命令行记忆工具可运行，服务在线时拒绝直接覆盖磁盘�
  const {spawn}=require('node:child_process');const child=spawn(process.execPath,[script,'restore',bundle],{windowsHide:true,stdio:'ignore'});
  const code=await new Promise((resolve,reject)=>{child.once('exit',resolve);child.once('error',reject);});
  assert.equal(code,1);assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root,'data/store.json'),'utf8')).sessions,{});
+
+  // 端口暂时不可达时，活数据锁仍必须阻止恢复写入。
+  fs.unlinkSync(path.join(root,'data/server-port.txt'));
+  const lock=dataLock.acquire({dataDir:path.join(root,'data'),purpose:'server'});
+  try {
+    const locked=spawnSync(process.execPath,[script,'restore',bundle],{encoding:'utf8',windowsHide:true,timeout:10000});
+    assert.equal(locked.status,1,locked.stdout+locked.stderr);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root,'data/store.json'),'utf8')).sessions,{});
+  } finally {
+    lock.releaseSync();
+  }
 });
 
 test('恢复出厂在备份失败时立即停止，不执行任何删除',t=>{
  if(process.platform!=='win32')return t.skip('Windows脚本');
  const {spawnSync}=require('node:child_process');const root=fixture(t),scripts=path.join(root,'scripts');fs.mkdirSync(scripts);
+ fs.mkdirSync(path.join(root,'config'));fs.writeFileSync(path.join(root,'config','config.example.json'),'{}');
  fs.writeFileSync(path.join(root,'config.json'),'KEEP-ORIGINAL');
  fs.writeFileSync(path.join(scripts,'stop-all.ps1'),'param([switch]$Quiet)\nexit 0');
  fs.copyFileSync(path.join(__dirname,'../scripts/factory-reset.ps1'),path.join(scripts,'factory-reset.ps1'));
@@ -169,6 +182,74 @@ function Remove-Item { param($LiteralPath,[switch]$Recurse,[switch]$Force,$Error
  const result=spawnSync('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',harness],{encoding:'utf8',windowsHide:true,timeout:10000});
  assert.notEqual(result.status,0);assert.equal(fs.existsSync(path.join(root,'delete-attempted')),false,result.stdout+result.stderr);
  assert.equal(fs.readFileSync(path.join(root,'config.json'),'utf8'),'KEEP-ORIGINAL');
+});
+
+test('恢复出厂任一删除失败必须返回非0且不能报告成功',t=>{
+ if(process.platform!=='win32')return t.skip('Windows脚本');
+ const {spawnSync}=require('node:child_process');
+ const root=fixture(t),scripts=path.join(root,'scripts');fs.mkdirSync(scripts);
+ fs.mkdirSync(path.join(root,'config'));fs.writeFileSync(path.join(root,'config','config.example.json'),'{}');
+ fs.mkdirSync(path.join(root,'data'));fs.writeFileSync(path.join(root,'data','keep.txt'),'KEEP-DATA');
+ fs.writeFileSync(path.join(root,'config.json'),'KEEP-CONFIG');
+ fs.writeFileSync(path.join(scripts,'stop-all.ps1'),'param([switch]$Quiet)\nexit 0');
+ fs.copyFileSync(path.join(__dirname,'../scripts/factory-reset.ps1'),path.join(scripts,'factory-reset.ps1'));
+ const harness=path.join(root,'harness.ps1');
+ fs.writeFileSync(harness,'\uFEFF'+String.raw`
+ function Remove-Item {
+   param($LiteralPath,[switch]$Recurse,[switch]$Force,$ErrorAction)
+   if ($LiteralPath -eq (Join-Path $PSScriptRoot 'data')) { throw 'SIMULATED DELETE FAILURE' }
+   Microsoft.PowerShell.Management\Remove-Item -LiteralPath $LiteralPath -Recurse:$Recurse -Force:$Force -ErrorAction:$ErrorAction
+ }
+ & (Join-Path $PSScriptRoot 'scripts\factory-reset.ps1') -Yes -NoStart
+ `,'utf8');
+ const result=spawnSync('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',harness],{encoding:'utf8',windowsHide:true,timeout:10000});
+ assert.notEqual(result.status,0,result.stdout+result.stderr);
+ assert.equal(fs.readFileSync(path.join(root,'data','keep.txt'),'utf8'),'KEEP-DATA');
+ assert.equal(fs.readFileSync(path.join(root,'config.json'),'utf8'),'KEEP-CONFIG');
+ assert.doesNotMatch(result.stdout+result.stderr,/已恢复出厂：和刚解压时一样/);
+ assert.match(result.stdout+result.stderr,/重置未完成/);
+});
+
+test('恢复出厂在数据锁持有进程仍存活时拒绝删除',t=>{
+ if(process.platform!=='win32')return t.skip('Windows脚本');
+ const {spawnSync}=require('node:child_process');
+ const root=fixture(t),scripts=path.join(root,'scripts'),data=path.join(root,'data');fs.mkdirSync(scripts);fs.mkdirSync(data);
+ fs.mkdirSync(path.join(root,'config'));fs.writeFileSync(path.join(root,'config','config.example.json'),'{}');
+ fs.writeFileSync(path.join(data,'keep.txt'),'KEEP-LOCKED-DATA');
+ fs.writeFileSync(path.join(data,'.data.lock'),JSON.stringify({
+   version:1,token:'fixture-token',pid:process.pid,startedAt:Date.now(),host:os.hostname(),purpose:'server'
+ }));
+ fs.writeFileSync(path.join(scripts,'stop-all.ps1'),'param([switch]$Quiet)\nexit 0');
+ fs.copyFileSync(path.join(__dirname,'../scripts/factory-reset.ps1'),path.join(scripts,'factory-reset.ps1'));
+ const result=spawnSync('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',path.join(scripts,'factory-reset.ps1'),'-Yes','-NoStart'],{
+   encoding:'utf8',windowsHide:true,timeout:10000,cwd:root
+ });
+ assert.notEqual(result.status,0,result.stdout+result.stderr);
+ assert.equal(fs.readFileSync(path.join(data,'keep.txt'),'utf8'),'KEEP-LOCKED-DATA');
+ assert.match(result.stdout+result.stderr,/无法确认数据目录锁已释放/);
+ assert.doesNotMatch(result.stdout+result.stderr,/已恢复出厂：和刚解压时一样/);
+});
+
+test('恢复出厂缺少出厂配置时在删除前取消',t=>{
+ if(process.platform!=='win32')return t.skip('Windows脚本');
+ const {spawnSync}=require('node:child_process');
+ const root=fixture(t),scripts=path.join(root,'scripts'),data=path.join(root,'data');fs.mkdirSync(scripts);fs.mkdirSync(data);
+ fs.writeFileSync(path.join(data,'keep.txt'),'KEEP-WITHOUT-EXAMPLE');
+ fs.writeFileSync(path.join(scripts,'stop-all.ps1'),'\uFEFFparam([switch]$Quiet)\nexit 0','utf8');
+ fs.copyFileSync(path.join(__dirname,'../scripts/factory-reset.ps1'),path.join(scripts,'factory-reset.ps1'));
+ const result=spawnSync('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',path.join(scripts,'factory-reset.ps1'),'-Yes','-NoStart'],{
+   encoding:'utf8',windowsHide:true,timeout:10000,cwd:root
+ });
+ assert.notEqual(result.status,0,result.stdout+result.stderr);
+ assert.equal(fs.readFileSync(path.join(data,'keep.txt'),'utf8'),'KEEP-WITHOUT-EXAMPLE');
+ assert.match(result.stdout+result.stderr,/删除任何数据前已取消/);
+});
+
+test('Windows PowerShell 诊断脚本保留 UTF-8 BOM，PS5.1 中文提示不按 ANSI 误读',()=>{
+ for(const file of ['scripts/factory-reset.ps1','scripts/stop-all.ps1']) {
+  const bytes=fs.readFileSync(path.join(__dirname,'..',file));
+  assert.deepEqual([...bytes.subarray(0,3)],[0xEF,0xBB,0xBF],file+' 缺少 UTF-8 BOM');
+ }
 });
 
 test('记忆v2停止准备接口只返回结果，要求本机令牌且拒绝未保存状态',async t=>{

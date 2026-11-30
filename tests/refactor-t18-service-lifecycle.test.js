@@ -44,8 +44,11 @@ test('bounded runner has the real offline snapshot consumer and preserves diagno
   assert.match(runner, /Kill\(entireProcessTree:\s*true\)/);
   assert.match(runner, /Stopwatch|TimeProvider/);
   assert.match(read('launcher/ProcessJob.cs'), /KILL_ON_JOB_CLOSE/);
-  assert.match(read('launcher/Views/DiagPage.xaml.cs'), /private (?:async )?Task<\(int Code, string Output\)> RunToolAsync\(/,
-    'the reserved diagnostic caller wrapper remains available; its pending F42 body is not locked into a test');
+  const diag = read('launcher/Views/DiagPage.xaml.cs');
+  assert.match(diag, /private async Task<\(int Code, string Output\)> RunToolAsync\(string exe, IReadOnlyList<string> args/,
+    '诊断工具入口必须使用参数列表，不能拼引号命令串');
+  assert.match(diag, /ProcessRunner\.RunAsync\(psi, null, TimeSpan\.FromMilliseconds\(timeoutMs\)\)/,
+    '诊断工具必须复用有截止时间和清理确认的 ProcessRunner');
 });
 
 test('start button auto-upgrades memory through the stable maintenance/auto contract', () => {

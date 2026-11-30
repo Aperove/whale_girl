@@ -22,7 +22,7 @@ metadata:
 
 1. **等级**由入口格式决定，不能自选：纯外观 → 0；整数或纯文本工具 → 1/2；要读当前消息或改回复文本 → 3（Wasm）；要联网、调模型、发消息、定时、全接管、写文件 → 4（Node）。
 2. **provides**：只声明真正实现的扩展点，`mode`/`scope` 必须在 `protocol.md` §3 允许值内。
-3. **calls**：4 级才可声明，只写真的会调用的，且必须是 `protocol.md` §4 的 38 项之一；3 级必须 `[]`。
+3. **calls**：4 级才可声明，只写真的会调用的，且必须是 `protocol.md` §4 的 39 项之一；3 级必须 `[]`。
 
 ## 硬规则
 
@@ -34,6 +34,8 @@ metadata:
 - 要读或改 `system` 必须声明 `dataAccess: ["model.prompt"]`，要读会话历史声明 `["chat.history"]`（`chat.generate@1` 的历史在 `turns`，没授权时是 `[]`）；没声明的增强者既读不到也改不动，宿主按字段回收，不会让你清空提示词。
 - 同一 id 更新必须升 `version`，`author` 不变。
 - `message.send@1` 返回 `queued` / `confirmed:false` 只表示已排队，不是微信已送达；`message.submit@1` 声明了也永远不可用。
+- `pat.ack@1` 是桥接拍一拍回执的宿主内部写能力，不属于插件可声明接口；不要写进 `calls`，也不要尝试替代宿主回执。
+- `features.control@1` 只允许临时 `disable` / `release` 九项运行时开关：`stickers`、`pat`、`envContext`、`memorySnapshot`、`relations`、`momentsPublish`、`careGroups`、`careOthers`、`proactiveCare`。它不能启用用户已关功能，也不能改 `plugins`、双开守卫、主人限制、启动清理或需重启项；不会写回基础配置，撤权、换授权代次或进程结束后失效。
 
 ## 工作流
 

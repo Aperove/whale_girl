@@ -16,6 +16,8 @@ const net = require('node:net');
 const backup = require('../src/memory/backup');
 const migrate = require('../scripts/migrate/import-4.0');
 const { ChatStore } = require('../src/memory/chatStore');
+const dataLock = require('../src/memory/dataLock');
+const { describeError } = require('../src/infra/errors');
 
 const root = path.resolve(__dirname, '..');
 const [cmd = 'info', arg = '', ...rest] = process.argv.slice(2);
@@ -177,7 +179,21 @@ async function main() {
       console.error('找不到文件：' + file);
       return 1;
     }
-    const info = backup.restoreFromFile(root, file);
+    let lock;
+    try {
+      // 端口探测可能因短暂不可达而假阴性；数据锁才是内核是否仍占用记忆的最终闸门。
+      lock = dataLock.acquire({ dataDir: path.join(root, 'data'), purpose: 'restore' });
+    } catch (err) {
+      console.error('不能恢复：无法确认服务已经停止，未写入记忆。');
+      console.error(describeError(err));
+      return 1;
+    }
+    let info;
+    try {
+      info = backup.restoreFromFile(root, file);
+    } finally {
+      if (lock) lock.releaseSync();
+    }
     console.log('已恢复：' + info.restored.join('、'));
     console.log(`现在有 ${info.sessions} 个聊天 / ${info.messages} 条消息 / ${info.notes} 条偏好`);
     console.log('恢复前的旧记忆已另存到 data\\backups\\，后悔了可以再 restore 回去。');
@@ -191,6 +207,6 @@ async function main() {
 }
 
 main().then((code) => { process.exitCode = code; }).catch((err) => {
-  console.error('出错了：' + (err && err.message ? err.message : err));
+  console.error('出错了：' + describeError(err));
   process.exitCode = 1;
 });

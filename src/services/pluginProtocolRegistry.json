@@ -78,6 +78,7 @@
         "message.send@1",
         "settings.read@1",
         "features.read@1",
+        "features.control@1",
         "persona.read@1",
         "memory.recent@1",
         "reminders.list@1",
@@ -418,10 +419,17 @@
       "enabled": true
     },
     "features.read@1": {
-      "inputSchema": "json",
-      "outputSchema": "json",
+      "inputSchema": "empty-object",
+      "outputSchema": "features.read.output@1",
       "sideEffect": "none",
       "requiresConsent": false,
+      "enabled": true
+    },
+    "features.control@1": {
+      "inputSchema": "features.control.input@1",
+      "outputSchema": "features.control.output@1",
+      "sideEffect": "runtime-state",
+      "requiresConsent": true,
       "enabled": true
     },
     "persona.read@1": {
@@ -784,6 +792,190 @@
       "required": [
         "ok",
         "settled"
+      ],
+      "additionalProperties": false
+    },
+    "features.control.input@1": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "disable",
+            "release"
+          ]
+        },
+        "key": {
+          "type": "string",
+          "enum": [
+            "stickers",
+            "pat",
+            "envContext",
+            "memorySnapshot",
+            "relations",
+            "careGroups",
+            "careOthers",
+            "momentsPublish",
+            "proactiveCare"
+          ]
+        }
+      },
+      "required": [
+        "action",
+        "key"
+      ],
+      "additionalProperties": false
+    },
+    "features.read.output@1": {
+      "type": "object",
+      "properties": {
+        "features": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "path": {
+                "type": "string",
+                "maxLength": 120
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 120
+              },
+              "desc": {
+                "type": "string",
+                "maxLength": 1200
+              },
+              "value": {
+                "type": "boolean"
+              },
+              "baseValue": {
+                "type": "boolean"
+              },
+              "disabledBy": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 48
+                }
+              },
+              "default": {
+                "type": "boolean"
+              },
+              "experimental": {
+                "type": "boolean"
+              },
+              "controllable": {
+                "type": "boolean"
+              },
+              "effect": {
+                "type": "string",
+                "enum": [
+                  "runtime",
+                  "startup",
+                  "restart",
+                  "protected"
+                ]
+              }
+            },
+            "required": [
+              "key",
+              "path",
+              "label",
+              "desc",
+              "value",
+              "baseValue",
+              "disabledBy",
+              "default",
+              "experimental",
+              "controllable",
+              "effect"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "features"
+      ],
+      "additionalProperties": false
+    },
+    "features.control.output@1": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "disable",
+            "release"
+          ]
+        },
+        "key": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "path": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "desc": {
+          "type": "string",
+          "maxLength": 1200
+        },
+        "value": {
+          "type": "boolean"
+        },
+        "baseValue": {
+          "type": "boolean"
+        },
+        "disabledBy": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 48
+          }
+        },
+        "default": {
+          "type": "boolean"
+        },
+        "experimental": {
+          "type": "boolean"
+        },
+        "controllable": {
+          "type": "boolean"
+        },
+        "effect": {
+          "type": "string",
+          "enum": [
+            "runtime",
+            "startup",
+            "restart",
+            "protected"
+          ]
+        }
+      },
+      "required": [
+        "action",
+        "key",
+        "path",
+        "label",
+        "desc",
+        "value",
+        "baseValue",
+        "disabledBy",
+        "default",
+        "experimental",
+        "controllable",
+        "effect"
       ],
       "additionalProperties": false
     },
