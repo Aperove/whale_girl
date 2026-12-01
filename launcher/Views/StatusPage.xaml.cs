@@ -53,6 +53,9 @@ namespace WhaleLauncher.Views
         private Snapshot _status = new Snapshot();
         // 刷新会按真实值回写控件；控件事件再触发保存就会互相打架，用它隔开。
         private bool _hostSyncing;
+        // 求 Star 细条：判定和状态都在 StarPrompt，这里只留路径与内存副本。
+        private readonly string _starPath;
+        private readonly StarPromptState _star;
 
         public StatusPage(RuntimeSupervisor sup, HostPower host)
         {
@@ -61,6 +64,8 @@ namespace WhaleLauncher.Views
             SmoothScroll.Attach(Recent);
             _sup = sup;
             _host = host;
+            _starPath = StarPrompt.PathFor(sup?.BaseDir);
+            _star = StarPrompt.Load(_starPath);
             _recentTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
             _recentTimer.Tick += async (_, __) => await PollRecentAsync();
             Loaded += async (_, __) => { _recentTimer.Start(); await PollRecentAsync(); };
@@ -131,6 +136,44 @@ namespace WhaleLauncher.Views
             // 本轮用量：命中 / 输入 / 输出 / 命中率 / 估算（和内核日志里那行同一个口径）
             RoundUsageLine.Text = FormatRoundUsage(s);
             RoundUsageLine.Foreground = (Brush)FindResource(s.HasUsage ? "Text" : "Dim");
+
+            SyncStarPrompt(s);
+        }
+
+        /// <summary>
+        /// 求 Star 细条：只在「真的用起来了」之后出现——首次三绿（内核 + 桥接 + 微信）满 3 天、
+        /// 并且收到过消息。判定与状态都在 StarPrompt 里，这里只把结果搬到界面上。
+        /// </summary>
+        private void SyncStarPrompt(Snapshot s)
+        {
+            var now = DateTimeOffset.Now;
+            var allReady = s.NodeReady && s.BrOnline && s.BrAccountOk;
+            if (StarPrompt.Observe(_star, allReady, s.StReceived > 0, now)) StarPrompt.Save(_starPath, _star);
+            StarStrip.Visibility = StarPrompt.ShouldAsk(_star, now) ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        /// <summary>点 × = 永久不再问；不搞「过几天再来一次」。</summary>
+        private void OnStarDismiss(object sender, RoutedEventArgs e)
+        {
+            StarPrompt.Dismiss(_star, DateTimeOffset.Now);
+            StarPrompt.Save(_starPath, _star);
+            StarStrip.Visibility = Visibility.Collapsed;
+        }
+
+        /// <summary>点「去点 Star」：打开仓库链接，并记住已经点过（之后不再自动出现）。</summary>
+        private void OnStarGo(object sender, RoutedEventArgs e)
+        {
+            StarPrompt.MarkClicked(_star, DateTimeOffset.Now);
+            StarPrompt.Save(_starPath, _star);
+            StarStrip.Visibility = Visibility.Collapsed;
+            try
+            {
+                Process.Start(new ProcessStartInfo(StarPrompt.RepositoryUrl) { UseShellExecute = true });
+            }
+            catch (Exception ex)
+            {
+                AppDialog.Show(Window.GetWindow(this), "打开 GitHub 失败：" + ex.Message, "Star");
+            }
         }
 
         /// <summary>本轮用量一行。没调过真模型（演示模式 / 还没聊过）就显示「—」，不猜。</summary>

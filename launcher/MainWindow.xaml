@@ -208,10 +208,23 @@
                                     Margin="6,0,0,0" Padding="8,2" FontSize="10.5" Click="OnOpenVersionHistory"
                                     ToolTip="查看 GitHub 已公开的 Windows 安装包" />
                         </StackPanel>
-                        <Button x:Name="BtnUpdate" Content="检查更新" Style="{StaticResource Ghost}"
-                                HorizontalAlignment="Left" Padding="8,2" FontSize="10.5" Margin="0"
-                                Click="OnCheckUpdate"
-                                ToolTip="从 GitHub Release 查有没有新版；只检查，不会自己改动" />
+                        <StackPanel Orientation="Horizontal" Margin="0">
+                            <Button x:Name="BtnUpdate" Content="检查更新" Style="{StaticResource Ghost}"
+                                    Padding="8,2" FontSize="10.5" Margin="0"
+                                    Click="OnCheckUpdate"
+                                    ToolTip="从 GitHub Release 查有没有新版；只检查，不会自己改动" />
+                            <!-- 常驻 Star 入口：状态页那条细条点 × 之后，想支持的人还能从这里进 -->
+                            <Button x:Name="BtnStar" Style="{StaticResource Ghost}" Margin="6,0,0,0"
+                                    Padding="8,2" FontSize="10.5" Click="OnOpenStar"
+                                    ToolTip="在浏览器打开鲸鲸的 GitHub 仓库（顺手点个 Star）">
+                                <StackPanel Orientation="Horizontal">
+                                    <Path Data="M12 2.6l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5-5.8-3-5.8 3 1.1-6.5L2.6 9.4l6.5-.9z"
+                                          Fill="#F2B33D" Width="11" Height="11" Stretch="Uniform"
+                                          VerticalAlignment="Center" />
+                                    <TextBlock Text="Star" Margin="5,0,0,0" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
                     </StackPanel>
 
                     <ListBox x:Name="Nav" Background="Transparent" BorderThickness="0"
