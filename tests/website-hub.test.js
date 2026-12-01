@@ -44,9 +44,16 @@ async function main() {
     const archive = read('downloads/index.html');
     const oldPage = read('downloads/v3.60/index.html');
     const guide = read('guide/index.html');
+    assert.ok(oldPage.includes('href="../../guide/#recovery"'));
+    assert.match(guide, /升级前的完整备份/);
+    assert.match(guide, /memory-pre-v3/);
+    assert.match(guide, /不能替代完整备份/);
+    assert.match(guide, /旧协议插件/);
+    assert.match(guide, /重新确认权限/);
+    assert.match(guide, /plugin-pre-protocol/);
     assert.match(guide, /href="https:\/\/bot\.zyyc\.cc\/guide\/"/);
     assert.match(guide, /href="\.\.\/guide\/" aria-current="page"/);
-    const topics = ['install', 'model', 'wechat-bridge', 'first-reply', 'troubleshooting', 'phone-control', 'plugins', 'data'];
+    const topics = ['install', 'model', 'wechat-bridge', 'first-reply', 'troubleshooting', 'phone-control', 'plugins', 'data', 'recovery'];
     for (const topic of topics) {
       assert.ok(guide.includes(`href="#${topic}"`), `目录缺少 ${topic}`);
       assert.ok(guide.includes(`id="${topic}"`), `教程缺少章节锚点 ${topic}`);

@@ -83,20 +83,14 @@ test('市场签名暂时隐藏，验签代码、公钥和签名工具保留', ()
   assert.doesNotMatch(page, /来源：市场目录（已签名）|来源：未签名目录/);
 });
 
-test('市场目录只增量读取可映射的旧 Wasm 目录，不读取旧 Api4', () => {
+test('4.3 市场只读取新版插件目录与独立人设目录', () => {
   const catalog = read('launcher/PluginCatalog.cs');
   const market = read('launcher/PluginMarket.cs');
   assert.match(catalog, /PersonaCatalogUrl/);
   assert.match(catalog, /index-personas\.json/);
   assert.match(catalog, /ParseSignedCatalog/);
   assert.match(catalog, /DownloadCandidates/);
-  // Api 1–3 只作为旧 Wasm 候选目录，解析后必须映射成 v5；Api4 旧 Node 不进入 4.3 市场。
-  assert.doesNotMatch(catalog, /index-v4\.json/);
-  assert.match(catalog, /index\.json/);
-  assert.match(catalog, /index-v2\.json/);
-  assert.match(catalog, /index-v3\.json/);
-  assert.match(catalog, /ParseLegacyCatalog/);
-  assert.match(catalog, /PluginMarket\.MapLegacyCatalog/);
+  assert.doesNotMatch(catalog, /index\.json|index-v[234]\.json|ParseLegacyCatalog|MapLegacyCatalog/);
   assert.match(market, /PluginCatalog\.DownloadAsync/);
   assert.doesNotMatch(market, /CatalogAsync|FeedbackAsync|DownloadCandidates|ParseSignedCatalog/);
 });
@@ -231,4 +225,13 @@ test('插件设置的 string 字段按 format 换控件，数组字段是单列�
   // 密钥字段给一次性明文提示，滑块刻度读 author 的 step。
   assert.match(panel, /HasFormat\(document\.Root, PluginSettingFormat\.Secret\)/);
   assert.match(panel, /PluginSliderSpec\.TryCreate\(sliderType, node\.Minimum, node\.Maximum, node\.Step/);
+});
+
+test('启动和市场刷新都会替换旧协议插件并显示可重试的结果', () => {
+  const main = read('launcher/MainWindow.xaml.cs');
+  const page = read('launcher/Views/PluginMarketPage.xaml.cs');
+  assert.ok(main.includes('await _pluginMarket.UpgradeLegacyAsync()'));
+  assert.ok(page.includes('await _market.UpgradeLegacyAsync()'));
+  assert.ok(page.includes('LegacyUpgradeStatus.Text = _market.LegacyUpgradeStatus'));
+  assert.match(read('launcher/Views/PluginMarketPage.xaml'), /x:Name="LegacyUpgradeStatus"/);
 });

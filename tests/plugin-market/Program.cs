@@ -183,85 +183,72 @@ try
         return nodeProcess.ExitCode == 0;
     }
 
-    var legacyFixtures = new[]
-    {
-        ("text-counter", "text-counter-1.0.0.zip", 1),
-        ("context-notes", "context-notes-1.2.1.zip", 3),
-        ("followup-window", "followup-window-1.0.0.zip", 3),
-    };
-    var legacyPackages = new Dictionary<string, PluginPackage>(StringComparer.Ordinal);
-    foreach (var (legacyId, filename, level) in legacyFixtures)
-    {
-        var legacyArchive = Resource("LegacyPackage." + filename);
-        var mapping = PluginLegacyWasmMapper.MapArchive(legacyArchive);
-        var mappedPackage = PluginMarket.ReadPackage(legacyArchive);
-        Check(mappedPackage.Info.Id == legacyId && mappedPackage.Info.Level == level && mappedPackage.Info.IsUnified,
-            "旧包映射为统一协议：" + legacyId);
-        Check(mapping.PackageSha256 == Sha(legacyArchive)
-            && mapping.ManifestSha256 == Sha(mappedPackage.RawManifest)
-            && mapping.WasmSha256 == Sha(mappedPackage.Module)
-            && mappedPackage.RawManifest.SequenceEqual(mapping.ManifestBytes)
-            && mappedPackage.Module.SequenceEqual(mapping.WasmBytes),
-            "旧包 ZIP、合成清单与原 Wasm 摘要绑定：" + legacyId);
-        legacyPackages[legacyId] = mappedPackage;
-    }
-    var legacyCatalog1 = PluginCatalog.ParseLegacyCatalog(Resource("LegacyCatalog.index.json"), 1);
-    var legacyCatalog2 = PluginCatalog.ParseLegacyCatalog(Resource("LegacyCatalog.index-v2.json"), 2);
-    var legacyCatalog3 = PluginCatalog.ParseLegacyCatalog(Resource("LegacyCatalog.index-v3.json"), 3);
-    Check(legacyCatalog1.Length == 1 && PluginMarket.SameListing(legacyCatalog1[0], legacyPackages["text-counter"].Info),
-        "真实 Api1 目录条目通过 SameListing");
-    Check(legacyCatalog2.Length == 0, "Api2 daily-digest HostAction 不进入可运行目录");
-    Check(legacyCatalog3.Length == 2
-        && legacyCatalog3.All(item => PluginMarket.SameListing(item, legacyPackages[item.Id].Info)),
-        "真实 Api3 目录条目逐一通过 SameListing");
-    Check(legacyCatalog1.Concat(legacyCatalog3).All(item =>
-            Version.Parse(item.MinAppVersion) >= new Version(4, 3, 0)),
-        "旧目录映射的最低版本不会被合成清单降级");
-    var dailyDigest = Resource("LegacyPackage.daily-digest-1.0.0.zip");
-    RejectBecause(() => PluginMarket.ReadPackage(dailyDigest), "legacy_host_action_unsupported",
-        "HostAction.summary 旧包不能映射为可运行插件");
+    // 旧 ZIP 只能识别以便替换，不能再合成清单并获得执行权限。
+    foreach (var filename in new[] { "text-counter-1.0.0.zip", "context-notes-1.2.1.zip", "followup-window-1.0.0.zip", "daily-digest-1.0.0.zip" })
+        Reject(() => PluginMarket.ReadPackage(Resource("LegacyPackage." + filename)), "拒绝直接安装旧协议包");
 
-    var legacyBase = Path.Combine(temp, "legacy-flow");
-    var legacyMarket = new PluginMarket(legacyBase);
-    var legacyFlowZip = Path.Combine(temp, "context-notes-1.2.1.zip");
-    var legacyArchiveBytes = Resource("LegacyPackage.context-notes-1.2.1.zip");
-    File.WriteAllBytes(legacyFlowZip, legacyArchiveBytes);
-    Check(legacyMarket.InstallLocal(legacyFlowZip), "旧 Api3 包可本地安装");
-    Check(!legacyMarket.Enabled("context-notes"), "旧包安装时不签发授权");
-    legacyMarket.SetEnabled("context-notes", true, chatAccessApproved: true);
-    Check(legacyMarket.Enabled("context-notes"), "旧包映射后可按 v5 规则启用");
-    var legacyGrantPath = Path.Combine(legacyBase, "data", "plugins", "context-notes", "grant.json");
-    var legacyPackage = PluginMarket.ReadPackage(legacyArchiveBytes);
-    var legacyGrant = JsonNode.Parse(File.ReadAllText(legacyGrantPath));
-    Check(legacyGrant["packageHash"].GetValue<string>() == Sha(legacyArchiveBytes)
-        && legacyGrant["manifestHash"].GetValue<string>() == Sha(legacyPackage.RawManifest)
-        && legacyGrant["entryHash"].GetValue<string>() == Sha(legacyPackage.Module),
-        "旧包授权绑定原始 ZIP、合成清单与原 Wasm");
-    Check(File.ReadAllBytes(Path.Combine(legacyBase, "data", "plugins", "context-notes.zip"))
-        .SequenceEqual(legacyArchiveBytes), "安装不改写旧 ZIP 原始字节");
-
-    using (var legacyInput = new ZipArchive(new MemoryStream(legacyArchiveBytes), ZipArchiveMode.Read))
-    using (var legacyManifestStream = legacyInput.GetEntry("plugin.json").Open())
-    using (var legacyManifestJson = JsonDocument.Parse(legacyManifestStream))
+    for (var api = 1; api <= 4; api++)
     {
-        var oldListing = legacyManifestJson.RootElement.Deserialize<PluginInfo>(new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-        var projected = PluginMarket.MapLegacyCatalog(oldListing with
+        var legacyBase = Path.Combine(temp, "legacy-flow-" + api);
+        var legacyMarket = new PluginMarket(legacyBase);
+        var pluginRoot = Path.Combine(legacyBase, "data", "plugins");
+        Directory.CreateDirectory(pluginRoot);
+        var oldBytes = Pack(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new {
+            Api = api, Id = id, Name = "旧插件", Author = "测试", Version = "9.0.0",
+            MinAppVersion = "4.0.0", Description = "旧版", Kind = "tool"
+        })), api == 4 ? "plugin.js" : "plugin.wasm", script);
+        File.WriteAllBytes(Path.Combine(pluginRoot, id + ".zip"), oldBytes);
+        var oldSettings = Path.Combine(pluginRoot, id + ".flow-settings.json");
+        File.WriteAllText(oldSettings, "{\"flag\":true}");
+        File.WriteAllText(Path.Combine(pluginRoot, id + ".flow-grant.json"), "{}");
+        File.WriteAllText(Path.Combine(pluginRoot, id + ".enabled"), "1");
+        var catalogReads = 0;
+        var downloads = 0;
+        var replacement = PluginMarket.ReadPackage(archive).Info with { Sha256 = Sha(archive) };
+        Task<PluginInfo[]> Catalog(params PluginInfo[] items) { catalogReads++; return Task.FromResult(items); }
+        Task<byte[]> Download(PluginInfo _) { downloads++; return Task.FromResult(archive); }
+        var noMatch = await legacyMarket.UpgradeLegacyAsync(() => Catalog(replacement with { Author = "其他作者" }), Download);
+        Check(noMatch.Length == 1 && !noMatch[0].Updated && downloads == 0, "作者不同禁止自动接管");
+        Check(!File.Exists(Path.Combine(pluginRoot, id + ".enabled"))
+            && !File.Exists(Path.Combine(pluginRoot, id + ".flow-grant.json")), "联网前撤销旧授权");
+        Check(File.ReadAllBytes(Path.Combine(pluginRoot, id + ".zip")).SequenceEqual(oldBytes), "没有替代包保留旧包");
+        var offline = await legacyMarket.UpgradeLegacyAsync(() => throw new IOException("offline"), Download);
+        Check(!offline.Single().Updated && downloads == 0, "断网报告失败且不下载");
+        var incompatible = await legacyMarket.UpgradeLegacyAsync(() => Catalog(replacement with { MinAppVersion = "99.0.0" }), Download);
+        Check(!incompatible.Single().Updated && downloads == 0, "没有兼容版本时不下载");
+        var corrupt = await legacyMarket.UpgradeLegacyAsync(() => Catalog(replacement with { Sha256 = new string('0', 64) }), Download);
+        Check(!corrupt.Single().Updated && File.ReadAllBytes(Path.Combine(pluginRoot, id + ".zip")).SequenceEqual(oldBytes), "哈希不符保留旧包");
+        var mismatch = await legacyMarket.UpgradeLegacyAsync(() => Catalog(replacement with { Version = "2.0.0" }), Download);
+        Check(!mismatch.Single().Updated, "清单不一致禁止替换");
+        if (api == 2)
         {
-            Download = "https://raw.githubusercontent.com/Banan1cee/whale-girl-plugins/main/packages/context-notes-1.2.1.zip",
-            Sha256 = Sha(legacyArchiveBytes),
-        });
-        Check(projected != null && PluginMarket.SameListing(projected, legacyPackage.Info),
-            "旧目录映射信息通过 SameListing 完整性校验");
+            var blockedData = Path.Combine(pluginRoot, id, "data");
+            Directory.CreateDirectory(Path.GetDirectoryName(blockedData));
+            File.WriteAllText(blockedData, "阻止数据目录创建");
+            var failed = await legacyMarket.UpgradeLegacyAsync(() => Catalog(replacement), Download);
+            Check(!failed.Single().Updated && failed[0].BackupPath != null
+                && File.ReadAllBytes(Path.Combine(pluginRoot, id + ".zip")).SequenceEqual(oldBytes)
+                && !File.Exists(Path.Combine(pluginRoot, id, "plugin.json")), "安装中途失败恢复旧包且不残留新清单");
+            File.Delete(blockedData);
+        }
+        if (api == 4) File.WriteAllText(oldSettings, "{\"retiredSetting\":true}");
+        var result = await legacyMarket.UpgradeLegacyAsync(() => Catalog(replacement), Download);
+        Check(result.Single().Updated && legacyMarket.Installed().Single().IsUnified, "Api" + api + "自动换成真实统一协议包，允许协议换代时版本号重置");
+        Check(!legacyMarket.Enabled(id) && !File.Exists(Path.Combine(pluginRoot, id, "grant.json")), "自动更新不产生新权限");
+        if (api == 4)
+            Check(legacyMarket.MessageSettings(id) == "{}" && result[0].Message.Contains("不兼容")
+                && File.ReadAllText(oldSettings).Contains("retiredSetting"), "不兼容设置保留原件并明确提示重新配置");
+        else
+            Check(legacyMarket.MessageSettings(id) == "{\"flag\":true}" && File.ReadAllText(oldSettings) == "{\"flag\":true}", "兼容设置迁移且旧设置保留");
+        using (var backup = ZipFile.OpenRead(result[0].BackupPath))
+        {
+            using var entry = backup.GetEntry(id + ".zip").Open();
+            using var contents = new MemoryStream(); entry.CopyTo(contents);
+            Check(contents.ToArray().SequenceEqual(oldBytes) && backup.GetEntry(id + ".flow-settings.json") != null, "先备份完整旧包与设置");
+        }
+        var previousReads = catalogReads;
+        Check((await legacyMarket.UpgradeLegacyAsync(() => Catalog(replacement), Download)).Length == 0 && catalogReads == previousReads, "已更新后扫描幂等且无需联网");
     }
-
-    var legacyEpoch = legacyGrant["epoch"].GetValue<string>();
-    legacyMarket.SetMessageSettings("context-notes", "{}");
-    var afterLegacySettings = JsonNode.Parse(File.ReadAllText(legacyGrantPath));
-    Check(legacyMarket.Enabled("context-notes") && afterLegacySettings["epoch"].GetValue<string>() == legacyEpoch,
-        "旧包设置保存保留授权代次与批准集合");
-    var legacyNode = NodeReads(args.FirstOrDefault(), Path.Combine(legacyBase, "data"), "context-notes");
-    if (legacyNode != null) Check(legacyNode.Value, "Node 运行时接受旧包映射后的完整授权");
-    legacyMarket.Uninstall("context-notes");
 
     // C# Enabled 与真实 Node runtime 使用同一批非法 grant；任何一方单独放行都会让 UI 与执行端分叉。
     var partialManifest = Encoding.UTF8.GetBytes("""

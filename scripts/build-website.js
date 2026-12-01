@@ -124,7 +124,7 @@ function guidePage() {
   <article class="guide-content prose">
     <nav class="info-panel" aria-label="本页教程目录">
       <h2>本页目录</h2>
-      <div class="inline-links"><a href="#install">下载与安装</a><a href="#model">配置模型</a><a href="#wechat-bridge">接入微信</a><a href="#first-reply">测试第一条回复</a><a href="#troubleshooting">常见问题</a><a href="#phone-control">手机远程控制</a><a href="#plugins">安装插件</a><a href="#data">备份与隐私</a></div>
+      <div class="inline-links"><a href="#install">下载与安装</a><a href="#model">配置模型</a><a href="#wechat-bridge">接入微信</a><a href="#first-reply">测试第一条回复</a><a href="#troubleshooting">常见问题</a><a href="#phone-control">手机远程控制</a><a href="#plugins">安装插件</a><a href="#data">备份与隐私</a><a href="#recovery">升级与恢复</a></div>
     </nav>
 
     <section class="page-section" aria-labelledby="install">
@@ -190,8 +190,26 @@ function guidePage() {
 
     <section class="page-section" aria-labelledby="data">
       <h2 id="data">备份、更新与隐私</h2>
-      <p>更新前可备份安装目录里的 <code>data</code> 和 <code>config.json</code>。常规更新可在启动器里点「检查更新」。备份可能包含记忆、配置和密钥，请保存在自己的设备上。</p>
+      <p>更新前请退出启动器、内核和桥接，复制完整安装目录到另一处。至少保存完整 <code>data/</code>（包含记忆、<code>data/config.json</code>、<code>data/plugins/</code>）以及旧版根目录的 <code>config.json</code>（若存在）。常规更新可在启动器里点「检查更新」。备份可能包含聊天、记忆、配置和密钥，请仅保存在自己的设备上。</p>
       <p>记忆保存在本机。调用配置好的云模型时，模型请求会发往对应服务商。详见<a href="${APP}/blob/main/docs/PRIVACY.md">鲸鲸隐私政策</a>。</p>
+    </section>
+    <section class="page-section" aria-labelledby="recovery">
+      <h2 id="recovery">从 4.2.1 升级到 4.3：更新与恢复</h2>
+      <p>以下流程适用于 4.3。请先核对下载中心的正式发布版本；开发中的版本不等于已发布版本。</p>
+      <ol>
+        <li><strong>更新前备份。</strong>退出鲸鲸及桥接，复制完整安装目录，并保留这份升级前的完整备份。不要只备份启动器 EXE，也不要让两个版本同时使用同一份数据。</li>
+        <li><strong>安装并首次启动。</strong>从启动器检查更新，或在<a href="../downloads/">下载中心</a>下载官方安装包并选择原安装目录。安装器保留用户数据，但首次启动会转换旧记忆，并扫描旧协议插件。</li>
+        <li><strong>等待记忆转换。</strong>自动转换前会校验备份 <code>data/backups/memory-pre-v3-*.zip</code>，默认保留 30 天。它只覆盖记忆文件，不能替代完整备份，也不包含全部配置和插件。转换失败时先保留原目录与提示信息，在设置的高级记忆选项中重试；不要直接删除数据或锁文件。</li>
+        <li><strong>确认插件更新。</strong>旧协议插件会先停用，再按相同 ID、相同作者寻找兼容的新协议包；旧包与设置先备份到 <code>data/backups/plugin-pre-protocol/</code>。兼容设置自动保留，不兼容设置保存在备份中并提示重新配置。更新后需在插件设置中重新确认权限。断网或没有新版时保持停用，在插件市场点刷新重试。</li>
+        <li><strong>检查实际使用。</strong>核对模型与微信配置、记忆数量和插件设置，测试一条私聊回复，确认正常后再继续使用；妥善保留升级前备份。</li>
+      </ol>
+      <h3>更新失败或需要手工恢复旧版</h3>
+      <ol>
+        <li>完全退出启动器、内核与桥接，把当前完整目录另存，保留升级后新增的数据与错误提示。</li>
+        <li>优先恢复升级前复制的整个安装目录；也可从<a href="../downloads/">官网下载历史安装包</a>安装到单独目录，再恢复与该版本配套的升级前完整数据和配置。</li>
+        <li>只启动恢复后的一个实例，核对配置、记忆与微信连接。不要将升级后的新记忆格式直接覆盖给旧程序，也不要混合新旧插件目录。</li>
+      </ol>
+      <p>只有记忆 ZIP 时，请先解压到独立临时目录核对内容；它不能还原完整安装环境。没有升级前完整备份时，保留当前数据并联系项目维护者，根据提示排查，避免反复覆盖。启动器不再提供历史版本入口，恢复说明和历史下载统一在官网维护。</p>
     </section>
   </article>`;
 }
@@ -232,7 +250,7 @@ function releasePage(item, latest) {
   return `<a class="back-link" href="../">← 全部发行版本</a>`
     + starPrompt()
     + intro(item.prerelease ? 'PREVIEW RELEASE' : 'WHALE GIRL / RELEASE', e(releaseTitle(item)), `<time datetime="${date(item.published_at)}">${date(item.published_at)}</time> · ${item.prerelease ? '预览版' : '正式版'}`)
-    + (item.prerelease ? '<div class="notice">这是预览版本，可能存在不稳定行为。安装前请备份配置与数据。</div>' : item.tag_name !== latest.tag_name ? '<div class="notice">这是历史版本，可能缺少后续修复。回退前请备份配置与数据，并核对版本兼容性。</div>' : '')
+    + (item.prerelease ? '<div class="notice">这是预览版本，可能存在不稳定行为。安装前请备份配置与数据。</div>' : item.tag_name !== latest.tag_name ? '<div class="notice">这是历史版本，可能缺少后续修复。恢复旧版前请阅读<a href="../../guide/#recovery">升级与恢复步骤</a>，并使用配套的升级前完整备份。</div>' : '')
     + `<div class="release-layout"><section class="release-notes"><p class="eyebrow">WHAT CHANGED</p><h2>完整更新说明</h2>${renderedNotes.html}</section>
       <aside class="release-downloads info-panel"><p class="eyebrow">OFFICIAL RELEASE FILES</p><h2>下载 ${e(slug)}</h2><p>选择这个版本的官方发行文件。Windows 安装包通常以 <code>-setup.exe</code> 结尾。</p>
       <div class="asset-list">${assets.length ? assets.map(asset => `<article class="asset-row"><div><h3>${e(asset.name)}</h3><p>${size(asset.size)}</p>${/^sha256:[a-f0-9]{64}$/i.test(asset.digest || '') ? `<p class="hash">SHA-256 <code>${e(asset.digest.slice(7))}</code></p>` : ''}</div>${link(asset.browser_download_url, '下载文件', 'button secondary')}</article>`).join('') : '<p class="empty-state">此版本未附带可下载文件，请查看原始发行页。</p>'}</div>

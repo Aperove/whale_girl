@@ -44,6 +44,7 @@
                         <TextBox x:Name="Search" Grid.Column="2" Width="208" Margin="10,0,0,0" VerticalAlignment="Center"
                                  AutomationProperties.Name="搜索插件" ToolTip="按插件名称、作者或简介搜索" TextChanged="OnSearch" />
                     </Grid>
+                    <TextBlock x:Name="LegacyUpgradeStatus" Style="{StaticResource Small}" Margin="0,6,0,8" TextWrapping="Wrap" Visibility="Collapsed" />
                     <TextBlock x:Name="Status" Style="{StaticResource Small}" Margin="0,6,0,8" TextWrapping="Wrap" />
                     <!-- 列定义由 PluginCardLayout 按实际可用宽度动态生成：
                          这里写死列会退化成固定三列，只给卡片留 Margin 又会让列宽溢出。 -->
