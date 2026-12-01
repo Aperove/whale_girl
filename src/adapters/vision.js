@@ -16,6 +16,7 @@ const crypto = require('node:crypto');
 const http = require('node:http');
 const https = require('node:https');
 const { resolveVisionConfig, resolveRuntime, isLocalUrl, PROVIDERS } = require('../infra/config');
+const { officialChat } = require('../infra/modelFollow');
 
 /** OpenCode Go 要求的稳定会话号（和 src/llm/client.js 用同一套规则） */
 const VISION_SESSION = 'whale-girl-' + crypto.randomBytes(12).toString('hex');
@@ -315,6 +316,8 @@ async function describe(config, { imageBase64, mime = 'image/jpeg', prompt = '' 
     // 别的服务商可以给多一些；要改也可以写 config.json 的 vision.maxTokens
     max_tokens: Number(v.maxTokens) || (/bigmodel\.cn/i.test(baseUrl) ? 1024 : 1600),
   };
+  // 视觉描述需要正文，DeepSeek 的思考会与正文共用输出预算。
+  if (officialChat(baseUrl)?.provider === 'deepseek') body.thinking = { type: 'disabled' };
 
   const headers = apiKey ? { Authorization: 'Bearer ' + apiKey } : {};
   const resp = await postJson(baseUrl + '/chat/completions', body, headers, Number(v.timeoutMs) || 30000);
@@ -332,13 +335,24 @@ async function describe(config, { imageBase64, mime = 'image/jpeg', prompt = '' 
           : '';
     throw new Error('视觉模型返回：' + msg + hint);
   }
-  const text =
-    resp.json &&
-    resp.json.choices &&
-    resp.json.choices[0] &&
-    resp.json.choices[0].message &&
-    resp.json.choices[0].message.content;
-  return String(text || '').trim();
+  const choice = resp.json?.choices?.[0];
+  const content = choice?.message?.content;
+  const text = typeof content === 'string' ? content.trim() : '';
+  if (text) return text;
+
+  const rawFinish = choice?.finish_reason;
+  const finish = ['stop', 'length', 'content_filter', 'tool_calls',
+    'insufficient_system_resource', 'aborted'].includes(rawFinish) ? rawFinish : 'unknown';
+  const reasoning = resp.json?.usage?.completion_tokens_details?.reasoning_tokens;
+  const truncated = finish === 'length';
+  const err = new Error(truncated
+    ? '视觉模型用完输出预算，未返回图片描述。'
+    : '视觉模型未返回图片描述。');
+  err.code = truncated ? 'vision_empty_length' : 'vision_empty_content';
+  err.statusCode = 502;
+  err.detail = 'finish_reason=' + finish + ' max_tokens=' + body.max_tokens;
+  if (Number.isSafeInteger(reasoning) && reasoning >= 0) err.detail += ' reasoning_tokens=' + reasoning;
+  throw err;
 }
 
 module.exports = { describe, resolveKey, status, TEST_IMAGE, maskKey, sniffMime, requestHeaders };

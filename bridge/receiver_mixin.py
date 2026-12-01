@@ -308,53 +308,54 @@ class ReceiverMixin:
             if not user or lid is None:
                 G.log('图片识别跳过：消息缺会话或消息 id')
                 return ''
+            # WeChat Auto 已能定位微信预览时，没必要先读磁盘、等待落盘或查找密钥。
+            take_preview = getattr(self, 'image_ui_fallback', None)
+            raw = take_preview(msg) if callable(take_preview) else b''
+            preview_failure = msg.pop('_media_fail', None)
             path = None
-            key_missing = False
-            for _attempt in range(4):
-                for _tier in ('full', 'best'):
-                    # 缩略图通常先落盘。重试窗口内只取清晰档，密钥不可用时直接走兜底。
-                    if _tier == 'best' and _attempt < 3 and not key_missing:
+            if raw:
+                G.log('图片来源：WeChat Auto 微信预览')
+            else:
+                G.log('微信预览未取到图，尝试读取本地图片缓存')
+                key_missing = False
+                for _attempt in range(4):
+                    for _tier in ('full', 'best'):
+                        # 缩略图往往先落盘，给清晰档留一点时间。
+                        if _tier == 'best' and _attempt < 3 and not key_missing:
+                            break
+                        try:
+                            path = self._get_media().download_image(user, int(lid), tier=_tier, shard=shard)
+                        except Exception as _e:
+                            G.log('图片下载失败（tier=%s）：%r' % (_tier, _e))
+                            path = None
+                            # 密钥缺失时，缓存等待无法解决问题。
+                            if '密钥' in str(_e):
+                                key_missing = True
+                        if path:
+                            G.log('图片档位：%s → %d KB' % (_tier, G.os.path.getsize(path) // 1024))
+                            _origin = image_dir_note(getattr(self, 'db', None), path)
+                            if _origin and _origin != '当前账号目录':
+                                G.log('图片来源：%s' % _origin)
+                            break
+                    if path or key_missing:
                         break
+                    if _attempt < 3:
+                        G.log('图片缓存尚未就绪，等待重试（%d/3）' % (_attempt + 1))
+                        G.time.sleep((0.5, 1.0, 2.0)[_attempt])
+                if not path:
+                    if key_missing:
+                        G.log('图片密钥取不到，跳过缓存重试')
+                    G.log('图片读取失败：请确认接收端微信已下载图片（消息id=%s，分片=%s）' % (lid, shard))
                     try:
-                        path = self._get_media().download_image(user, int(lid), tier=_tier, shard=shard)
-                    except Exception as _e:
-                        G.log('图片下载失败（tier=%s）：%r' % (_tier, _e))
-                        path = None
-                        # 密钥取不到时再等也不会变：后面的重试只是白等，直接转界面兜底。
-                        if '密钥' in str(_e):
-                            key_missing = True
-                    if path:
-                        G.log('图片档位：%s → %d KB' % (_tier, G.os.path.getsize(path) // 1024))
-                        _origin = image_dir_note(getattr(self, 'db', None), path)
-                        if _origin and _origin != '当前账号目录':
-                            G.log('图片来源：%s' % _origin)
-                        break
-                if path or key_missing:
-                    break
-                if _attempt < 3:
-                    G.log('图片缓存尚未就绪，等待重试（%d/3）' % (_attempt + 1))
-                    G.time.sleep((0.5, 1.0, 2.0)[_attempt])
-            if key_missing and not path:
-                G.log('图片密钥取不到，跳过缓存重试，直接走界面兜底')
-            raw = b''
-            if path:
+                        _key_note = image_key_note(getattr(self, 'db', None), self._get_media())
+                    except Exception:
+                        _key_note = '密钥状态未知'
+                    G.log_throttled('img-keys:' + _key_note,
+                                    '图片密钥状态：%s；消息id=%s' % (_key_note, lid))
+                    msg['_media_fail'] = '本地缓存未取到图，' + (preview_failure or '微信预览也未取到图')
+                    return ''
                 with open(path, 'rb') as f:
                     raw = f.read()
-            else:
-                G.log('图片读取失败：已重试；请确认接收端微信已下载图片（消息id=%s，分片=%s）' % (lid, shard))
-                try:
-                    _key_note = image_key_note(getattr(self, 'db', None), self._get_media())
-                except Exception:
-                    _key_note = '密钥状态未知'
-                G.log_throttled('img-keys:' + _key_note,
-                                '图片密钥状态：%s；消息id=%s' % (_key_note, lid))
-                # 磁盘取图失败后直接读取已核对的微信预览，不重复等待原图落盘。
-                fallback = getattr(self, 'image_ui_fallback', None)
-                raw = fallback(msg) if callable(fallback) else b''
-                if not raw:
-                    if isinstance(msg, dict):
-                        msg['_media_fail'] = '本地图片解不开，界面兜底也没取到'
-                    return ''
             if len(raw) > 8 * 1024 * 1024:
                 G.log('图片太大，跳过')
                 return ''
@@ -365,13 +366,9 @@ class ReceiverMixin:
                     conv = None
                     G.log('wxgf 转码异常：', repr(_e))
                 if not conv:
-                    G.log('这张图是 wxgf/HEVC，本机 ffmpeg 没能转出来；改走界面兜底（请同时检查桥接启动时的 ffmpeg 状态）')
-                    fallback = getattr(self, 'image_ui_fallback', None)
-                    conv = fallback(msg) if callable(fallback) else b''
-                    if not conv:
-                        if isinstance(msg, dict):
-                            msg['_media_fail'] = 'wxgf 转码失败，界面兜底也没取到'
-                        return ''
+                    G.log('这张图是 wxgf/HEVC，本机 ffmpeg 没能转出来（请检查桥接启动时的 ffmpeg 状态）')
+                    msg['_media_fail'] = 'wxgf 转码失败，' + (preview_failure or '微信预览未取到图')
+                    return ''
                 raw = conv
                 ext = '.jpg'
             elif raw[:8] == b'\x89PNG\r\n\x1a\n':
@@ -418,6 +415,7 @@ class ReceiverMixin:
                 G.log('图片预处理跳过（用原图）：', repr(_e))
                 parts = [raw]
             texts = []
+            vision_failure = '图片已取到，视觉模型未返回描述'
             for idx, part in enumerate(parts):
                 prompt = ''
                 if len(parts) > 1:
@@ -428,8 +426,17 @@ class ReceiverMixin:
                 if piece:
                     texts.append(piece)
                 if not data.get('ok', True):
-                    G.log_throttled('img-fail:' + str(data.get('error'))[:40], '第 %d 段识别失败：%s' % (idx + 1, data.get('error')))
+                    code = data.get('code')
+                    if code == 'vision_empty_length':
+                        vision_failure = '图片已取到，视觉模型用完输出预算'
+                    elif code != 'vision_empty_content':
+                        vision_failure = '图片已取到，视觉请求失败'
+                    G.log_throttled('img-fail:' + vision_failure, '第 %d 段识别失败：%s' % (idx + 1, vision_failure))
             text = '\n'.join(texts).strip()
+            if not text:
+                if isinstance(msg, dict):
+                    msg['_media_fail'] = vision_failure
+                return ''
             if len(text) > 1200:
                 text = text[:1200] + '…'
             G.log('图片识别：', G.safe_text(text))
@@ -482,8 +489,17 @@ class ReceiverMixin:
                         and win32gui.IsWindow(hwnd)
                         and win32process.GetWindowThreadProcessId(hwnd)[1] == pid)
 
-            if not account_matches() or win32gui.GetForegroundWindow() != hwnd:
-                G.log('图片预览兜底跳过 reason=account_or_foreground_changed')
+            def ready_for_preview():
+                if not account_matches():
+                    G.log('图片预览兜底跳过 reason=account_changed')
+                    return False
+                if win32gui.GetForegroundWindow() != hwnd:
+                    G.log('图片预览兜底跳过 reason=wechat_not_foreground')
+                    msg['_media_fail'] = '微信目标窗口未在前台'
+                    return False
+                return True
+
+            if not ready_for_preview():
                 return b''
             chat_name = self.display_name(msg.get('username') or '')
             request = build_preview_request(db, msg, chat_name, hwnd, pid)
@@ -500,8 +516,7 @@ class ReceiverMixin:
                     G.log('图片预览兜底跳过 reason=gui_busy')
                     return b''
                 try:
-                    if not account_matches() or win32gui.GetForegroundWindow() != hwnd:
-                        G.log('图片预览兜底跳过 reason=account_or_foreground_changed')
+                    if not ready_for_preview():
                         return b''
                     raw = read_image_via_ui(request, G.log)
                     if raw and not account_matches():

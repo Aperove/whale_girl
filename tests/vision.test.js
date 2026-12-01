@@ -50,6 +50,9 @@ test('图片描述长度有上限，不会把上下文塞爆（长截图分段�
 /* ---------------- Key 的查找顺序（以前只认 config.vision.apiKey） ---------------- */
 
 const os = require('node:os');
+const https = require('node:https');
+const { EventEmitter } = require('node:events');
+const { Readable } = require('node:stream');
 const vision = require('../src/adapters/vision');
 
 function makeCfg(settings, visionCfg = {}) {
@@ -61,6 +64,50 @@ function makeCfg(settings, visionCfg = {}) {
     cleanup: () => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 80 }),
   };
 }
+
+function stubVisionResponse(t, body) {
+  const requests = [];
+  t.mock.method(https, 'request', (options, callback) => {
+    const req = new EventEmitter();
+    req.write = (payload) => requests.push(JSON.parse(payload));
+    req.end = () => {
+      const response = Readable.from([Buffer.from(JSON.stringify(body))]);
+      response.statusCode = 200;
+      callback(response);
+    };
+    return req;
+  });
+  return requests;
+}
+
+test('仅 DeepSeek 官方看图请求关闭思考，复用原有输出预算', async (t) => {
+  const requests = stubVisionResponse(t, { choices: [{ message: { content: '蓝色' } }] });
+  for (const baseUrl of ['https://api.deepseek.com/v1', 'https://open.bigmodel.cn/api/paas/v4',
+    'https://api.deepseek.com.example.test/v1']) {
+    const { config, cleanup } = makeCfg({}, { followMain: false, baseUrl, model: 'deepseek-flash',
+      apiKey: 'fixture-key', maxTokens: 300 });
+    t.after(cleanup);
+    assert.equal(await vision.describe(config, { imageBase64: vision.TEST_IMAGE }), '蓝色');
+  }
+  assert.deepEqual(requests.map(body => body.thinking), [{ type: 'disabled' }, undefined, undefined]);
+  assert.deepEqual(requests.map(body => body.max_tokens), [300, 300, 300]);
+});
+
+test('视觉 HTTP 200 但正文为空时报告模型阶段和输出预算', async (t) => {
+  stubVisionResponse(t, { choices: [{ finish_reason: 'length', message: {
+    content: '', reasoning_content: 'fixture reasoning text',
+  } }], usage: { completion_tokens_details: { reasoning_tokens: 300 } } });
+  const { config, cleanup } = makeCfg({}, { followMain: false, baseUrl: 'https://api.deepseek.com',
+    model: 'deepseek-flash', apiKey: 'fixture-key', maxTokens: 300 });
+  t.after(cleanup);
+  await assert.rejects(vision.describe(config, { imageBase64: vision.TEST_IMAGE }), (err) => {
+    assert.equal(err.code, 'vision_empty_length');
+    assert.equal(err.statusCode, 502);
+    assert.match(err.detail, /finish_reason=length.*max_tokens=300.*reasoning_tokens=300/);
+    assert.doesNotMatch(err.detail, /fixture reasoning text/);
+    return true;
+  });
+});
 
 test('config.json 里填了 vision.apiKey 就优先用它', () => {
   const { config, cleanup } = makeCfg({ visionApiKey: 'from-settings-key' }, { apiKey: 'from-config-key' });
