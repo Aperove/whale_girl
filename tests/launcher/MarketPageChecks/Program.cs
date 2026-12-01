@@ -56,6 +56,7 @@ internal static class Program
             CardClickExcludesButtons();
             BackRestoresScroll();
             DetailPermissionChoicesDriveEnableAndSettings();
+            SettingsNumericFieldsGetSliders();
         }
         catch (Exception ex)
         {
@@ -401,8 +402,77 @@ internal static class Program
             "dataAccess 勾选进入启用选择");
     }
 
-    // ---------- 构造与反射 ----------
+    /// <summary>
+    /// 插件设置里的滑块：只由 settingsSchema 已登记的 minimum + maximum 触发。
+    /// 有上下界的数字字段长出「轨道 + 当前值 + 仍可手输的数字框」，其余字段（字符串、只有下界的数字）保持原样；
+    /// 拖动写回数字框，保存仍走原有 SetMessageSettings 路径。
+    /// </summary>
+    private static void SettingsNumericFieldsGetSliders()
+    {
+        BuildPage();
+        var id = "slider-demo";
+        var zip = Path.Combine(_baseDir, id + ".zip");
+        using (var output = File.Create(zip))
+        using (var archive = new ZipArchive(output, ZipArchiveMode.Create))
+        {
+            var manifest = Encoding.UTF8.GetBytes("""
+                {"format":"whale-plugin/1","level":4,"id":"slider-demo","name":"滑块演示","author":"测试",
+                 "version":"1.0.0","minAppVersion":"4.1.5","description":"测试","runtime":"node-full","entry":"plugin.js",
+                 "provides":{"tool.run@1":{"mode":"tool","scope":"manual"}},"calls":[],
+                 "settingsSchema":{"type":"object","properties":{
+                   "chance":{"type":"number","title":"回复概率","minimum":0,"maximum":1},
+                   "cooldown":{"type":"integer","title":"冷却秒数","minimum":0,"maximum":3600},
+                   "retries":{"type":"integer","title":"重试次数","minimum":0},
+                   "note":{"type":"string","title":"备注"}},
+                 "additionalProperties":false}}
+                """);
+            using (var entry = archive.CreateEntry("plugin.json").Open()) entry.Write(manifest);
+            using (var entry = archive.CreateEntry("plugin.js").Open())
+                entry.Write(Encoding.UTF8.GetBytes("exports.providers = {'tool.run@1': input => input};"));
+        }
 
+        var marketType = _market.GetType();
+        Check((bool)marketType.GetMethod("InstallLocal", BindingFlags.Instance | BindingFlags.NonPublic)
+            .Invoke(_market, new object[] { zip, null }), "滑块夹具安装");
+        marketType.GetMethod("SetMessageSettings", BindingFlags.Instance | BindingFlags.NonPublic)
+            .Invoke(_market, new object[] { id, """{"chance":0.42,"cooldown":300,"note":"hi"}""" });
+        var installed = ((Array)marketType.GetMethod("Installed", BindingFlags.Instance | BindingFlags.NonPublic)
+            .Invoke(_market, null)).GetValue(0);
+        PrivateMethod("ShowMessageSettings", 1).Invoke(_page, new[] { installed });
+        Pump();
+
+        var sliders = Descendants(_detailPanel).OfType<Slider>().ToList();
+        Check(sliders.Count == 2, "只有上下界齐全的数字字段得到滑块", sliders.Count);
+        var chance = sliders.FirstOrDefault(slider => Math.Abs(slider.Maximum - 1) < 1e-9);
+        var cooldown = sliders.FirstOrDefault(slider => Math.Abs(slider.Maximum - 3600) < 1e-9);
+        Check(chance != null && Math.Abs(chance.Minimum) < 1e-9 && Math.Abs(chance.Value - 0.42) < 1e-9,
+            "概率滑块的范围与初值", chance?.Value);
+        Check(cooldown != null && Math.Abs(cooldown.Minimum) < 1e-9 && Math.Abs(cooldown.Value - 300) < 1e-9,
+            "整数滑块的范围与初值", cooldown?.Value);
+        Check(chance != null && chance.Style != null, "滑块套用共用的细滑轨样式");
+        Check(chance != null && chance.SmallChange > 0 && chance.SmallChange <= 0.01, "概率滑块的方向键步长",
+            chance?.SmallChange);
+        if (chance == null) return;
+
+        // 拖动只改数字框里的文本，值仍然从原来那条路径进设置。
+        chance.Value = 0.75;
+        var boxes = Descendants(_detailPanel).OfType<TextBox>().Select(box => box.Text).ToList();
+        Check(boxes.Contains("0.75"), "拖动把取整后的值写回数字框", string.Join("|", boxes));
+        Check(Descendants(_detailPanel).OfType<TextBlock>().Any(text => text.Text == "0.75"),
+            "滑块右侧同步显示当前值");
+
+        var save = Descendants(_detailPanel).OfType<Button>()
+            .SingleOrDefault(button => Equals(button.Content, "保存设置"));
+        Check(save != null, "设置面板保留宿主生成的保存按钮");
+        save?.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Pump();
+        var stored = (string)marketType.GetMethod("MessageSettings", BindingFlags.Instance | BindingFlags.NonPublic)
+            .Invoke(_market, new object[] { id });
+        Check(stored.Contains("0.75"), "滑块改过的值能保存", stored);
+        Check(stored.Contains("\"hi\""), "未改动的字段保持原状", stored);
+    }
+
+    // ---------- 构造与反射 ----------
     private static MethodInfo PrivateMethod(string name, int parameterCount = -1) =>
         _pageType.GetMethods(BindingFlags.Instance | BindingFlags.NonPublic)
             .Single(m => m.Name == name && (parameterCount < 0 || m.GetParameters().Length == parameterCount));

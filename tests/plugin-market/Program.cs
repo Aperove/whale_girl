@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using WhaleLauncher;
+using WhaleLauncher.Views;
 
 void Check(bool value, string name) { if (!value) throw new Exception(name); }
 void Reject(Action action, string name)
@@ -540,6 +541,41 @@ try
     var sig = Convert.ToBase64String(key.SignData(catalog, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence));
     Check(!PluginMarket.MarketSignatureEnabled && PluginCatalog.ParseSignedCatalog(catalog, sig).Single().Id == persona.Id, "不启用市场验签，但保留验签原语");
     Reject(() => PluginCatalog.ParseSignedCatalog(catalog, sig + "x"), "无效签名");
+    // 插件设置的滑块参数：只由 schema 的 type / minimum / maximum 推出来，不新增包格式。
+    // 上下界都没有的字段保持原来的纯数字框，所以这里同时验证「该拒绝的拒绝」。
+    Check(PluginSliderSpec.TryCreate("integer", 0, 100, out var smallInt, out _)
+        && smallInt.Step == 1 && smallInt.Decimals == 0 && smallInt.Format(42) == "42", "小跨度整数：步长 1、无小数");
+    Check(PluginSliderSpec.TryCreate("number", 0, 1, out var chance, out _)
+        && chance.Decimals == 2 && chance.Step >= PluginSliderSpec.MinStep
+        && chance.Format(0.734) == "0.73", "概率范围：按 0.01 取整");
+    Check(PluginSliderSpec.TryCreate("integer", 0, 86400, out var wide, out _)
+        && wide.Step > 1 && wide.Step <= 500 && wide.Format(4321) == "4321", "大跨度整数：步长放大但不丢整数");
+    Check(PluginSliderSpec.TryCreate("integer", 0, 1_000_000_000, out var huge, out _)
+        && huge.Step >= 1e6 && huge.IsInteger, "极大跨度：步长 1/2/5×10ⁿ 量级");
+    Check(PluginSliderSpec.TryCreate("number", -1.5, 1.5, out var signed, out _)
+        && signed.Format(-1.5) == "-1.50" && signed.RoundValue(9) == 1.5, "负数范围与越界夹回");
+    Check(!PluginSliderSpec.TryCreate("number", 0, null, out _, out _), "缺 maximum 不给滑块");
+    Check(!PluginSliderSpec.TryCreate("integer", null, 100, out _, out _), "缺 minimum 不给滑块");
+    Check(!PluginSliderSpec.TryCreate("number", 5, 5, out _, out _), "上下界相等不给滑块");
+    Check(!PluginSliderSpec.TryCreate("integer", 10, 1, out _, out _), "maximum 小于 minimum 不给滑块");
+    Check(!PluginSliderSpec.TryCreate("string", 0, 10, out _, out _), "非数字字段不给滑块");
+    Check(!PluginSliderSpec.TryCreate("integer", double.NaN, 10, out _, out _), "非有限上界不给滑块");
+    Check(chance.RoundValue(-1) == 0 && chance.RoundValue(9) == 1, "超出上下界的输入夹回范围");
+    Check(chance.TryParse("0.25", out var typed) && typed == 0.25 && chance.TryParse("1e-1", out var exponent) && exponent == 0.1,
+        "数字框接受小数与指数写法");
+    Check(!chance.TryParse("  ", out _) && !chance.TryParse("abc", out _), "空值与非法文本不当成 0");
+    var culture = System.Globalization.CultureInfo.CurrentCulture;
+    try
+    {
+        // 设置 JSON 里的数字不能跟着系统区域变成 0,5。
+        System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("de-DE");
+        Check(chance.Format(0.5) == "0.50", "格式化不受系统区域影响");
+    }
+    finally
+    {
+        System.Globalization.CultureInfo.CurrentCulture = culture;
+    }
+
     Console.WriteLine("插件市场回归通过");
 }
 finally

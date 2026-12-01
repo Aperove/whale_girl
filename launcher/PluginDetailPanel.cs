@@ -146,11 +146,17 @@ namespace WhaleLauncher.Views
                 case PluginSettingKind.Integer:
                 case PluginSettingKind.Number:
                 {
+                    // 先建数字框（唯一取值来源），再按需在它上面补一条滑块：
+                    // 有 minimum + maximum 才给滑块，没有上下界的数字仍然只有一个输入框。
                     var box = new TextBox
                     {
                         Text = node.Text, Width = 180, HorizontalAlignment = HorizontalAlignment.Left,
                         Margin = new Thickness(0, 4, 0, 0), ToolTip = "数字；清空表示未设置",
                     };
+                    var sliderType = node.Kind == PluginSettingKind.Integer ? "integer" : "number";
+                    var readout = PluginSliderSpec.TryCreate(sliderType, node.Minimum, node.Maximum, out var spec, out _)
+                        ? AddSlider(node, row, box, spec)
+                        : null;
                     box.TextChanged += (_, _) =>
                     {
                         if (_building) return;
@@ -160,7 +166,11 @@ namespace WhaleLauncher.Views
                         node.Unset = box.Text.Trim().Length == 0;
                     };
                     row.Children.Add(box);
-                    AddUnsetButton(node, row, () => { box.Text = ""; });
+                    AddUnsetButton(node, row, () =>
+                    {
+                        box.Text = "";
+                        if (readout != null) readout.Text = "未设置";
+                    });
                     break;
                 }
                 case PluginSettingKind.Boolean:
@@ -183,6 +193,68 @@ namespace WhaleLauncher.Views
                     break;
                 }
             }
+        }
+
+        /// <summary>
+        /// 有上下界的数字字段补一条滑块：轨道 + 当前值 + 仍可手输的精确数字框。
+        ///
+        /// 只认 schema 里已有的 minimum / maximum 两个关键字，所以不扩展包格式、不改共享注册表，
+        /// 老版本插件（没写上下界）渲染出来和以前完全一样。
+        /// 值仍然只从数字框进出：拖动把取整后的文本写进数字框，后面的校验、序列化、保存全走原路径。
+        /// </summary>
+        private TextBlock AddSlider(PluginSettingNode node, Panel parent, TextBox box, PluginSliderSpec spec)
+        {
+            var hasValue = spec.TryParse(node.Text, out var parsed);
+            var readout = new TextBlock
+            {
+                Text = hasValue ? spec.Format(parsed) : "未设置",
+                Style = Res("Small"), MinWidth = 64, VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(10, 0, 0, 0),
+            };
+            var slider = new Slider
+            {
+                Minimum = spec.Minimum, Maximum = spec.Maximum,
+                // 方向键按 span/200 走，拖动本来就按小数位取整：不做轨道吸附，免得多数整数取不到。
+                SmallChange = spec.Step, LargeChange = spec.Step * 10, TickFrequency = spec.Step,
+                Width = 260, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = "范围 " + spec.Format(spec.Minimum) + " – " + spec.Format(spec.Maximum)
+                    + "；方向键按 " + spec.Format(spec.Step) + " 调，精确值仍可在数字框输入",
+            };
+            var style = TryFindResource("BudgetSlider") as Style;
+            if (style != null) slider.Style = style;
+            slider.Value = hasValue ? spec.Clamp(parsed) : spec.Minimum;
+            var syncing = false;
+            slider.ValueChanged += (_, e) =>
+            {
+                if (_building || syncing) return;
+                var text = spec.Format(e.NewValue);
+                readout.Text = text;
+                syncing = true;
+                // 写进数字框等于复用原有取值/取整/校验路径，滑块本身不持有第二份状态。
+                box.Text = text;
+                syncing = false;
+            };
+            box.TextChanged += (_, _) =>
+            {
+                if (spec.TryParse(box.Text, out var typed))
+                {
+                    readout.Text = spec.Format(typed);
+                    syncing = true;
+                    slider.Value = spec.Clamp(typed);
+                    syncing = false;
+                    return;
+                }
+                readout.Text = box.Text.Trim().Length == 0 ? "未设置" : "需要数字";
+            };
+            var host = new StackPanel
+            {
+                Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left,
+                Margin = new Thickness(0, 6, 0, 0),
+            };
+            host.Children.Add(slider);
+            host.Children.Add(readout);
+            parent.Children.Add(host);
+            return readout;
         }
 
         private void BuildEnum(PluginSettingNode node, Panel parent, int depth)
@@ -545,6 +617,14 @@ namespace WhaleLauncher.Views
             {
                 node.EnumValues = choices.EnumerateArray().Select(item => item.Clone()).ToArray();
             }
+            if (kind is PluginSettingKind.Integer or PluginSettingKind.Number)
+            {
+                // Supported() 已经保证 minimum / maximum 只在数字字段上、且是有限数，这里只取值。
+                if (schema.TryGetProperty("minimum", out var lower) && lower.ValueKind == JsonValueKind.Number)
+                    node.Minimum = lower.GetDouble();
+                if (schema.TryGetProperty("maximum", out var upper) && upper.ValueKind == JsonValueKind.Number)
+                    node.Maximum = upper.GetDouble();
+            }
             InitState(node);
             return node;
         }
@@ -839,6 +919,10 @@ namespace WhaleLauncher.Views
         internal List<PluginSettingNode> Children = new();
         internal JsonElement[] EnumValues = [];
         internal bool HasEnum => EnumValues.Length > 0;
+
+        // 数字字段的上下界：只用于决定「给不给滑块」和滑块范围，值本身仍按原路径校验。
+        internal double? Minimum;
+        internal double? Maximum;
 
         // 控件状态：未 Touched 的字段在序列化时保持原状。
         internal bool Touched;

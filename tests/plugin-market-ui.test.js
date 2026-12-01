@@ -164,3 +164,23 @@ test('3 级聊天确认从内嵌注册表派生，覆盖 pre_reply / prompt / be
     assert.ok(page.includes(text), '3 级授权文案缺少：' + text);
   }
 });
+
+test('插件设置的数字字段按已有上下界渲染滑块，不新增 schema 关键字', () => {
+  const panel = read('launcher/PluginDetailPanel.cs');
+  const spec = read('launcher/PluginSettingSlider.cs');
+  // 滑块只由已登记的 type / minimum / maximum 推导：包格式和共享注册表都不用动。
+  assert.match(panel, /PluginSliderSpec\.TryCreate\(sliderType, node\.Minimum, node\.Maximum/);
+  assert.match(panel, /new Slider/);
+  assert.match(panel, /TryFindResource\("BudgetSlider"\)/);
+  // 值仍只从数字框进出：滑块把取整后的文本写回 TextBox，保存继续走 SetMessageSettings。
+  assert.match(panel, /box\.Text = text;/);
+  assert.match(read('launcher/Views/PluginMarketPage.xaml.cs'), /_market\.SetMessageSettings\(info\.Id, json\)/);
+  // 纯算术、无 WPF 依赖，net10.0 的 C# 回归才能直接编译验证这套步长规则。
+  assert.doesNotMatch(spec, /System\.Windows/);
+  // 同一条细滑轨两个页面共用一份定义，不再各写一份。
+  assert.match(read('launcher/App.xaml'), /x:Key="BudgetSlider"/);
+  assert.doesNotMatch(read('launcher/Views/SettingsPage.xaml'), /x:Key="BudgetSlider"/);
+  const registry = JSON.parse(read('src/services/pluginProtocolRegistry.json'));
+  assert.deepEqual(registry.settingsSchema.supportedKeywords, ['type', 'properties', 'required',
+    'additionalProperties', 'enum', 'minimum', 'maximum', 'minLength', 'maxLength', 'title', 'description']);
+});

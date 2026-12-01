@@ -6,6 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../launcher/PluginMarket.cs" Link="PluginMarket.cs" />
+    <Compile Include="../../launcher/PluginSettingSlider.cs" Link="PluginSettingSlider.cs" />
     <Compile Include="../../launcher/PluginLegacyWasmMapper.cs" Link="PluginLegacyWasmMapper.cs" />
     <Compile Include="../../launcher/PluginCatalog.cs" Link="PluginCatalog.cs" />
     <Compile Include="../../launcher/RemoteText.cs" Link="RemoteText.cs" />
