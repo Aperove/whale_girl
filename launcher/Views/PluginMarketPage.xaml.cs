@@ -531,6 +531,9 @@ namespace WhaleLauncher.Views
 
         private Task RefreshCatalog() => WithStatus(async () =>
         {
+            await _market.UpgradeLegacyAsync();
+            LegacyUpgradeStatus.Text = _market.LegacyUpgradeStatus;
+            LegacyUpgradeStatus.Visibility = string.IsNullOrEmpty(LegacyUpgradeStatus.Text) ? Visibility.Collapsed : Visibility.Visible;
             _catalog = await PluginCatalog.CatalogAsync();
             Render();
             var feedback = OptionalMarketData(() => PluginCatalog.FeedbackAsync());

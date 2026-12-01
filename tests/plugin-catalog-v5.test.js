@@ -21,11 +21,7 @@ test('Catalog：V5 常量、根前缀推导、唯一裸 raw 链接与失败回�
   assert.match(catalogSource, /V5CatalogUrl = "https:\/\/raw\.githubusercontent\.com\/Banan1cee\/whale-girl-plugins\/main\/index-v5\.json"/);
   assert.match(catalogSource, /MarketRoot = V5CatalogUrl\[\.\.\(V5CatalogUrl\.LastIndexOf\('\/'\) \+ 1\)\]/);
   assert.match(catalogSource, /PersonaCatalogUrl = MarketRoot \+ "index-personas\.json"/);
-  assert.match(catalogSource, /LegacyCatalogUrls/);
-  assert.match(catalogSource, /MarketRoot \+ "index\.json"/);
-  assert.match(catalogSource, /MarketRoot \+ "index-v2\.json"/);
-  assert.match(catalogSource, /MarketRoot \+ "index-v3\.json"/);
-  assert.doesNotMatch(catalogSource, /index-v4\.json/);
+  assert.doesNotMatch(catalogSource, /LegacyCatalogUrls|LoadLegacyCatalogAsync|ParseLegacyCatalog/);
   const rawLinks = catalogSource.match(/raw\.githubusercontent\.com\/Banan1cee\/whale-girl-plugins/g) || [];
   assert.equal(rawLinks.length, 1, '只允许 V5CatalogUrl 这一条裸 raw 链接');
   assert.match(catalogSource, /try\s*\{[\s\S]*?LoadV5Async\(\)[\s\S]*?catch \(Exception ex\) when \(ex is HttpRequestException or InvalidDataException/);
@@ -36,7 +32,7 @@ test('Catalog：ParseV5 映射与 display/包定位清洗', () => {
   assert.match(catalogSource, /path != \$"packages\/\{info\.Id\}-\{info\.Version\}\.zip"/);
   assert.match(catalogSource, /download != MarketRoot \+ path/);
   assert.match(catalogSource, /PluginMarket\.ParseUnified\(manifest\)/);
-  assert.match(catalogSource, /info with \{ Download = download, Sha256 = sha, Display = ParseDisplay\(item\) \}/);
+  assert.match(catalogSource, /info with \{ Download = download, Sha256 = sha, DiscussionIssue = Number\(item, "DiscussionIssue"\), Display = ParseDisplay\(item\) \}/);
   assert.match(catalogSource, /ParseDisplay\(JsonElement entry\)/);
   assert.match(catalogSource, /ValidDisplayAsset|ValidDisplayImage|AfdianPersonalPage/);
   assert.match(catalogSource, /FetchReadmeAsync\(PluginInfo info\)/);
@@ -137,45 +133,19 @@ foreach (var rejected in new[] {
 Check(PluginMarket.SameListing(info, info with { Display = null }), "安装比较忽略 Display");
 Check(!PluginMarket.SameListing(info with { Version = "1.0.1" }, info with { Display = null }), "版本不一致仍拒绝");
 
-var legacy1 = Encoding.UTF8.GetBytes("""
-[
- {"Id":"text-counter","Name":"文本计数","Author":"测试","Version":"1.0.0","MinAppVersion":"4.1.0",
-  "Description":"d","Api":1,"Kind":"tool","Download":"__ROOT__packages/text-counter-1.0.0.zip","Sha256":"__SHA__"}
-]
-""".Replace("__ROOT__", Root).Replace("__SHA__", Sha));
-var legacy1Infos = PluginCatalog.ParseLegacyCatalog(legacy1, 1);
-Check(legacy1Infos.Length == 1 && legacy1Infos[0].Api == 5 && legacy1Infos[0].Level == 1
-    && legacy1Infos[0].LegacyApi == 1 && legacy1Infos[0].Provides.ContainsKey("tool.run@1"),
-    "Api1 目录映射为 v5 工具");
-Check(PluginMarket.SameListing(legacy1Infos[0], legacy1Infos[0] with
-    { Hooks = null, Permissions = null, LegacyApi = 0 }), "legacy SameListing 映射校验");
-
-var legacy2 = Encoding.UTF8.GetBytes("""
-[
- {"Id":"daily-digest","Name":"日报","Author":"测试","Version":"1.0.0","MinAppVersion":"4.1.0",
-  "Description":"d","Api":2,"Kind":"tool","HostAction":"summary",
-  "Download":"__ROOT__packages/daily-digest-1.0.0.zip","Sha256":"__SHA__"}
-]
-""".Replace("__ROOT__", Root).Replace("__SHA__", Sha));
-Check(PluginCatalog.ParseLegacyCatalog(legacy2, 2).Length == 0, "HostAction 无法等价映射时不展示");
-
-var legacy3 = Encoding.UTF8.GetBytes("""
-[
- {"Id":"context-notes","Name":"上下文","Author":"测试","Version":"1.2.1","MinAppVersion":"4.1.0",
-  "Description":"d","Api":3,"Kind":"message","Hooks":["chat.prompt","chat.before_send"],
-  "Permissions":["chat.history","model.prompt"],
-  "Download":"__ROOT__packages/context-notes-1.2.1.zip","Sha256":"__SHA__"},
- {"Id":"old-node","Name":"旧节点","Author":"测试","Version":"1.0.0","MinAppVersion":"4.1.0",
-  "Description":"d","Api":4,"Kind":"tool","Download":"__ROOT__packages/old-node-1.0.0.zip","Sha256":"__SHA__"}
-]
-""".Replace("__ROOT__", Root).Replace("__SHA__", Sha));
-var legacy3Infos = PluginCatalog.ParseLegacyCatalog(legacy3, 3);
-Check(legacy3Infos.Length == 1 && legacy3Infos[0].Level == 3 && legacy3Infos[0].LegacyApi == 3
-    && legacy3Infos[0].Compat == "api3" && legacy3Infos[0].DataAccess.SequenceEqual(new[] { "chat.history", "model.prompt" }),
-    "Api3 目录映射 provider/dataAccess，跳过 Api4");
-Check(!PluginMarket.SameListing(legacy3Infos[0], legacy3Infos[0] with
-    { DataAccess = new[] { "chat.history" }, Hooks = null, Permissions = null, LegacyApi = 0 }),
-    "legacy SameListing 拒绝 dataAccess 不一致");
+foreach (var api in new[] { 1, 2, 3, 4 }) {
+    using var buffer = new MemoryStream();
+    using (var zip = new System.IO.Compression.ZipArchive(buffer, System.IO.Compression.ZipArchiveMode.Create, true)) {
+        using (var writer = new StreamWriter(zip.CreateEntry("plugin.json").Open()))
+            writer.Write("{\"Api\":" + api + ",\"Id\":\"old-tool\",\"Kind\":\"tool\"}");
+        using var entry = zip.CreateEntry(api == 4 ? "plugin.js" : "plugin.wasm").Open();
+        entry.Write(new byte[] { 0, 97, 115, 109, 1, 0, 0, 0 });
+    }
+    try { PluginMarket.ReadPackage(buffer.ToArray()); throw new Exception("旧包不应被安装"); }
+    catch (InvalidDataException) { }
+}
+var withDiscussion = PluginCatalog.ParseV5(Encoding.UTF8.GetBytes(ValidV5(pluginManifest, "").Replace("\"manifest\":", "\"DiscussionIssue\":46,\"manifest\":")));
+Check(withDiscussion.Single().DiscussionIssue == 46, "v5 评论编号保留");
 
 var bare = info with { Display = null };
 var readmeResult = await PluginCatalog.FetchReadmeAsync(bare);

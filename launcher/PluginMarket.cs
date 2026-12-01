@@ -678,18 +678,8 @@ namespace WhaleLauncher
                     throw new InvalidDataException("plugin.wasm 必须具有有效的 WebAssembly v1 文件头");
                 return new PluginPackage(info, source, RawManifest: raw);
             }
-            if (json.RootElement.TryGetProperty("Api", out var legacyApi)
-                && legacyApi.ValueKind == JsonValueKind.Number
-                && legacyApi.TryGetInt32(out var apiVersion) && apiVersion is >= 1 and <= 3
-                && zip.GetEntry("plugin.wasm") is not null)
-            {
-                var mapped = PluginLegacyWasmMapper.MapArchive(bytes);
-                using var mappedJson = JsonDocument.Parse(mapped.ManifestBytes);
-                var info = ParseUnified(mappedJson.RootElement);
-                return new PluginPackage(info, mapped.WasmBytes, RawManifest: mapped.ManifestBytes);
-            }
             var persona = json.RootElement.Deserialize<PluginInfo>(ReadOptions);
-            if (!Valid(persona)) throw new InvalidDataException("人设包清单无效");
+            if (!Valid(persona)) throw new InvalidDataException("鲸鲸 4.3 起仅支持 whale-plugin/1 功能插件或纯数据人设包，请安装新版插件包");
             if (raw.Length > 8192 || bytes.Length > 1024 * 1024) throw new InvalidDataException("人设包超过大小限制");
             using var preset = (zip.GetEntry("persona.json") ?? throw new InvalidDataException("人设包需要 persona.json")).Open();
             using var data = JsonDocument.Parse(ReadLimited(preset, 192 * 1024));
@@ -1055,9 +1045,162 @@ namespace WhaleLauncher
             }
         }
 
+        internal sealed record LegacyUpgradeResult(string Id, bool Updated, string Message, string BackupPath = null);
+        private readonly SemaphoreSlim _legacyUpgradeGate = new(1, 1);
+        private readonly Dictionary<string, LegacyUpgradeResult> _legacyUpgradeResults = new(StringComparer.Ordinal);
+        internal string LegacyUpgradeStatus => string.Join("\n", _legacyUpgradeResults.Values.Select(result => result.Message));
+
+        private static bool IsLegacyExecutable(PluginInfo info) => info.Api is >= 1 and <= 4 && !info.IsPersona;
+
+        internal async Task<LegacyUpgradeResult[]> UpgradeLegacyAsync(
+            Func<Task<PluginInfo[]>> catalog = null, Func<PluginInfo, Task<byte[]>> download = null)
+        {
+            await _legacyUpgradeGate.WaitAsync();
+            try
+            {
+                var pending = Installed().Where(IsLegacyExecutable).ToArray();
+                if (pending.Length == 0) return [];
+                var results = new List<LegacyUpgradeResult>();
+                var disabled = new List<PluginInfo>();
+                void Report(PluginInfo old, bool updated, string detail, string backup = null)
+                {
+                    var result = new LegacyUpgradeResult(old.Id, updated,
+                        SafeText(old.Name) + "：" + detail, backup);
+                    results.Add(result);
+                    _legacyUpgradeResults[old.Id] = result;
+                }
+                // 必须先撤销所有旧授权；目录断网或没有替代包也不能继续运行旧代码。
+                foreach (var old in pending)
+                {
+                    try { Revoke(old.Id); disabled.Add(old); }
+                    catch (Exception ex) when (LegacyUpgradeFailure(ex))
+                    { Report(old, false, "旧协议已禁止运行；清理旧授权失败：" + SafeText(ex.Message)); }
+                }
+                PluginInfo[] listings;
+                try { listings = await (catalog?.Invoke() ?? PluginCatalog.LoadUnifiedAsync()); }
+                catch (Exception ex) when (LegacyUpgradeFailure(ex))
+                {
+                    foreach (var old in disabled)
+                        Report(old, false, "旧协议已停用；获取新协议目录失败，联网后点刷新重试：" + SafeText(ex.Message));
+                    return results.ToArray();
+                }
+                foreach (var old in disabled)
+                {
+                    string backup = null;
+                    try
+                    {
+                        var candidate = listings.Where(info => info.IsUnified && info.Id == old.Id
+                            && SameAuthor(info.Author, old.Author)
+                            && Compatible(info, UpdateManifestService.LocalVersion(_baseDir), UpdateManifestService.LocalEpoch(_baseDir)))
+                            .OrderByDescending(info => Version.Parse(info.Version)).FirstOrDefault();
+                        if (candidate == null)
+                        {
+                            Report(old, false, "旧协议已停用；暂无同作者的兼容新协议包，发布后点刷新重试");
+                            continue;
+                        }
+                        var original = ReadFile(FileFor(old.Id, ".zip"));
+                        var bytes = await (download?.Invoke(candidate) ?? PluginCatalog.DownloadAsync(candidate.Download, PackageLimit));
+                        ValidateListingDownload(bytes, candidate);
+                        // 下载期间可能手工安装或卸载；不能把扫描后的其他操作覆盖掉。
+                        if (!ReadFile(FileFor(old.Id, ".zip")).SequenceEqual(original))
+                            throw new IOException("安装状态已变化，请刷新重试");
+                        var snapshots = LegacySnapshots(old.Id, candidate);
+                        backup = BackupLegacy(old.Id, snapshots);
+                        var settingsPath = InstallFile(old.Id, SettingsFilename);
+                        var legacySettingsPath = FileFor(old.Id, ".flow-settings.json");
+                        var settings = snapshots.GetValueOrDefault(settingsPath) ?? snapshots.GetValueOrDefault(legacySettingsPath);
+                        var settingsCompatible = true;
+                        if (settings != null)
+                        {
+                            try { using var valid = ParseSettings(candidate, StrictUtf8.GetString(settings)); }
+                            catch (Exception ex) when (ex is InvalidDataException or JsonException or DecoderFallbackException)
+                            { settingsCompatible = false; }
+                        }
+                        try
+                        {
+                            Install(bytes, ReadPackage(bytes).Info, replaceLegacy: true);
+                            if (settings != null && settingsCompatible) WriteAtomically(settingsPath, settings);
+                            else if (!settingsCompatible) File.Delete(settingsPath);
+                        }
+                        catch
+                        {
+                            // 只恢复本次将写入的普通文件；授权不恢复，避免失败后重新执行旧代码。
+                            foreach (var item in snapshots)
+                            {
+                                if (item.Value == null) File.Delete(item.Key);
+                                else WriteAtomically(item.Key, item.Value);
+                            }
+                            throw;
+                        }
+                        Report(old, true, "已更新为新协议，请在插件设置中重新确认权限。"
+                            + (settingsCompatible ? "" : "旧设置与新配置不兼容，原件已保留在备份中，请重新配置。")
+                            + "备份：" + backup, backup);
+                    }
+                    catch (Exception ex) when (LegacyUpgradeFailure(ex))
+                    { Report(old, false, "旧协议已停用；自动更新失败，点刷新重试：" + SafeText(ex.Message)
+                        + (backup == null ? "" : "；备份：" + backup), backup); }
+                }
+                return results.ToArray();
+            }
+            finally { _legacyUpgradeGate.Release(); }
+        }
+
+        private static bool LegacyUpgradeFailure(Exception ex) => ex is IOException or InvalidDataException
+            or UnauthorizedAccessException or HttpRequestException or JsonException or OperationCanceledException
+            or FormatException or ArgumentException or InvalidOperationException;
+
+        private Dictionary<string, byte[]> LegacySnapshots(string id, PluginInfo candidate)
+        {
+            var paths = new[] { FileFor(id, ".zip"), FileFor(id, ".flow-settings.json"),
+                FileFor(id, ".flow-state.json"), FileFor(id, ".flow.json"),
+                InstallFile(id, ProtocolFile("manifest")), InstallFile(id, EntryFile(candidate)),
+                InstallFile(id, SettingsFilename) };
+            if (paths.Any(file => Path.Exists(file) && !File.Exists(file)))
+                throw new IOException("插件备份源必须是普通文件");
+            return paths.Distinct(StringComparer.OrdinalIgnoreCase).ToDictionary(file => file,
+                file => File.Exists(file) ? ReadFile(file) : null, StringComparer.OrdinalIgnoreCase);
+        }
+
+        private string BackupLegacy(string id, Dictionary<string, byte[]> snapshots)
+        {
+            var folder = Path.Combine(_baseDir, "data");
+            foreach (var segment in new[] { "backups", "plugin-pre-protocol" })
+            {
+                folder = Path.Combine(folder, segment);
+                if ((Directory.CreateDirectory(folder).Attributes & FileAttributes.ReparsePoint) != 0)
+                    throw new IOException("插件备份目录不能是链接");
+            }
+            var target = Path.Combine(folder, id + "-" + DateTime.UtcNow.ToString("yyyyMMddTHHmmssfffZ")
+                + "-" + Guid.NewGuid().ToString("N") + ".zip");
+            using var memory = new MemoryStream();
+            using (var zip = new ZipArchive(memory, ZipArchiveMode.Create, leaveOpen: true))
+                foreach (var item in snapshots.Where(item => item.Value != null))
+                {
+                    var name = Path.GetRelativePath(_root, item.Key).Replace(Path.DirectorySeparatorChar, '/');
+                    using var entry = zip.CreateEntry(name).Open();
+                    entry.Write(item.Value);
+                }
+            WriteAtomically(target, memory.ToArray());
+            // 回读验证后才允许覆盖插件，写盘失败的备份不能作为恢复依据。
+            using var saved = ZipFile.OpenRead(target);
+            foreach (var item in snapshots.Where(item => item.Value != null))
+            {
+                using var entry = saved.GetEntry(Path.GetRelativePath(_root, item.Key).Replace(Path.DirectorySeparatorChar, '/')).Open();
+                if (!ReadLimited(entry, PackageLimit).SequenceEqual(item.Value))
+                    throw new IOException("插件备份回读校验失败");
+            }
+            return target;
+        }
+
         internal async Task InstallAsync(PluginInfo listing)
         {
             var bytes = await PluginCatalog.DownloadAsync(listing.Download, PackageLimit);
+            ValidateListingDownload(bytes, listing);
+            Install(bytes, ReadPackage(bytes).Info);
+        }
+
+        private static void ValidateListingDownload(byte[] bytes, PluginInfo listing)
+        {
             // 签名暂时隐藏：恢复 MarketSignatureEnabled 后，条目里带了 Signature 就必须验过。
             if (MarketSignatureEnabled && !string.IsNullOrWhiteSpace(listing.Signature) && !PluginTrust.Verify(bytes, listing.Signature))
                 throw new InvalidDataException("插件包签名无效，已拒绝安装");
@@ -1065,7 +1208,6 @@ namespace WhaleLauncher
                 throw new InvalidDataException("插件包校验失败");
             var package = ReadPackage(bytes);
             if (!SameListing(listing, package.Info)) throw new InvalidDataException("插件清单与市场目录不一致");
-            Install(bytes, package.Info);
         }
 
         /// <summary>
@@ -1095,7 +1237,7 @@ namespace WhaleLauncher
             return Install(bytes, ReadPackage(bytes).Info, confirm);
         }
 
-        private bool Install(byte[] bytes, PluginInfo info, Func<PluginInfo, PluginInfo, bool> confirm = null)
+        private bool Install(byte[] bytes, PluginInfo info, Func<PluginInfo, PluginInfo, bool> confirm = null, bool replaceLegacy = false)
         {
             if (!Compatible(info, UpdateManifestService.LocalVersion(_baseDir), UpdateManifestService.LocalEpoch(_baseDir)))
                 throw new InvalidDataException("插件适用的鲸鲸版本体系或版本范围与当前客户端不兼容");
@@ -1104,10 +1246,12 @@ namespace WhaleLauncher
             PluginInfo current = null;
             if (File.Exists(target))
             {
-                try { current = ReadPackage(ReadFile(target)).Info; }
+                try { current = replaceLegacy ? ReadInstalledInfo(ReadFile(target)) : ReadPackage(ReadFile(target)).Info; }
                 catch (InvalidDataException) { throw new InvalidDataException("该插件 ID 已有旧版或损坏的安装，请先卸载"); }
-                if (current.Kind != info.Kind) throw new InvalidDataException("同一插件 ID 不能更换类型");
-                if (Version.Parse(current.Version) >= Version.Parse(info.Version))
+                if (replaceLegacy && (!IsLegacyExecutable(current) || !info.IsUnified))
+                    throw new InvalidDataException("仅允许将旧协议可执行插件替换成统一协议插件");
+                if (!replaceLegacy && current.Kind != info.Kind) throw new InvalidDataException("同一插件 ID 不能更换类型");
+                if (!replaceLegacy && Version.Parse(current.Version) >= Version.Parse(info.Version))
                     throw new InvalidDataException("已安装相同或更新版本");
                 if (!SameAuthor(current.Author, info.Author))
                     throw new InvalidDataException("插件 ID 已被其他作者使用，请先卸载旧版本");

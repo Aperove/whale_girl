@@ -113,6 +113,12 @@ namespace WhaleLauncher
                     }
                 }
                 catch (Exception ex) { _sup.SayWarn("手机控制接口启动失败：" + ex.GetType().Name + " · " + ex.Message); }
+                try
+                {
+                    var upgrades = await _pluginMarket.UpgradeLegacyAsync();
+                    foreach (var result in upgrades) _sup.SayWarn(result.Message);
+                }
+                catch (Exception ex) { _sup.SayWarn("旧协议插件检查失败：" + ex.GetType().Name + " · " + ex.Message); }
                 await SilentUpdateCheckAsync(allowBlocking: true);
                 await CheckNoticesAsync(showPopups: true);
                 await RefreshAsync();
@@ -607,7 +613,8 @@ namespace WhaleLauncher
                 if (!AppDialog.Confirm(this,
                     "发现新版本 v" + latest + "（当前 v" + chk.Current + "）。\n\n"
                     + (chk.Manifest.Message.Length > 0 ? chk.Manifest.Message + "\n\n" : "")
-                    + "更新会下载官方安装包，校验 SHA256 后覆盖安装；data\\ 和 config.json 不会被改动。\n"
+                    + "恢复步骤：https://bot.zyyc.cc/guide/#recovery\n"
+                    + "更新会下载官方安装包，校验 SHA256 后覆盖安装。首次启动可能转换记忆并替换旧协议插件，请先备份完整安装目录。\n"
                     + "更新期间启动器会退出，结束后自动重新打开。\n\n现在更新吗？",
                     "检查更新", okText: "现在更新", cancelText: "稍后",
                     warningText: UpdateManifestService.ReleaseWarning(chk.Manifest), critical: true)) return;
@@ -964,9 +971,6 @@ namespace WhaleLauncher
         /// <summary>常驻 Star 入口：和状态页那条细条用同一个仓库地址。</summary>
         private void OnOpenStar(object sender, RoutedEventArgs e)
             => OpenExternal(StarPrompt.RepositoryUrl, "打开 GitHub 失败");
-
-        private void OnOpenVersionHistory(object sender, RoutedEventArgs e)
-            => AppDialog.ShowContent("历史版本", new VersionHistoryPanel(url => OpenExternal(url, "打开安装包下载失败")));
 
         private void OpenExternal(string url, string failureTitle)
         {
