@@ -73,6 +73,21 @@ class ImagePreviewTests(unittest.TestCase):
         self.grab.assert_called_once_with(window=self.preview)
         self.win.PostMessage.assert_called_once_with(self.preview, 0x0010, 0, 0)
 
+    def test_preview_opening_between_enumeration_and_foreground_read_is_rechecked(self):
+        enum_windows = self.win.EnumWindows
+
+        def enumerate_during_transition(callback, arg):
+            result = enum_windows(callback, arg)
+            if self.inp.real_click.called and self.preview not in self.windows:
+                self.open_preview()
+            return result
+
+        self.inp.real_click.side_effect = None
+        self.win.EnumWindows = enumerate_during_transition
+        self.assertTrue(self.capture())
+        self.inp.real_click.assert_called_once()
+        self.grab.assert_called_once_with(window=self.preview)
+
     def test_wrong_conversation_or_ambiguous_message_never_clicks(self):
         self.uia.current_chat.return_value = '另一会话'
         with self.assertRaisesRegex(PreviewUnavailable, 'conversation_mismatch'):

@@ -94,6 +94,11 @@ def capture_preview_image(request, *, win, process, uia, locator, inp, grab, pau
     def fresh_preview():
         candidates = _visible_previews(win, process, main, pid) - before
         foreground = win.GetForegroundWindow()
+        if foreground not in (0, main) and foreground not in before and foreground not in candidates:
+            # 微信预览可能在这一轮枚举刚结束时才取得焦点。再核对一次窗口归属。
+            candidates = _visible_previews(win, process, main, pid) - before
+            if win.GetForegroundWindow() != foreground:
+                raise PreviewUnavailable('preview_changed')
         if len(candidates) > 1 or (foreground not in (0, main) and foreground not in candidates):
             raise PreviewUnavailable('preview_changed')
         if len(candidates) == 1:

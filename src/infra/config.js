@@ -331,6 +331,7 @@ const DEFAULT_CONFIG = {
     account: '',
     accountGuard: true,
     windowHwnd: 0,
+    imageFetchMode: 'preview',
     // 零焦点发送通道（bridge/bg_sender.py）。桥接自己也会解析这一块，
     // 这里放默认值是为了：启动器能看到、configSchema 能校验、/api/status 能展示。
     bgSend: {

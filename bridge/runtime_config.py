@@ -87,6 +87,7 @@ def runtime_snapshot(config, environ=None):
         'MESSAGE_SETTLE_MS': message_settle_ms, 'GROUP_MAX_BATCH_WAIT_MS': group_max_wait_ms,
         'KEYBOARD_FALLBACK': as_bool(w.get('keyboardFallback', True), True),
         'BACKGROUND_SEND': not moments_foreground and as_bool(w.get('backgroundSend', True), True),
+        'IMAGE_FETCH_MODE': 'clear' if w.get('imageFetchMode') == 'clear' else 'preview',
         'MOMENTS_FORCE_FOREGROUND': moments_foreground,
         'BG_SEND': parse_bg_send(w), 'PIPELINE_WORKERS': workers,
         'PIPELINE_QUEUE_LIMIT': max(1, min(32, as_int(w.get('pipelineQueueLimit', 8) or 8, 8))),

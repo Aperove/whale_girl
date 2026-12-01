@@ -129,3 +129,13 @@ test('启动器桥接页改编码能真的写进 config.json（以前没有 sche
   assert.throws(() => applyConfigPatch(runtime, { wechat: { bgSend: { charMode: '乱码' } } }), /charMode/);
   cleanup();
 });
+
+test('桥接图片取图方式默认预览优先，清晰优先可保存，并拒绝其他值', (t) => {
+  const { runtime, configFile, cleanup } = makeRuntime();
+  t.after(cleanup);
+  assert.equal(runtime.config.wechat.imageFetchMode, 'preview');
+  const res = applyConfigPatch(runtime, { wechat: { imageFetchMode: 'clear' } });
+  assert.deepEqual(res.changed, ['wechat.imageFetchMode']);
+  assert.equal(JSON.parse(fs.readFileSync(configFile, 'utf8')).wechat.imageFetchMode, 'clear');
+  assert.throws(() => applyConfigPatch(runtime, { wechat: { imageFetchMode: 'invalid' } }), /imageFetchMode/);
+});
