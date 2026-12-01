@@ -1,0 +1,25 @@
+{
+  "format": "whale-plugin/1",
+  "level": 2,
+  "id": "unit-facts",
+  "name": "Unit Facts",
+  "author": "Whale Plugin Example",
+  "version": "1.0.0",
+  "minAppVersion": "4.3.0",
+  "description": "Look up one static fact about metric or imperial units.",
+  "entry": "plugin.wasm",
+  "runtime": "wasm-restricted",
+  "provides": { "agent.tool@1": { "mode": "tool", "scope": "agent" } },
+  "calls": [],
+  "agentTools": {
+    "units": {
+      "description": "Look up a static unit fact. Set metric to true for metric units, false for imperial units.",
+      "parameters": {
+        "type": "object",
+        "properties": { "metric": { "type": "boolean" } },
+        "required": ["metric"],
+        "additionalProperties": false
+      }
+    }
+  }
+}

@@ -41,7 +41,7 @@ test('统一提示、确认、输入和文本弹层不创建独立窗口', () =>
   }
   assert.match(readLauncher('AppFilePicker.cs'), /确认覆盖/);
   const picker = readLauncher('AppFilePicker.cs');
-  assert.match(picker, /if \(!save\) name\.Clear\(\)/);
+  assert.match(picker, /if \(!save && !folder\) name\.Clear\(\)/);
   assert.match(picker, /path\.PreviewKeyDown/);
   assert.match(picker, /Directory\.Exists\(file\)/);
   assert.match(dialog, /DockPanel\.SetDock\(header, Dock\.Top\)/);
@@ -387,8 +387,12 @@ test('所有文本输入框共用一套 TextBox 模板，聚焦加粗边框不�
 test('时间输入统一走 TimeField：日记用 Clock，搭话用 Ranges，设置页能改全局时区', () => {
   const field = readLauncher('TimeField.cs');
   assert.ok(field.includes('TryNormalizeClock') && field.includes('TryNormalizeRanges'), 'TimeField 缺少统一解析入口');
-  assert.match(field, /24:00/, '时间段结束点应该支持 24:00');
-  assert.match(field, /Replace\('：', ':'\)/, '24:00 的全角冒号也应规范化');
+  // 解析核心放在 WPF-free 的 PluginSettingFormats 里（插件设置面板保存时要按同一套规则归一化），
+  // TimeField 现在只做转发；24:00 与全角冒号的规则跟着实现走，两处不能各写一份。
+  const formats = readLauncher('PluginSettingFormat.cs');
+  assert.match(field, /PluginSettingFormats\.TryNormalizeClock/, 'TimeField 应该复用共享解析');
+  assert.match(formats, /24:00/, '时间段结束点应该支持 24:00');
+  assert.match(formats, /Replace\('：', ':'\)/, '24:00 的全角冒号也应规范化');
   const xaml = readLauncher('Views/ReminderPage.xaml');
   assert.match(xaml, /<ui:TimeField[^>]*x:Name="TxtDiaryTime"[^>]*Mode="Clock"/, '日记时间没用 TimeField(Clock)');
   assert.match(xaml, /<ui:TimeField[^>]*x:Name="TxtCareWindows"[^>]*Mode="Ranges"/, '搭话时间段没用 TimeField(Ranges)');

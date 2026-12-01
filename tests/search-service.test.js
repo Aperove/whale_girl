@@ -25,6 +25,26 @@ function fixture(route = {}) {
   return { calls, deps, run };
 }
 
+for (const spec of [
+  { kind:'time' }, { kind:'place' }, { kind:'weather',city:'厦门' },
+  ...['bilibili','weibo','toutiao'].map(site=>({kind:'hotlist',site})), {kind:'web'},
+]) test('新旧入口对同一意图取同一证据：' + spec.kind + (spec.site || ''), async () => {
+  const route={need:true,query:'夹具查询',...spec};
+  const options={text:route.query,now:new Date('2026-12-01T04:05:00Z'),timeZone:'Asia/Shanghai',config:{city:'杭州',timeoutMs:1000}};
+  const old=fixture(route), next=fixture(route);
+  const a=await search(options,old.deps);
+  next.deps.route=()=>assert.fail('新路径不应再调用搜索路由模型');
+  const b=await search({...options,selectedRoute:route},next.deps);
+  assert.equal(a.status,'ok'); assert.equal(b.status,'ok');
+  const normalize = value => {
+    if (!['time','place'].includes(spec.kind)) return { items:value.items,text:value.text };
+    const stamp=value.items[0].fetchedAt; assert.ok(Number.isFinite(Date.parse(stamp)));
+    return { items:value.items.map(({fetchedAt,...rest})=>rest),text:value.text.replace(stamp,'<captured>') };
+  };
+  assert.deepEqual(normalize(b),normalize(a));
+  assert.deepEqual(next.calls.map(x=>x.method),old.calls.map(x=>x.method));
+});
+
 test('路由完整意图直接驱动数据源，旧格式仍能解析', async () => {
   const parsed = parseRoute('{"need":true,"kind":"weather","query":"北京 降水","city":"北京","timeRange":"tomorrow"}');
   assert.equal(parsed.kind, 'weather');

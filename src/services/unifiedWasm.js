@@ -126,16 +126,17 @@ function compatOutput(capability, output, input) {
 function executeRestricted(module, level, capability, input, settings, compat, state) {
   const tool = capability === 'tool.run@1';
   const payload = buildWasmPayload(level, capability, input, settings, compat, state);
-  const limit = registry.limits.maxInvocationBytes;
-  if (payload.length > limit) throw Error('input_limit');
-  const output = Buffer.alloc(limit);
+  if (payload.length > registry.limits.maxInvocationBytes) throw Error('input_limit');
+  const outputLimit = capability === registry.agentTools.capability
+    ? registry.agentTools.maxOutputBytes : registry.limits.maxInvocationBytes;
+  const output = Buffer.alloc(outputLimit);
   let length = 0;
   let running = false;
   const bridge = {
     input_size: () => payload.length,
     input_byte: index => payload[index] ?? -1,
     output_byte: value => {
-      if (!running || length >= limit || value < 0 || value > 255) throw Error('invalid_wasm_output');
+      if (!running || length >= outputLimit || value < 0 || value > 255) throw Error('invalid_wasm_output');
       output[length++] = value;
     },
   };

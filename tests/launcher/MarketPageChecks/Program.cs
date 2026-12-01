@@ -32,6 +32,7 @@ internal static class Program
     private static Grid _cards;
     private static DockPanel _listPanel;
     private static DockPanel _detailPanel;
+    private static ScrollViewer _detailScroll;
     private static ScrollViewer _marketScroll;
     private static object _market;
     private static string _baseDir;
@@ -55,7 +56,10 @@ internal static class Program
             EmojiDescription();
             CardClickExcludesButtons();
             BackRestoresScroll();
+            DetailPageScrollsVertically();
+            SettingsFormatsRenderControls();
             DetailPermissionChoicesDriveEnableAndSettings();
+            SettingsNumericFieldsGetSliders();
         }
         catch (Exception ex)
         {
@@ -86,8 +90,9 @@ internal static class Program
         _cards = (Grid)_pageElement.FindName("Cards");
         _listPanel = (DockPanel)_pageElement.FindName("ListPanel");
         _detailPanel = (DockPanel)_pageElement.FindName("DetailPanel");
+        _detailScroll = (ScrollViewer)_pageElement.FindName("DetailScroll");
         _marketScroll = (ScrollViewer)_pageElement.FindName("MarketScroll");
-        if (_cards == null || _listPanel == null || _detailPanel == null || _marketScroll == null)
+        if (_cards == null || _listPanel == null || _detailPanel == null || _detailScroll == null || _marketScroll == null)
             throw new InvalidOperationException("市场页缺少预期的 XAML 元素");
     }
 
@@ -401,8 +406,279 @@ internal static class Program
             "dataAccess 勾选进入启用选择");
     }
 
-    // ---------- 构造与反射 ----------
+    /// <summary>
+    /// 插件设置里的滑块：只由 settingsSchema 已登记的 minimum + maximum 触发。
+    /// 有上下界的数字字段长出「轨道 + 当前值 + 仍可手输的数字框」，其余字段（字符串、只有下界的数字）保持原样；
+    /// 拖动写回数字框，保存仍走原有 SetMessageSettings 路径。
+    /// </summary>
+    private static void SettingsNumericFieldsGetSliders()
+    {
+        BuildPage();
+        var id = "slider-demo";
+        var zip = Path.Combine(_baseDir, id + ".zip");
+        using (var output = File.Create(zip))
+        using (var archive = new ZipArchive(output, ZipArchiveMode.Create))
+        {
+            var manifest = Encoding.UTF8.GetBytes("""
+                {"format":"whale-plugin/1","level":4,"id":"slider-demo","name":"滑块演示","author":"测试",
+                 "version":"1.0.0","minAppVersion":"4.1.5","description":"测试","runtime":"node-full","entry":"plugin.js",
+                 "provides":{"tool.run@1":{"mode":"tool","scope":"manual"}},"calls":[],
+                 "settingsSchema":{"type":"object","properties":{
+                   "chance":{"type":"number","title":"回复概率","minimum":0,"maximum":1},
+                   "cooldown":{"type":"integer","title":"冷却秒数","minimum":0,"maximum":3600},
+                   "retries":{"type":"integer","title":"重试次数","minimum":0},
+                   "note":{"type":"string","title":"备注"}},
+                 "additionalProperties":false}}
+                """);
+            using (var entry = archive.CreateEntry("plugin.json").Open()) entry.Write(manifest);
+            using (var entry = archive.CreateEntry("plugin.js").Open())
+                entry.Write(Encoding.UTF8.GetBytes("exports.providers = {'tool.run@1': input => input};"));
+        }
 
+        var marketType = _market.GetType();
+        Check((bool)marketType.GetMethod("InstallLocal", BindingFlags.Instance | BindingFlags.NonPublic)
+            .Invoke(_market, new object[] { zip, null }), "滑块夹具安装");
+        marketType.GetMethod("SetMessageSettings", BindingFlags.Instance | BindingFlags.NonPublic)
+            .Invoke(_market, new object[] { id, """{"chance":0.42,"cooldown":300,"note":"hi"}""" });
+        var installed = ((Array)marketType.GetMethod("Installed", BindingFlags.Instance | BindingFlags.NonPublic)
+            .Invoke(_market, null)).GetValue(0);
+        PrivateMethod("ShowMessageSettings", 1).Invoke(_page, new[] { installed });
+        Pump();
+
+        var sliders = Descendants(_detailPanel).OfType<Slider>().ToList();
+        Check(sliders.Count == 2, "只有上下界齐全的数字字段得到滑块", sliders.Count);
+        var chance = sliders.FirstOrDefault(slider => Math.Abs(slider.Maximum - 1) < 1e-9);
+        var cooldown = sliders.FirstOrDefault(slider => Math.Abs(slider.Maximum - 3600) < 1e-9);
+        Check(chance != null && Math.Abs(chance.Minimum) < 1e-9 && Math.Abs(chance.Value - 0.42) < 1e-9,
+            "概率滑块的范围与初值", chance?.Value);
+        Check(cooldown != null && Math.Abs(cooldown.Minimum) < 1e-9 && Math.Abs(cooldown.Value - 300) < 1e-9,
+            "整数滑块的范围与初值", cooldown?.Value);
+        Check(chance != null && chance.Style != null, "滑块套用共用的细滑轨样式");
+        Check(chance != null && chance.SmallChange > 0 && chance.SmallChange <= 0.01, "概率滑块的方向键步长",
+            chance?.SmallChange);
+        if (chance == null) return;
+
+        // 拖动只改数字框里的文本，值仍然从原来那条路径进设置。
+        chance.Value = 0.75;
+        var boxes = Descendants(_detailPanel).OfType<TextBox>().Select(box => box.Text).ToList();
+        Check(boxes.Contains("0.75"), "拖动把取整后的值写回数字框", string.Join("|", boxes));
+        Check(Descendants(_detailPanel).OfType<TextBlock>().Any(text => text.Text == "0.75"),
+            "滑块右侧同步显示当前值");
+
+        var save = Descendants(_detailPanel).OfType<Button>()
+            .SingleOrDefault(button => Equals(button.Content, "保存设置"));
+        Check(save != null, "设置面板保留宿主生成的保存按钮");
+        save?.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Pump();
+        var stored = (string)marketType.GetMethod("MessageSettings", BindingFlags.Instance | BindingFlags.NonPublic)
+            .Invoke(_market, new object[] { id });
+        Check(stored.Contains("0.75"), "滑块改过的值能保存", stored);
+        Check(stored.Contains("\"hi\""), "未改动的字段保持原状", stored);
+    }
+
+    /// <summary>
+    /// 详情页（含插件设置、权限清单、README）以前是把 ContentControl 直接塞进 DockPanel：
+    /// 内容比窗口高就只剩裁掉的下半截，也没有滚动条。这条用例锁住「能上下翻页 + 换页回到顶部」。
+    /// </summary>
+    private static void DetailPageScrollsVertically()
+    {
+        BuildPage();
+        SetCatalog(6);
+        Layout(1044, 420);
+        Check(_detailScroll.ScrollableHeight <= 0, "未进入详情时详情页没有可滚内容");
+
+        PrivateMethod("ShowGuide", 1).Invoke(_page, new object[] { "PluginRulesGuide" });
+        Pump();
+        Layout(1044, 420);
+        Check(_detailScroll.ScrollableHeight > 0, "详情内容超出视口时可滚动",
+            $"{_detailScroll.ScrollableHeight}/{_detailScroll.ViewportHeight}");
+        Check(_detailScroll.ComputedVerticalScrollBarVisibility == Visibility.Visible,
+            "详情页出现纵向滚动条", _detailScroll.ComputedVerticalScrollBarVisibility);
+
+        _detailScroll.ScrollToVerticalOffset(120);
+        Pump();
+        Check(_detailScroll.VerticalOffset > 0, "详情页能滚到下方", _detailScroll.VerticalOffset);
+
+        // 详情内切到另一页（这里是同一份规范文档）应回到顶部，而不是沿用上一页的偏移。
+        PrivateMethod("ShowGuide", 1).Invoke(_page, new object[] { "PluginRulesGuide" });
+        Pump();
+        Check(_detailScroll.VerticalOffset == 0, "换一页详情回到顶部", _detailScroll.VerticalOffset);
+    }
+
+    /// <summary>
+    /// 设置面板的每种控件形态：多行文本、密钥、颜色、文件/目录、时间/时段、只读提示、单选、数组列表。
+    /// 同时验证「控件写回去的还是原设置 JSON」——保存只走 SetMessageSettings。
+    /// </summary>
+    private static void SettingsFormatsRenderControls()
+    {
+        BuildPage();
+        var id = "format-demo";
+        var zip = Path.Combine(_baseDir, id + ".zip");
+        using (var output = File.Create(zip))
+        using (var archive = new ZipArchive(output, ZipArchiveMode.Create))
+        {
+            var manifest = Encoding.UTF8.GetBytes("""
+                {"format":"whale-plugin/1","level":4,"id":"format-demo","name":"形态演示","author":"测试",
+                 "version":"1.0.0","minAppVersion":"4.3.0","description":"测试","runtime":"node-full","entry":"plugin.js",
+                 "provides":{"tool.run@1":{"mode":"tool","scope":"manual"}},"calls":[],
+                 "settingsSchema":{"type":"object","properties":{
+                   "mode":{"type":"string","title":"模式","enum":["fast","safe","auto"]},
+                   "prompt":{"type":"string","title":"提示词","format":"multiline","maxLength":20},
+                   "apiKey":{"type":"string","title":"密钥","format":"secret"},
+                   "accent":{"type":"string","title":"颜色","format":"color"},
+                   "logFile":{"type":"string","title":"日志文件","format":"file"},
+                   "dataDir":{"type":"string","title":"数据目录","format":"directory"},
+                   "dailyAt":{"type":"string","title":"每日时间","format":"time"},
+                   "windows":{"type":"string","title":"时段","format":"ranges"},
+                   "tip":{"type":"string","title":"只读提示","format":"notice","description":"这是只读提示"},
+                   "advanced":{"type":"object","title":"高级","description":"分组卡片示例","properties":{
+                     "retries":{"type":"integer","title":"重试次数","minimum":0,"maximum":5}}},
+                   "keywords":{"type":"array","title":"关键词","items":{"type":"string"},"maxItems":3},
+                   "rules":{"type":"array","title":"规则","maxItems":3,"items":{"type":"object","properties":{
+                     "keyword":{"type":"string","title":"关键词"},
+                     "weight":{"type":"integer","title":"权重"},
+                     "flag":{"type":"boolean","title":"开关"}},
+                     "required":["keyword"],"additionalProperties":false}}},
+                 "additionalProperties":false}}
+                """);
+            using (var entry = archive.CreateEntry("plugin.json").Open()) entry.Write(manifest);
+            using (var entry = archive.CreateEntry("plugin.js").Open())
+                entry.Write(Encoding.UTF8.GetBytes("exports.providers = {'tool.run@1': input => input};"));
+        }
+
+        var marketType = _market.GetType();
+        Check((bool)marketType.GetMethod("InstallLocal", BindingFlags.Instance | BindingFlags.NonPublic)
+            .Invoke(_market, new object[] { zip, null }), "形态夹具安装");
+        var installed = ((Array)marketType.GetMethod("Installed", BindingFlags.Instance | BindingFlags.NonPublic)
+            .Invoke(_market, null)).GetValue(0);
+        PrivateMethod("ShowMessageSettings", 1).Invoke(_page, new[] { installed });
+        Pump();
+
+        var boxes = Descendants(_detailPanel).OfType<TextBox>().ToList();
+        Check(boxes.Any(box => box.AcceptsReturn), "多行文本用可换行的输入框");
+        Check(Descendants(_detailPanel).OfType<PasswordBox>().Count() == 1, "密钥字段用密码框");
+        Check(boxes.Any(box => Math.Abs(box.Width - 120) < 0.1), "颜色字段有自己的色值输入框");
+        var timeFields = Descendants(_detailPanel).OfType<TimeField>().ToList();
+        Check(timeFields.Count == 2, "时间与时段时间都有专用输入框", timeFields.Count);
+        Check(timeFields.Any(field => field.Mode == TimeFieldMode.Ranges), "时段框走 Ranges 模式");
+        Check(Descendants(_detailPanel).OfType<RadioButton>().Count() >= 3, "少量选项用单选按钮",
+            Descendants(_detailPanel).OfType<RadioButton>().Count());
+        // 只读提示：有文字、但块里不能出现任何输入控件。
+        var notice = Descendants(_detailPanel).OfType<Border>()
+            .FirstOrDefault(border => Descendants(border).OfType<TextBlock>()
+                .Any(text => text.Text == "这是只读提示"));
+        Check(notice != null, "notice 渲染成只读提示块");
+        Check(notice != null && !Descendants(notice).OfType<TextBox>().Any(), "提示块里没有输入框");
+
+        // 排版：标签与控件同排（两列 Grid），一层 object 分组渲染成卡片。
+        static bool InsideTwoColumnGrid(DependencyObject node)
+        {
+            for (var parent = System.Windows.Media.VisualTreeHelper.GetParent(node); parent != null;
+                parent = System.Windows.Media.VisualTreeHelper.GetParent(parent))
+                if (parent is Grid grid && grid.ColumnDefinitions.Count == 2) return true;
+            return false;
+        }
+        var modeLabel = Descendants(_detailPanel).OfType<TextBlock>()
+            .FirstOrDefault(text => text.Text != null && text.Text.Contains("模式"));
+        Check(modeLabel != null && InsideTwoColumnGrid(modeLabel), "字段标签与控件同排");
+        var groupCard = Descendants(_detailPanel).OfType<Border>()
+            .FirstOrDefault(border => Descendants(border).OfType<TextBlock>()
+                .Any(text => text.Text == "高级"));
+        Check(groupCard != null && Descendants(groupCard).OfType<TextBox>().Any(),
+            "一层分组渲染成卡片并包含控件");
+
+        // 数组：添加一项后出现一行输入，超过 maxItems 就不再加。
+        var add = Descendants(_detailPanel).OfType<Button>().FirstOrDefault(button => Equals(button.Content, "添加一项"));
+        Check(add != null, "数组字段有「添加一项」");
+        List<Button> RemoveButtons() => Descendants(_detailPanel).OfType<Button>()
+            .Where(button => Equals(button.Content, "删除")).ToList();
+        add?.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Pump();
+        Check(RemoveButtons().Count == 1, "添加后出现一行数组项", RemoveButtons().Count);
+        add?.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        add?.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        add?.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Pump();
+        Check(RemoveButtons().Count == 3, "超过 maxItems 不再加行", RemoveButtons().Count);
+        // 只留一行并填值：空项在保存时会被当成「不能为空」，顺手验证数组取值校验。
+        while (RemoveButtons().Count > 1)
+        {
+            var buttons = RemoveButtons();
+            buttons[buttons.Count - 1].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Pump();
+        }
+        var rowBox = Descendants(_detailPanel).OfType<TextBox>()
+            .LastOrDefault(box => Math.Abs(box.Width - 320) < 0.1 && box.Text.Length == 0);
+        Check(rowBox != null, "数组行有输入框");
+        if (rowBox != null)
+        {
+            rowBox.Text = "关键词一";
+            Pump();
+        }
+
+        // 表格：表头按 items.properties 的 title 出列，添加一行后每列各一个控件。
+        var headerTexts = Descendants(_detailPanel).OfType<TextBlock>().Select(text => text.Text).ToList();
+        Check(headerTexts.Contains("关键词 *") && headerTexts.Contains("权重") && headerTexts.Contains("开关"),
+            "表格表头有列名与必填标记",
+            string.Join("|", headerTexts.Where(text => text.Contains("关键词") || text.Contains("权重") || text.Contains("开关"))));
+        var addRow = Descendants(_detailPanel).OfType<Button>().FirstOrDefault(button => Equals(button.Content, "添加一行"));
+        Check(addRow != null, "表格有「添加一行」");
+        addRow?.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Pump();
+        Check(Descendants(_detailPanel).OfType<Button>().Count(button => Equals(button.Content, "删除")) >= 2,
+            "表格行有删除按钮");
+        var keywordCell = Descendants(_detailPanel).OfType<TextBox>()
+            .LastOrDefault(box => Math.Abs(box.Width - 160) < 0.1 && box.Text.Length == 0);
+        var weightCell = Descendants(_detailPanel).OfType<TextBox>()
+            .LastOrDefault(box => Math.Abs(box.Width - 96) < 0.1);
+        Check(keywordCell != null && weightCell != null, "表格行有文本列与数字列");
+        if (keywordCell != null) keywordCell.Text = "k1";
+        if (weightCell != null) weightCell.Text = "5";
+        Pump();
+
+        // 多行文本的 maxLength 是硬上限。
+        var multiline = boxes.FirstOrDefault(box => box.AcceptsReturn);
+        if (multiline != null)
+        {
+            multiline.Text = new string('长', 30);
+            Pump();
+            Check(multiline.Text.Length == 20, "多行文本按 maxLength 截断", multiline.Text.Length);
+        }
+
+        // 各控件写回的值最终都进设置 JSON。
+        var password = Descendants(_detailPanel).OfType<PasswordBox>().FirstOrDefault();
+        if (password != null) password.Password = "sk-test";
+        var colorBox = Descendants(_detailPanel).OfType<TextBox>()
+            .FirstOrDefault(box => Math.Abs(box.Width - 120) < 0.1);
+        if (colorBox != null) colorBox.Text = "#a1b2c3";
+        var clock = timeFields.FirstOrDefault(field => field.Mode == TimeFieldMode.Clock);
+        if (clock != null) clock.Text = "7:30";
+        Pump();
+
+        var save = Descendants(_detailPanel).OfType<Button>()
+            .SingleOrDefault(button => Equals(button.Content, "保存设置"));
+        save?.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Pump();
+        var stored = (string)marketType.GetMethod("MessageSettings", BindingFlags.Instance | BindingFlags.NonPublic)
+            .Invoke(_market, new object[] { id });
+        using (var storedJson = JsonDocument.Parse(stored))
+        {
+            var root = storedJson.RootElement;
+            string Text(string name) => root.TryGetProperty(name, out var item) && item.ValueKind == JsonValueKind.String
+                ? item.GetString() : null;
+            Check(Text("apiKey") == "sk-test", "密钥写回设置", stored);
+            Check(Text("accent") == "#A1B2C3", "颜色归一化后写回设置", Text("accent"));
+            Check(Text("dailyAt") == "07:30", "时间归一化后写回设置", Text("dailyAt"));
+            Check(root.TryGetProperty("keywords", out var keywords) && keywords.ValueKind == JsonValueKind.Array
+                && keywords.GetArrayLength() == 1 && keywords[0].GetString() == "关键词一", "数组项写回设置", stored);
+            Check(root.TryGetProperty("rules", out var rules) && rules.ValueKind == JsonValueKind.Array
+                && rules.GetArrayLength() == 1 && rules[0].GetProperty("keyword").GetString() == "k1"
+                && rules[0].GetProperty("weight").GetInt32() == 5, "表格行写回设置", stored);
+            Check(Text("prompt") == new string('长', 20), "多行文本按 maxLength 写回设置", Text("prompt"));
+        }
+    }
+
+    // ---------- 构造与反射 ----------
     private static MethodInfo PrivateMethod(string name, int parameterCount = -1) =>
         _pageType.GetMethods(BindingFlags.Instance | BindingFlags.NonPublic)
             .Single(m => m.Name == name && (parameterCount < 0 || m.GetParameters().Length == parameterCount));
