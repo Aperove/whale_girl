@@ -27,6 +27,7 @@ const SKIP_PREFIX = [
   'dist/', 'release/', 'artifacts/',
   'tests/launcher/Checks/bin/', 'tests/launcher/Checks/obj/',
   'tests/launcher/FakeBridge/bin/', 'tests/launcher/FakeBridge/obj/',
+  'tests/launcher/StarPromptChecks/bin/', 'tests/launcher/StarPromptChecks/obj/',
   'tests/legacy-wasm-mapper/bin/', 'tests/legacy-wasm-mapper/obj/',
   'tests/plugin-market/bin/', 'tests/plugin-market/obj/',
   'tests/voice-send/bin/', 'tests/voice-send/obj/',
