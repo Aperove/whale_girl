@@ -45,6 +45,8 @@ namespace WhaleLauncher
         public bool BrRest;
         public bool BrAccountGuard;
         public bool BrAccountOk;
+        public int BrWechatPid;
+        public bool? BrElevated;
         public string BrAccount = "";
         public string BrAccountNick = "";
         public string BrAccountWhy = "";
@@ -1468,6 +1470,13 @@ namespace WhaleLauncher
                             s.BrAccount = Str(br, "account");
                             s.BrAccountNick = Str(br, "accountNick");
                             s.BrAccountOk = Bool(br, "accountOk");
+                            s.BrWechatPid = JsonRead.Int(br, "wechatPid", 0);
+                            s.BrElevated = JsonRead.Prop(br, "bridgeElevated").ValueKind switch
+                            {
+                                JsonValueKind.True => true,
+                                JsonValueKind.False => false,
+                                _ => null,
+                            };
                             s.BrAccountWhy = Str(br, "accountWhy");
                             s.BrAccountGuard = Bool(br, "accountGuard");
                             s.BrWindow = Str(br, "window");

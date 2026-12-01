@@ -120,6 +120,13 @@ namespace WhaleLauncher.Views
         // ── 自检 ────────────────────────────────────────────────
         private async Task CheckAsync(Snapshot s)
         {
+            var launcherElevated = IsAdmin();
+            var boundWechatPid = s.BrOnline && s.BrAccountOk ? s.BrWechatPid : 0;
+            var wechatElevated = await Task.Run(() => WechatPermission.ReadWechatElevation(boundWechatPid));
+            var (permissionOk, permissionDetail) = WechatPermission.Describe(
+                launcherElevated, s.BrOnline ? s.BrElevated : launcherElevated, wechatElevated);
+            if (!s.BrOnline) permissionDetail += "（按启动器权限预检）";
+
             CheckHost.Children.Clear();
             var data = _sup.DataDir;
 
@@ -135,10 +142,7 @@ namespace WhaleLauncher.Views
             try { if (Directory.Exists(sp)) pkgCount = Directory.GetDirectories(sp).Length; } catch { }
             AddCheck("Python 依赖", pkgCount >= 20, pkgCount + " 个包已预装");
 
-            var admin = IsAdmin();
-            AddCheck("管理员权限", admin, admin
-                ? "当前是管理员，和微信同级，零焦点发送可用"
-                : "不是管理员。微信若是管理员运行的，零焦点发送会被 UIPI 挡掉");
+            AddCheck("微信桥接权限", permissionOk, permissionDetail);
 
             AddCheck("UIA 可用", s.BrUia, s.BrUia ? "能读到微信窗口树" : "读不到：微信可能最小化，或桥接没起");
             // 微信窗口现场：缩托盘 / 被自更新回收 / 双开钉错号，是「能心跳但发不出去」的头号原因
@@ -170,17 +174,22 @@ namespace WhaleLauncher.Views
             AddCheck("运行时清单", missing.Count == 0, detail);
         }
 
-        private void AddCheck(string name, bool ok, string detail)
+        private void AddCheck(string name, bool? ok, string detail)
         {
-            // 两行式：第一行 ✓ + 名称，第二行灰字说明。项数少了，一屏放得下，不需要滚动区。
+            var (symbol, color) = ok switch
+            {
+                true => ("✓", "Ok"),
+                false => ("✕", "Bad"),
+                null => ("ℹ", "Muted")
+            };
             var row = new Grid { Margin = new Thickness(0, 0, 0, 8) };
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(18) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
             var mark = new TextBlock
             {
-                Text = ok ? "✓" : "✕",
-                Foreground = ok ? (Brush)FindResource("Ok") : (Brush)FindResource("Bad"),
+                Text = symbol,
+                Foreground = (Brush)FindResource(color),
                 FontSize = 13,
                 FontWeight = FontWeights.Bold,
                 VerticalAlignment = VerticalAlignment.Top

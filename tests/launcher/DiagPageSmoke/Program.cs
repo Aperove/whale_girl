@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Security.Principal;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -36,6 +37,7 @@ internal static class Program
         }, null, TimeSpan.FromSeconds(45), Timeout.InfiniteTimeSpan);
         try
         {
+            CheckWechatPermission();
             Console.WriteLine("诊断页 smoke：版本超时");
             CheckVersionTimeout();
 
@@ -64,6 +66,36 @@ internal static class Program
             Console.Error.WriteLine("诊断页 smoke：失败：" + ex);
             Environment.ExitCode = 1;
         }
+    }
+
+    private static void CheckWechatPermission()
+    {
+        var helper = typeof(DiagPage).Assembly.GetType("WhaleLauncher.WechatPermission");
+        Require(helper != null, "缺少微信权限自检");
+        var describe = helper.GetMethod("Describe", BindingFlags.NonPublic | BindingFlags.Static);
+        Require(describe != null, "缺少微信权限自检显示判定");
+        (bool? Ok, string Detail) Result(bool launcher, bool? bridge, bool? wechat)
+            => ((bool?, string))describe.Invoke(null, new object[] { launcher, bridge, wechat });
+
+        Require(Result(false, false, false).Ok == true, "两边普通权限应通过");
+        var desktopAdmin = Result(true, true, false);
+        Require(desktopAdmin.Ok == true, "管理员桥接可以操作普通权限微信");
+        Require(desktopAdmin.Detail.Contains("手机控制台无法使用"), "管理员启动器应提示手机控制台受限");
+        Require(Result(true, true, true).Ok == true, "两边管理员权限应通过");
+        var mismatch = Result(false, false, true);
+        Require(mismatch.Ok == false && mismatch.Detail.Contains("UIPI"), "普通桥接遇到管理员微信应提示权限不匹配");
+        Require(Result(true, false, true).Ok == false, "外部桥接权限应独立于启动器判定");
+        Require(Result(false, null, false).Ok == null, "旧桥接权限未上报应显示未知");
+        Require(Result(false, false, null).Ok == null, "微信权限读不到应显示未知");
+
+        var readElevation = helper.GetMethod("ReadElevation", BindingFlags.NonPublic | BindingFlags.Static);
+        using var identity = WindowsIdentity.GetCurrent();
+        var currentElevated = new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
+        Require((bool?)readElevation?.Invoke(null, new object[] { Environment.ProcessId }) == currentElevated,
+            "应能读取当前 Windows 进程的真实权限");
+        var readWechat = helper.GetMethod("ReadWechatElevation", BindingFlags.NonPublic | BindingFlags.Static);
+        Require(readWechat != null && readWechat.Invoke(null, new object[] { Environment.ProcessId }) == null,
+            "绑定 PID 必须属于本会话的微信进程");
     }
 
     private static void CheckVersionTimeout()
