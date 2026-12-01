@@ -529,8 +529,10 @@ internal static class Program
                    "logFile":{"type":"string","title":"日志文件","format":"file"},
                    "dataDir":{"type":"string","title":"数据目录","format":"directory"},
                    "dailyAt":{"type":"string","title":"每日时间","format":"time"},
-                   "window":{"type":"string","title":"时段","format":"ranges"},
+                   "windows":{"type":"string","title":"时段","format":"ranges"},
                    "tip":{"type":"string","title":"只读提示","format":"notice","description":"这是只读提示"},
+                   "advanced":{"type":"object","title":"高级","description":"分组卡片示例","properties":{
+                     "retries":{"type":"integer","title":"重试次数","minimum":0,"maximum":5}}},
                    "keywords":{"type":"array","title":"关键词","items":{"type":"string"},"maxItems":3},
                    "rules":{"type":"array","title":"规则","maxItems":3,"items":{"type":"object","properties":{
                      "keyword":{"type":"string","title":"关键词"},
@@ -567,6 +569,23 @@ internal static class Program
                 .Any(text => text.Text == "这是只读提示"));
         Check(notice != null, "notice 渲染成只读提示块");
         Check(notice != null && !Descendants(notice).OfType<TextBox>().Any(), "提示块里没有输入框");
+
+        // 排版：标签与控件同排（两列 Grid），一层 object 分组渲染成卡片。
+        static bool InsideTwoColumnGrid(DependencyObject node)
+        {
+            for (var parent = System.Windows.Media.VisualTreeHelper.GetParent(node); parent != null;
+                parent = System.Windows.Media.VisualTreeHelper.GetParent(parent))
+                if (parent is Grid grid && grid.ColumnDefinitions.Count == 2) return true;
+            return false;
+        }
+        var modeLabel = Descendants(_detailPanel).OfType<TextBlock>()
+            .FirstOrDefault(text => text.Text != null && text.Text.Contains("模式"));
+        Check(modeLabel != null && InsideTwoColumnGrid(modeLabel), "字段标签与控件同排");
+        var groupCard = Descendants(_detailPanel).OfType<Border>()
+            .FirstOrDefault(border => Descendants(border).OfType<TextBlock>()
+                .Any(text => text.Text == "高级"));
+        Check(groupCard != null && Descendants(groupCard).OfType<TextBox>().Any(),
+            "一层分组渲染成卡片并包含控件");
 
         // 数组：添加一项后出现一行输入，超过 maxItems 就不再加。
         var add = Descendants(_detailPanel).OfType<Button>().FirstOrDefault(button => Equals(button.Content, "添加一项"));

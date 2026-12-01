@@ -30,6 +30,12 @@ namespace WhaleLauncher.Views
         private readonly Func<string, Task<string>> _run;
         private readonly TextBlock _status;
         private bool _building;
+        private const double LabelColumnWidth = 148;
+
+        // 「提示 + 清除」放在同一行：每个字段单独占一行按钮会让长表单翻倍。
+        private WrapPanel _hintHost;
+        private PluginSettingNode _hintHostNode;
+        private PluginSettingNode _currentNode;
 
         private PluginDetailPanel(PluginInfo info, PluginSettingsDocument document,
             Func<string, Task<string>> save, Func<string, Task<string>> run)
@@ -86,28 +92,56 @@ namespace WhaleLauncher.Views
 
         private void BuildObject(PluginSettingNode node, Panel parent, int depth)
         {
-            if (node.Name.Length > 0)
+            // 根对象不画外框：它的直接字段就是面板主体。
+            if (node.Name.Length == 0)
             {
-                parent.Children.Add(new TextBlock
+                foreach (var child in node.Children)
                 {
-                    Text = Label(node, _document.TitleLimit),
-                    FontWeight = FontWeights.SemiBold,
-                    TextWrapping = TextWrapping.Wrap,
-                    Margin = new Thickness(depth * 12, depth == 0 ? 8 : 10, 0, 0),
-                });
-                if (!string.IsNullOrEmpty(node.Description))
-                    parent.Children.Add(Small(PluginMarket.SafeText(node.Description, _document.DescriptionLimit)));
-            }
-            if (node.Children.Count == 0 && node.Name.Length > 0)
-            {
-                parent.Children.Add(Small("（此对象没有可声明的字段）"));
+                    if (child.Kind == PluginSettingKind.Object) BuildObject(child, parent, depth);
+                    else BuildScalar(child, parent, depth);
+                }
                 return;
             }
+            if (depth == 0)
+            {
+                // 一层分组画成卡片：标题 + 说明 + 字段行，字段多时比一长条好读。
+                var card = new Border
+                {
+                    Style = Res("Card"), Margin = new Thickness(0, 0, 0, 12),
+                    Padding = new Thickness(16, 12, 16, 4),
+                };
+                var body = new StackPanel();
+                card.Child = body;
+                AddGroupHeading(node, body);
+                if (node.Children.Count == 0) body.Children.Add(Small("（这个分组没有可声明的字段）"));
+                foreach (var child in node.Children)
+                {
+                    if (child.Kind == PluginSettingKind.Object) BuildObject(child, body, depth + 1);
+                    else BuildScalar(child, body, depth + 1);
+                }
+                parent.Children.Add(card);
+                return;
+            }
+            // 二层及以上不再套卡片，只加一行小节标题，避免卡片里长卡片。
+            AddGroupHeading(node, parent);
+            if (node.Children.Count == 0) parent.Children.Add(Small("（这个分组没有可声明的字段）"));
             foreach (var child in node.Children)
             {
-                if (child.Kind == PluginSettingKind.Object) BuildObject(child, parent, depth + (node.Name.Length > 0 ? 1 : 0));
-                else BuildScalar(child, parent, depth + (node.Name.Length > 0 ? 1 : 0));
+                if (child.Kind == PluginSettingKind.Object) BuildObject(child, parent, depth + 1);
+                else BuildScalar(child, parent, depth + 1);
             }
+        }
+
+        private void AddGroupHeading(PluginSettingNode node, Panel parent)
+        {
+            parent.Children.Add(new TextBlock
+            {
+                Text = PluginMarket.SafeText(node.TitleOrName, _document.TitleLimit),
+                Style = Res("H2"), TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 2, 0, 2),
+            });
+            if (!string.IsNullOrEmpty(node.Description))
+                parent.Children.Add(Small(PluginMarket.SafeText(node.Description, _document.DescriptionLimit)));
         }
 
         private void BuildScalar(PluginSettingNode node, Panel parent, int depth)
@@ -118,36 +152,58 @@ namespace WhaleLauncher.Views
                 parent.Children.Add(NoticeBlock(node, depth));
                 return;
             }
-            var row = new StackPanel { Margin = new Thickness(depth * 12, 8, 0, 0) };
-            row.Children.Add(new TextBlock
-            {
-                Text = Label(node, _document.TitleLimit) + (node.Current == null && !node.Touched ? "（未设置）" : ""),
-                TextWrapping = TextWrapping.Wrap,
-            });
-            if (!string.IsNullOrEmpty(node.Description))
-                row.Children.Add(Small(PluginMarket.SafeText(node.Description, _document.DescriptionLimit)));
-            parent.Children.Add(row);
+            _hintHost = null;
+            _hintHostNode = null;
+            _currentNode = node;
+            var grid = FieldRow(node, out var cell);
+            parent.Children.Add(grid);
 
             switch (node.Kind)
             {
                 case PluginSettingKind.String when node.HasEnum:
-                    BuildEnum(node, row, depth);
+                    BuildEnum(node, cell, depth);
                     break;
                 case PluginSettingKind.String:
-                    BuildString(node, row);
+                    BuildString(node, cell);
                     break;
                 case PluginSettingKind.Integer:
                 case PluginSettingKind.Number:
-                    BuildNumber(node, row);
+                    BuildNumber(node, cell);
                     break;
                 case PluginSettingKind.Boolean:
-                    BuildBoolean(node, row);
+                    BuildBoolean(node, cell);
                     break;
                 case PluginSettingKind.Array:
-                    BuildArray(node, row);
+                    BuildArray(node, cell);
                     break;
             }
         }
+
+        /// <summary>
+        /// 一行字段：标签左、控件右，跟设置页的 Row 排法一致；
+        /// 说明、提示、错误都在控件那一列，纵向对齐不用左右来回找。
+        /// </summary>
+        private Grid FieldRow(PluginSettingNode node, out StackPanel cell)
+        {
+            var grid = new Grid { Margin = new Thickness(0, 0, 0, 12) };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(LabelColumnWidth) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            var label = new TextBlock
+            {
+                Text = FieldLabel(node), Style = Res("Label"), TextWrapping = TextWrapping.Wrap,
+                VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 4, 12, 0),
+            };
+            grid.Children.Add(label);
+            cell = new StackPanel { VerticalAlignment = VerticalAlignment.Top };
+            Grid.SetColumn(cell, 1);
+            grid.Children.Add(cell);
+            if (!string.IsNullOrEmpty(node.Description))
+                cell.Children.Add(Small(PluginMarket.SafeText(node.Description, _document.DescriptionLimit)));
+            return grid;
+        }
+
+        private string FieldLabel(PluginSettingNode node) =>
+            Label(node, _document.TitleLimit) + (node.Current == null && !node.Touched ? "（未设置）" : "");
 
         /// <summary>
         /// notice：只读提示条。内容仍然来自 title / description，宿主自己画外框，
@@ -167,7 +223,7 @@ namespace WhaleLauncher.Views
                 body.Children.Add(Small(PluginMarket.SafeText(node.Description, _document.DescriptionLimit)));
             var border = new Border
             {
-                Child = body, Margin = new Thickness(depth * 12, 8, 0, 0), Padding = new Thickness(12, 10, 12, 10),
+                Child = body, Margin = new Thickness(0, 0, 0, 12), Padding = new Thickness(12, 10, 12, 10),
                 CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1),
             };
             border.SetResourceReference(Border.BackgroundProperty, "ChipBg");
@@ -204,9 +260,8 @@ namespace WhaleLauncher.Views
                 Margin = new Thickness(0, 4, 0, 0), ToolTip = "数字；清空表示未设置",
             };
             var sliderType = node.Kind == PluginSettingKind.Integer ? "integer" : "number";
-            var readout = PluginSliderSpec.TryCreate(sliderType, node.Minimum, node.Maximum, node.Step, out var spec, out _)
-                ? AddSlider(node, row, box, spec)
-                : null;
+            var hasSlider = PluginSliderSpec.TryCreate(sliderType, node.Minimum, node.Maximum, node.Step, out var spec, out _);
+            var readout = hasSlider ? AddSlider(node, row, box, spec) : null;
             TextBlock hint = null;
             box.TextChanged += (_, _) =>
             {
@@ -217,7 +272,7 @@ namespace WhaleLauncher.Views
                 node.Unset = box.Text.Trim().Length == 0;
                 SetHint(hint, NumberProblem(node, box.Text));
             };
-            row.Children.Add(box);
+            if (!hasSlider) row.Children.Add(box); // 有滑块时数字框已经在滑块那一行里
             hint = AddHint(row); // 提示行放在控件下面：先有控件，用户才知道在说哪一行
             SetHint(hint, NumberProblem(node, node.Text)); // 初值也先提示一次，但不产生 Touched
             AddUnsetButton(node, row, () =>
@@ -390,6 +445,11 @@ namespace WhaleLauncher.Views
                 if (password.Password != plain.Text) password.Password = plain.Text;
                 Apply(plain.Text);
             };
+            AddUnsetButton(node, row, () =>
+            {
+                password.Password = "";
+                plain.Text = "";
+            });
         }
 
         private void BuildColor(PluginSettingNode node, Panel row)
@@ -881,6 +941,11 @@ namespace WhaleLauncher.Views
             };
             host.Children.Add(slider);
             host.Children.Add(readout);
+            // 精确值直接在滑块右侧改，不用再单开一行数字框。
+            box.Width = 96;
+            box.Margin = new Thickness(12, 0, 0, 0);
+            box.VerticalAlignment = VerticalAlignment.Center;
+            host.Children.Add(box);
             parent.Children.Add(host);
             return readout;
         }
@@ -960,6 +1025,7 @@ namespace WhaleLauncher.Views
             {
                 Content = "清除（未设置）", Style = Res("Ghost"),
                 Margin = new Thickness(0, 4, 0, 0), HorizontalAlignment = HorizontalAlignment.Left,
+                ToolTip = "保存后这一项会回到「未设置」，不会写成空串或 0。",
             };
             button.Click += (_, _) =>
             {
@@ -970,6 +1036,17 @@ namespace WhaleLauncher.Views
                 _building = false;
                 ShowStatus("保存后这一项将回到「未设置」。");
             };
+            // 已经给这个字段加了提示行时，清除按钮并到同一行，别为它单开一行。
+            if (_hintHost != null && ReferenceEquals(_hintHostNode, node))
+            {
+                button.Padding = new Thickness(8, 2, 8, 2);
+                button.Margin = new Thickness(12, 0, 0, 0);
+                button.MinHeight = 0;
+                _hintHost.Children.Add(button);
+                _hintHost = null;
+                _hintHostNode = null;
+                return;
+            }
             parent.Children.Add(button);
         }
 
@@ -1066,10 +1143,14 @@ namespace WhaleLauncher.Views
         {
             var hint = new TextBlock
             {
-                Style = Res("Small"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0),
+                Style = Res("Small"), TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center,
             };
             hint.SetResourceReference(TextBlock.ForegroundProperty, "Bad");
-            row.Children.Add(hint);
+            var host = new WrapPanel { Margin = new Thickness(0, 2, 0, 0) };
+            host.Children.Add(hint);
+            row.Children.Add(host);
+            _hintHost = host;
+            _hintHostNode = _currentNode;
             return hint;
         }
 
