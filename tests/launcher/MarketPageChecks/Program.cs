@@ -47,6 +47,7 @@ internal static class Program
             BuildPage();
 
             FourRowStructure();
+            CardShowsRequestedSummaryActions();
             ResponsiveColumns();
             ResponsiveColumnsByLayoutEvents();
             ResizeRoundTrip();
@@ -54,6 +55,7 @@ internal static class Program
             FewItemsKeepTheirSlot();
             ZeroItemsShowEmptyState();
             EmojiDescription();
+            DetailSummaryMatchesPluginPage();
             CardClickExcludesButtons();
             BackRestoresScroll();
             DetailPageScrollsVertically();
@@ -135,6 +137,20 @@ internal static class Program
         var actualHeights = cards.Select(c => c.ActualHeight).Distinct().ToList();
         Check(actualHeights.Count == 1, "布局后卡片实际高度一致", string.Join(",", actualHeights));
         Check(cards[0].Height >= 150 && cards[0].Height <= 170, "默认卡高接近 156", cards[0].Height);
+    }
+
+    private static void CardShowsRequestedSummaryActions()
+    {
+        SetCatalog(1);
+        Layout(1044, 800);
+        var labels = Descendants(CardBorders().Single()).OfType<Button>()
+            .Select(button => button.Content?.ToString() ?? "").ToList();
+        Check(labels.Count == 2, "卡片底行只有评论和安装按钮", string.Join("|", labels));
+        Check(labels.Any(label => label.StartsWith("评论", StringComparison.Ordinal)), "卡片保留评论按钮",
+            string.Join("|", labels));
+        Check(labels.Contains("安装"), "卡片保留安装按钮", string.Join("|", labels));
+        Check(!labels.Any(label => label.Contains("收藏", StringComparison.Ordinal)), "卡片不再放收藏按钮",
+            string.Join("|", labels));
     }
 
     private static void ResponsiveColumns()
@@ -244,8 +260,32 @@ internal static class Program
         Check(Equals(description.ToolTip, full), "Tooltip 保留完整简介", description.ToolTip);
     }
 
+    private static void DetailSummaryMatchesPluginPage()
+    {
+        BuildPage();
+        SetCatalog(1);
+        Layout(1044, 900);
+        var title = Descendants(CardBorders().Single()).OfType<TextBlock>().First(t => Grid.GetRow(t) == 0);
+        RaiseLeftUp(title);
+        Pump();
+
+        var texts = Descendants(_detailPanel).OfType<TextBlock>()
+            .Select(text => text.Text ?? "").ToList();
+        Check(texts.Contains("版本：v1.0.0（当前版本：未安装）"), "详情显示目录版本与当前版本",
+            string.Join("|", texts.Where(text => text.StartsWith("版本：", StringComparison.Ordinal))));
+        Check(texts.Contains("作者：演示作者"), "详情显示作者",
+            string.Join("|", texts.Where(text => text.StartsWith("作者：", StringComparison.Ordinal))));
+        Check(texts.Contains("上次更新：暂未提供"), "详情显示上次更新",
+            string.Join("|", texts.Where(text => text.StartsWith("上次更新：", StringComparison.Ordinal))));
+        Check(texts.Contains("README"), "详情显示 README 区", string.Join("|", texts));
+        var actions = Descendants(_detailPanel).OfType<Button>()
+            .Select(button => button.Content?.ToString() ?? "").ToList();
+        Check(actions.Contains("安装"), "详情保留安装按钮", string.Join("|", actions));
+    }
+
     private static void CardClickExcludesButtons()
     {
+        BuildPage();
         SetCatalog(12);
         Layout(1044, 420);
         var card = CardBorders()[0];

@@ -33,7 +33,6 @@ namespace WhaleLauncher.Views
         private readonly string _version;
         private PluginInfo[] _catalog = [];
         private Dictionary<int, PluginFeedback> _feedback = new();
-        private Dictionary<string, MarketFavorite> _favorites = new();
         private string _category = "";
         private bool _showInstalled;
         private bool _busy;
@@ -537,9 +536,7 @@ namespace WhaleLauncher.Views
             _catalog = await PluginCatalog.CatalogAsync();
             Render();
             var feedback = OptionalMarketData(() => PluginCatalog.FeedbackAsync());
-            var favorites = OptionalMarketData(() => _market.FavoritesAsync(_catalog.Select(plugin => plugin.Id)));
             _feedback = await feedback ?? _feedback;
-            _favorites = await favorites ?? _favorites;
             return $"市场收录 {_catalog.Length} 个插件";
         });
 
@@ -692,7 +689,7 @@ namespace WhaleLauncher.Views
             catch (Exception ex) { Status.Text = "读取插件失败：" + ex.Message; }
         }
 
-        /// <summary>四行卡片：标题、作者+版本、简介（≤20 个文本元素）、底行评论/收藏/安装。</summary>
+        /// <summary>四行卡片：标题、作者+版本、简介（≤20 个文本元素）、底行评论/安装。</summary>
         private Border BuildCard(PluginInfo info, IReadOnlyDictionary<string, PluginInfo> local)
         {
             var card = new Border
@@ -780,14 +777,6 @@ namespace WhaleLauncher.Views
                 AddCardButton(panel, "评论 " + CompactCount(stats?.Comments), () => OpenFeedback(issue), false);
             }
 
-            _favorites.TryGetValue(listing.Id, out var favorite);
-            var favorited = favorite?.Favorited == true;
-            AddCardButton(panel, (favorited ? "♥ 已收藏 " : "♡ 收藏 ") + CompactCount(favorite?.Count), async () =>
-            {
-                var saved = await _market.SetFavoriteAsync(listing.Id, !favorited);
-                _favorites[listing.Id] = saved;
-                return saved.Favorited ? "已收藏" : "已取消收藏";
-            }, false);
         }
 
         /// <summary>底行右侧只放安装状态；启用、设置、卸载等管理动作走详情，避免把四行撑乱。</summary>
@@ -981,7 +970,7 @@ namespace WhaleLauncher.Views
             card.Cursor = Cursors.Hand;
             card.MouseLeftButtonUp += (_, args) =>
             {
-                // 卡片里的按钮、文档入口、评论/收藏不能顺带打开详情。
+                // 卡片里的评论和安装按钮不能顺带打开详情。
                 if (FindButtonAncestor(args.OriginalSource as DependencyObject) != null) return;
                 ShowPluginDetail(info);
             };
@@ -1017,28 +1006,36 @@ namespace WhaleLauncher.Views
             var installed = _market.Installed().FirstOrDefault(item => item.Id == info.Id);
             var enabled = installed != null && (info.IsTheme ? ThemeActive(installed) : _market.Enabled(info.Id));
             var currentVersion = installed == null ? "未安装" : "v" + installed.Version;
-            var versionLine = "目录版本：v" + info.Version + "　当前版本：" + currentVersion;
+            var versionLine = "版本：v" + info.Version + "（当前版本：" + currentVersion + "）";
             if (installed != null && Version.TryParse(info.Version, out var directory)
                 && Version.TryParse(installed.Version, out var current) && directory > current)
-                versionLine += "　可更新";
+                versionLine += " · 可更新";
 
-            var body = new DockPanel { Margin = new Thickness(12) };
-            var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-            var content = new StackPanel();
-            scroll.Content = content;
-            body.Children.Add(scroll);
+            var content = new StackPanel { Margin = new Thickness(12) };
 
             content.Children.Add(new TextBlock
             {
                 Text = PluginMarket.SafeText(info.Name, 80), Style = (Style)FindResource("H1"),
                 TextWrapping = TextWrapping.Wrap,
             });
-            content.Children.Add(Small(versionLine));
-            content.Children.Add(Small("作者：" + PluginMarket.SafeText(info.Author, 80)));
-            content.Children.Add(Small("上次更新：" + (string.IsNullOrWhiteSpace(info.Display?.UpdatedAt)
+
+            var metadata = new Border
+            {
+                Style = (Style)FindResource("Card"),
+                Padding = new Thickness(16, 12, 16, 12),
+                Margin = new Thickness(0, 10, 0, 12),
+                MinHeight = 116,
+            };
+            var metadataBody = new StackPanel();
+            metadataBody.Children.Add(Small(versionLine));
+            metadataBody.Children.Add(Small("作者：" + PluginMarket.SafeText(info.Author, 80)));
+            metadataBody.Children.Add(Small("上次更新：" + (string.IsNullOrWhiteSpace(info.Display?.UpdatedAt)
                 ? "暂未提供" : info.Display.UpdatedAt)));
-            content.Children.Add(Small(PluginMarket.SafeText(info.Description, 600)));
+            var description = Small(PluginMarket.SafeText(info.Description, 600));
+            description.Margin = new Thickness(0, 10, 0, 0);
+            metadataBody.Children.Add(description);
+            metadata.Child = metadataBody;
+            content.Children.Add(metadata);
 
             PermissionChooser permissions = null;
             if (info.IsUnified)
@@ -1051,14 +1048,16 @@ namespace WhaleLauncher.Views
 
             var actions = new WrapPanel { Margin = new Thickness(0, 10, 0, 4) };
             content.Children.Add(actions);
-            // 卡片改成四行后不再放「相关文档」；入口跟着详情走，避免丢掉目录文档。
-            var inCatalog = !_showInstalled || _catalog.Any(entry => entry.Id == info.Id && entry.Version == info.Version
-                && entry.Api == info.Api && PluginMarket.SameAuthor(entry.Author, info.Author));
-            AddDetailActions(actions, info, installed, enabled, inCatalog, permissions);
+            AddDetailActions(actions, info, installed, enabled, permissions);
 
             var readmeHost = new StackPanel();
+            readmeHost.Children.Add(new TextBlock
+            {
+                Text = "README", Style = (Style)FindResource("H2"),
+                Margin = new Thickness(0, 12, 0, 2),
+            });
             content.Children.Add(readmeHost);
-            ShowDetail(body);
+            ShowDetail(content);
 
             if (info.Display?.Readme == null)
             {
@@ -1067,13 +1066,14 @@ namespace WhaleLauncher.Views
             }
 
             _detailReadme = new PluginReadmeView();
+            _detailReadme.UseOuterScroll();
             readmeHost.Children.Add(_detailReadme);
             var loading = Small("正在读取图文介绍…");
             readmeHost.Children.Add(loading);
             try
             {
                 var asset = await PluginCatalog.FetchReadmeAsync(info);
-                if (!ReferenceEquals(DetailContent.Content, body)) return;
+                if (!ReferenceEquals(DetailContent.Content, content)) return;
                 if (asset.Bytes == null)
                 {
                     loading.Text = "暂无图文介绍";
@@ -1103,7 +1103,7 @@ namespace WhaleLauncher.Views
             }
         }
 
-        private void AddDetailActions(Panel actions, PluginInfo info, PluginInfo installed, bool enabled, bool inCatalog,
+        private void AddDetailActions(Panel actions, PluginInfo info, PluginInfo installed, bool enabled,
             PermissionChooser permissions)
         {
             var compatible = PluginMarket.Compatible(info, _version, UpdateManifestService.LocalEpoch(_sup.BaseDir));
@@ -1126,8 +1126,6 @@ namespace WhaleLauncher.Views
 
             if (installed != null)
             {
-                AddButton(actions, enabled ? "停用" : "启用",
-                    () => ToggleDetailPlugin(info, installed, enabled, permissions?.Selected()), false);
                 if (!info.IsTheme && (info.IsUnified || (enabled && info.IsPersona)) && compatible)
                 {
                     var settings = new Button
@@ -1138,6 +1136,8 @@ namespace WhaleLauncher.Views
                     settings.Click += async (_, _) => await ShowSettings(installed);
                     actions.Children.Add(settings);
                 }
+                AddButton(actions, enabled ? "停用" : "启用",
+                    () => ToggleDetailPlugin(info, installed, enabled, permissions?.Selected()), false);
                 AddButton(actions, "卸载", async () =>
                 {
                     if (info.IsTheme && ThemeActive(installed) && !Appearance.ClearThemePackage(out var error))
@@ -1153,7 +1153,7 @@ namespace WhaleLauncher.Views
             {
                 var donation = new Button
                 {
-                    Content = "支持作者（爱发电）", Style = (Style)FindResource("Ghost"),
+                    Content = "捐赠（爱发电）", Style = (Style)FindResource("Ghost"),
                     Margin = new Thickness(0, 0, 8, 0),
                     ToolTip = "作者自行提供的爱发电个人主页，未验证链接与作者身份的关系；点击后在系统浏览器打开，不在应用内付款。",
                 };
@@ -1164,9 +1164,6 @@ namespace WhaleLauncher.Views
                 };
                 actions.Children.Add(donation);
             }
-
-            if (inCatalog)
-                AddButton(actions, "相关文档", () => { ShowPluginDocuments(info, inCatalog); return Task.FromResult(""); }, false);
         }
 
         /// <summary>详情里的设置入口：仍走原设置面板/人设预览，不新增权限或写入路径。</summary>

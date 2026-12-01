@@ -29,6 +29,24 @@ test('市场右侧可打开随启动器打包的规范', () => {
   assert.match(rules, /不是沙箱/);
 });
 
+test('市场卡片只保留需求里的摘要与操作，详情按固定顺序展示', () => {
+  const page = read('launcher/Views/PluginMarketPage.xaml.cs');
+  assert.match(page, /AddCardActivity[\s\S]*?AddCardButton\(panel, "评论 "/);
+  assert.doesNotMatch(page, /SetFavoriteAsync/);
+  assert.match(page, /Content = "捐赠（爱发电）"/);
+  assert.match(page, /"版本：v" \+ info\.Version \+ "（当前版本："/);
+  assert.match(page, /_detailReadme\.UseOuterScroll\(\)/);
+  assert.doesNotMatch(page, /if \(inCatalog\)\s+AddButton\(actions, "相关文档"/);
+
+  const install = page.indexOf('installed == null ? "安装" : "更新"');
+  const settings = page.indexOf('Content = "设置"');
+  const toggle = page.indexOf('enabled ? "停用" : "启用"');
+  const uninstall = page.indexOf('AddButton(actions, "卸载"');
+  const donation = page.indexOf('Content = "捐赠（爱发电）"');
+  assert.ok(install >= 0 && settings > install && toggle > settings && uninstall > toggle && donation > uninstall,
+    '详情按钮顺序应为安装/更新、设置、停用、卸载、捐赠');
+});
+
 test('本地安装提示来源和替换版本，启用须确认完整权限', () => {
   const market = read('launcher/Views/PluginMarketPage.xaml.cs');
   const persona = read('launcher/Views/PersonaPage.xaml.cs');

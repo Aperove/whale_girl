@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -30,6 +31,7 @@ internal static class Program
         try
         {
             GifPlaybackAndClose();
+            MarkdownLinksAndImages();
             OversizedBytes();
             OversizedDimensions();
             TooManyGifFrames();
@@ -82,6 +84,42 @@ internal static class Program
             view.Close();
             window.Close();
         }
+    }
+
+    private static void MarkdownLinksAndImages()
+    {
+        var view = new PluginReadmeView();
+        var window = Host(view);
+        try
+        {
+            var opened = "";
+            var loadedImage = "";
+            _ = view.ShowAsync(new PluginReadmeContent
+            {
+                Markdown = "[官网](https://example.com/docs)\n\n[不安全](http://example.com)\n\n![截图](demo.png)",
+                SourceLabel = "README.md（测试）",
+                LoadImage = (src, _) =>
+                {
+                    loadedImage = src;
+                    return Task.FromResult(PluginReadmeResource.Failure("测试占位"));
+                },
+                OpenLink = url => opened = url,
+            });
+            Pump(100);
+
+            var links = DocumentLinks(view).ToList();
+            Check(links.Count == 1 && links[0].NavigateUri == new Uri("https://example.com/docs"),
+                "README 只把 HTTPS 链接渲染为可点击链接", string.Join("|", links.Select(link => link.NavigateUri)));
+            Check(AllText(view).Contains("不安全（非 HTTPS 链接，不可点击）", StringComparison.Ordinal),
+                "非 HTTPS 链接显示为不可点击文本", AllText(view));
+            Check(loadedImage == "demo.png", "README 图片交给受控加载器", loadedImage);
+            if (links.Count > 0)
+            {
+                links[0].RaiseEvent(new RoutedEventArgs(Hyperlink.ClickEvent));
+                Check(opened == "https://example.com/docs", "点击 README 链接交给宿主打开", opened);
+            }
+        }
+        finally { view.Close(); window.Close(); }
     }
 
     private static void OversizedBytes()
@@ -274,6 +312,24 @@ internal static class Program
                     AppendInlineText(span.Inlines, text);
                     break;
             }
+        }
+    }
+
+    private static IEnumerable<Hyperlink> DocumentLinks(DependencyObject root)
+    {
+        foreach (var block in Visuals<TextBlock>(root))
+            foreach (var link in InlineLinks(block.Inlines))
+                yield return link;
+    }
+
+    private static IEnumerable<Hyperlink> InlineLinks(InlineCollection inlines)
+    {
+        foreach (var inline in inlines)
+        {
+            if (inline is Hyperlink link) yield return link;
+            if (inline is Span span)
+                foreach (var child in InlineLinks(span.Inlines))
+                    yield return child;
         }
     }
 

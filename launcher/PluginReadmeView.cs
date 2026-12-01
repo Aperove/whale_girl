@@ -230,6 +230,16 @@ namespace WhaleLauncher
             Unloaded += (_, __) => StopPlayers();
         }
 
+        /// <summary>
+        /// 插件详情已经由外层 DetailScroll 统一滚动；关闭内层纵向滚动，
+        /// 避免同一页出现两套滚动条，也避免鼠标滚轮在 README 上被截住。
+        /// </summary>
+        internal void UseOuterScroll()
+        {
+            _scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
+            _scroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+        }
+
         /// <summary>渲染一份 README。失败只显示占位文案，不向调用方抛异常。</summary>
         public Task ShowAsync(PluginReadmeContent content)
         {

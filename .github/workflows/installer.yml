@@ -16,6 +16,7 @@ name: installer
 # 把下面的 RUNTIME_CACHE_VERSION 加一，强制重建运行环境缓存。
 
 on:
+  workflow_dispatch:
   push:
     branches: [main]
     tags:
