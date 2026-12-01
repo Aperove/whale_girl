@@ -130,12 +130,19 @@ test('启动器桥接页改编码能真的写进 config.json（以前没有 sche
   cleanup();
 });
 
-test('桥接图片取图方式默认预览优先，清晰优先可保存，并拒绝其他值', (t) => {
+test('桥接图片取图方式使用清晰缓存默认值，窗口截图可显式启用', (t) => {
   const { runtime, configFile, cleanup } = makeRuntime();
   t.after(cleanup);
-  assert.equal(runtime.config.wechat.imageFetchMode, 'preview');
-  const res = applyConfigPatch(runtime, { wechat: { imageFetchMode: 'clear' } });
+  assert.equal(runtime.config.wechat.imageFetchMode, 'clear');
+  const res = applyConfigPatch(runtime, { wechat: { imageFetchMode: 'window' } });
   assert.deepEqual(res.changed, ['wechat.imageFetchMode']);
-  assert.equal(JSON.parse(fs.readFileSync(configFile, 'utf8')).wechat.imageFetchMode, 'clear');
+  assert.equal(JSON.parse(fs.readFileSync(configFile, 'utf8')).wechat.imageFetchMode, 'window');
   assert.throws(() => applyConfigPatch(runtime, { wechat: { imageFetchMode: 'invalid' } }), /imageFetchMode/);
+});
+
+test('已有的预览优先配置自动按本地清晰取图运行', (t) => {
+  const { runtime, cleanup } = makeRuntime({ wechat: { imageFetchMode: 'preview' } });
+  t.after(cleanup);
+  assert.equal(runtime.config.wechat.imageFetchMode, 'clear');
+  assert.deepEqual(validate(runtime.config), []);
 });

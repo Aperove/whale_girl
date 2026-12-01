@@ -331,7 +331,7 @@ const DEFAULT_CONFIG = {
     account: '',
     accountGuard: true,
     windowHwnd: 0,
-    imageFetchMode: 'preview',
+    imageFetchMode: 'clear',
     // 零焦点发送通道（bridge/bg_sender.py）。桥接自己也会解析这一块，
     // 这里放默认值是为了：启动器能看到、configSchema 能校验、/api/status 能展示。
     bgSend: {
@@ -484,6 +484,8 @@ function loadConfig({ root = projectRoot(), env = process.env, readOnly = false 
     }
   }
   const cfg = deepMerge(DEFAULT_CONFIG, fromFile);
+  // 旧版默认值会主动打开微信预览，升级后需重新手动选择窗口截图。
+  if (cfg.wechat?.imageFetchMode === 'preview') cfg.wechat.imageFetchMode = 'clear';
   // 旧版手动设置没有跟随标记；升级不能把它们当新默认覆盖。
   const oldVoice = fromFile.voice;
   if (oldVoice && !Object.prototype.hasOwnProperty.call(oldVoice, 'provider') && (oldVoice.baseUrl || oldVoice.apiKey || oldVoice.model)) cfg.voice.provider = 'auto';

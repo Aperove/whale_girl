@@ -120,7 +120,7 @@ test('按取图方式读取微信预览和本地缓存，两条路径都有诊�
   assert.match(bridge, /图片预览兜底未取到图 reason=/, '预览失败要写清卡在哪一步');
   const fn = bridge.slice(bridge.indexOf('def describe_image'));
   const body = fn.slice(0, fn.indexOf('\n    def ', 10));
-  assert.match(body, /raw = b'' if prefer_cache else read_preview\(\)/, '预览模式直接尝试微信预览');
+  assert.match(body, /if not raw and allow_window_capture:\s+raw = read_preview\(\)/, '只有显式允许且缓存取不到时才截图');
   assert.ok(body.indexOf('image_dir_note') > 0, '取到图时要记录来源目录');
 });
 

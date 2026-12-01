@@ -189,12 +189,14 @@ class ConfigSnapshotTests(unittest.TestCase):
             self.assertFalse(scope['BG_SEND']['fallback'])
         scope['restart_for_config_change'].assert_not_called()
 
-    def test_image_fetch_mode_hot_reloads_and_defaults_to_preview(self):
+    def test_image_fetch_mode_hot_reloads_and_defaults_to_clear(self):
         scope = self.scope({})
-        self.assertTrue(scope['reload_config'](config={'wechat': {'imageFetchMode': 'clear'}}))
+        self.assertTrue(scope['reload_config'](config={'wechat': {'imageFetchMode': 'window'}}))
+        self.assertEqual(scope['IMAGE_FETCH_MODE'], 'window')
+        self.assertTrue(scope['reload_config'](config={'wechat': {'imageFetchMode': 'preview'}}))
         self.assertEqual(scope['IMAGE_FETCH_MODE'], 'clear')
         self.assertTrue(scope['reload_config'](config={}))
-        self.assertEqual(scope['IMAGE_FETCH_MODE'], 'preview')
+        self.assertEqual(scope['IMAGE_FETCH_MODE'], 'clear')
         scope['restart_for_config_change'].assert_not_called()
 
     def test_invalid_shape_does_not_partially_publish(self):
