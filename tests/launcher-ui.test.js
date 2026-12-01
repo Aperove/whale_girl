@@ -340,6 +340,16 @@ test('诊断页内置 UIA 自检与数据维护，不用再开 bat', () => {
   assert.match(tool, /--json/, 'memory-tool list 要支持 --json');
 });
 
+test('诊断页检查微信和桥接的权限，独立检查微信 UIA', () => {
+  const code = readLauncher('Views/DiagPage.xaml.cs');
+  assert.doesNotMatch(code, /AddCheck\("管理员权限", admin/);
+  assert.match(code, /AddCheck\("微信桥接权限", permissionOk, permissionDetail\)/);
+  assert.match(code, /WechatPermission\.ReadWechatElevation\(boundWechatPid\)/);
+  assert.match(code, /s\.BrOnline \? s\.BrElevated : launcherElevated/);
+  assert.match(code, /null => \("ℹ", "Muted"\)/);
+  assert.match(code, /AddCheck\("UIA 可用", s\.BrUia,/);
+});
+
 test('卡片不再把 DropShadowEffect 挂在内容上，避免竖线/糊字', () => {
   const start = appXaml.indexOf('<Style TargetType="Border" x:Key="Card">');
   assert.ok(start >= 0, '找不到 Card 样式');

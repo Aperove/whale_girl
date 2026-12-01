@@ -29,7 +29,8 @@ def heartbeat(rounds=8, cached=None, ready=None, ensure=None, hook=None,
         selected_window_ready=ready or Mock(return_value=True),
         wechat_window_alive=Mock(return_value=True), ensure_uia_ready=ensure or Mock(return_value={'ok': False}),
         listener_alive=Mock(return_value=True), ffmpeg_available=Mock(return_value=False),
-        wechat_window_state=Mock(return_value='visible'))
+        wechat_window_state=Mock(return_value='visible'),
+        verified_wechat_pid=Mock(return_value=1234 if account_verified else None))
 
     class CachedGui:
         _get_uia = Mock(return_value=None)
@@ -66,6 +67,12 @@ def paused_warnings(g):
 
 
 class HeartbeatPauseTests(unittest.TestCase):
+    def test_heartbeat_reports_process_for_permission_check(self):
+        _, g = heartbeat(rounds=1)
+        payload = g.LOCAL_HTTP.post.call_args.kwargs['json']
+        self.assertEqual(payload['wechat_pid'], 1234)
+        self.assertIn('bridge_elevated', payload)
+
     def test_repeated_empty_cache_pauses_background_probe_without_rebuilding(self):
         runtime, g = heartbeat(cached=None)
         self.assertEqual(runtime.selected_window_ready.call_count, 3)

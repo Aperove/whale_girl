@@ -144,6 +144,19 @@ class WindowMixin:
         except Exception:
             return False
 
+    def verified_wechat_pid(self):
+        try:
+            import win32process
+            account = self.ACCOUNT.copy()
+            if not account.get('verified') or not account.get('hwnd'):
+                return None
+            pid = win32process.GetWindowThreadProcessId(account['hwnd'])[1]
+            if pid and account.get('pid') in (None, 0, pid) and self.ACCOUNT == account:
+                return pid
+        except Exception:
+            pass
+        return None
+
     def wechat_window_state(self):
         """心跳上报的窗口现场：主窗在不在、可见/最小化/托盘。纯只读，不动窗口。
 
