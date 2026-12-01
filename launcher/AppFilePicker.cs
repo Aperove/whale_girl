@@ -19,10 +19,18 @@ namespace WhaleLauncher
         public static string Save(string title, string extension, string initial)
             => Pick(title, extension, true, false, initial)?.FirstOrDefault();
 
-        private static string[] Pick(string title, string extensions, bool save, bool multiple, string initial)
+        /// <summary>
+        /// 选目录：和选文件同一套浏览界面，确定时返回当前所在目录。
+        /// 单独做一份的是「选中哪个」的语义——目录没有文件名，用户是"进到这个目录再点确定"。
+        /// </summary>
+        public static string OpenFolder(string title, string initial)
+            => Pick(title, "", false, false, initial, folder: true)?.FirstOrDefault();
+
+        private static string[] Pick(string title, string extensions, bool save, bool multiple, string initial, bool folder = false)
         {
             var allowed = extensions.Split(';', StringSplitOptions.RemoveEmptyEntries);
             var directory = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+            if (folder && !string.IsNullOrWhiteSpace(initial) && Directory.Exists(initial)) directory = initial;
             if (!Directory.Exists(directory)) directory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             var panel = new StackPanel();
             var path = new TextBox { Text = directory, Margin = new Thickness(0, 12, 0, 6) };
@@ -37,7 +45,7 @@ namespace WhaleLauncher
             panel.Children.Add(path);
             panel.Children.Add(row);
             panel.Children.Add(list);
-            panel.Children.Add(name);
+            if (!folder) panel.Children.Add(name);
             panel.Children.Add(status);
             void Load(string target)
             {
@@ -52,8 +60,9 @@ namespace WhaleLauncher
                         list.Items.Add(new ListBoxItem { Content = (Directory.Exists(item) ? "📁 " : "📄 ") + Path.GetFileName(item), Tag = item });
                     directory = full;
                     path.Text = full;
-                    if (!save) name.Clear();
-                    status.Text = multiple ? "可按 Ctrl 或 Shift 多选，双击打开文件夹。" : "双击打开文件夹，选择文件后点击确定。";
+                    if (!save && !folder) name.Clear();
+                    status.Text = folder ? "进入目标目录后点确定，返回当前目录。双击打开子目录。"
+                        : multiple ? "可按 Ctrl 或 Shift 多选，双击打开文件夹。" : "双击打开文件夹，选择文件后点击确定。";
                 }
                 catch (Exception ex) { status.Text = "无法打开文件夹：" + ex.Message; }
             }
@@ -79,6 +88,12 @@ namespace WhaleLauncher
             {
                 try
                 {
+                    if (folder)
+                    {
+                        // 目录模式的值就是当前浏览路径；不存在（刚被删、盘符掉了）时不允许返回。
+                        if (!Directory.Exists(directory)) { status.Text = "目录不存在：" + directory; continue; }
+                        return new[] { directory };
+                    }
                     if (!save && multiple)
                     {
                         var selected = list.SelectedItems.Cast<ListBoxItem>().Select(x => (string)x.Tag).Where(File.Exists).ToArray();

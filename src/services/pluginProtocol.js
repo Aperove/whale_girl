@@ -223,7 +223,18 @@ function validateSettingsSchema(schema, depth = 0) {
   for (const key of ['minimum', 'maximum']) if (schema[key] !== undefined && (!numeric || !Number.isFinite(schema[key]))) throw fail('settings_schema_invalid');
   for (const key of ['minLength', 'maxLength']) if (schema[key] !== undefined && (!string || !Number.isInteger(schema[key]) || schema[key] < 0)) throw fail('settings_schema_invalid');
   for (const key of ['minItems', 'maxItems']) if (schema[key] !== undefined && (!array || !Number.isInteger(schema[key]) || schema[key] < 0)) throw fail('settings_schema_invalid');
-  if (array && schema.items !== undefined) validateSettingsSchema(schema.items, depth + 1);
+  if (array && schema.minItems !== undefined && schema.maxItems !== undefined && schema.minItems > schema.maxItems) throw fail('settings_schema_invalid');
+  // format 只决定控件形态，不参与取值校验；白名单外的值必须拒绝，不能静默降级成 text。
+  if (schema.format !== undefined && (!string || !Array.isArray(policy.formats) || !policy.formats.includes(schema.format))) throw fail('settings_schema_invalid');
+  // step 只给滑块当刻度，不要求取值是它的整数倍，所以这里只拦放错类型和非法值。
+  if (schema.step !== undefined && (!numeric || typeof schema.step !== 'number' || !Number.isFinite(schema.step) || schema.step <= 0)) throw fail('settings_schema_invalid');
+  // array 必须声明 items：取值校验按它逐项判，启动器也靠它渲染列表控件。
+  if (array) {
+    if (!isObject(schema.items)) throw fail('settings_schema_invalid');
+    validateSettingsSchema(schema.items, depth + 1);
+    // 本次只放行单列标量列表，嵌套 array / object 的表格实现太贵，留到以后。
+    if (!['string', 'integer', 'number', 'boolean'].includes(schema.items.type)) throw fail('settings_schema_invalid');
+  } else if (schema.items !== undefined) throw fail('settings_schema_invalid');
   return true;
 }
 

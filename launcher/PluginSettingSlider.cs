@@ -40,8 +40,13 @@ namespace WhaleLauncher.Views
         /// <summary>
         /// type 用 schema 里的原始字面量（"integer" / "number"），
         /// 调用方不必为了判断滑块而依赖渲染层的枚举。
+        /// step 是作者声明的刻度（可空）：作者写了就用它，没写就按跨度自动挑。
         /// </summary>
         internal static bool TryCreate(string type, double? minimum, double? maximum,
+            out PluginSliderSpec spec, out string reason)
+            => TryCreate(type, minimum, maximum, null, out spec, out reason);
+
+        internal static bool TryCreate(string type, double? minimum, double? maximum, double? step,
             out PluginSliderSpec spec, out string reason)
         {
             spec = null;
@@ -69,10 +74,24 @@ namespace WhaleLauncher.Views
             }
 
             var span = upper - lower;
-            var step = isInteger
-                ? IntegerStep(span / MaxTicks)
-                : Math.Max(MinStep, NiceStep(span / MaxTicks));
-            if (!double.IsFinite(step) || step <= 0)
+            double chosen;
+            if (step is double declared)
+            {
+                // 作者显式写了 step：照办。它只影响拖动/方向键的手感，不参与取值校验。
+                if (!double.IsFinite(declared) || declared <= 0)
+                {
+                    reason = "step 必须是正数";
+                    return false;
+                }
+                chosen = isInteger ? Math.Max(1, Math.Round(declared, MidpointRounding.AwayFromZero)) : declared;
+            }
+            else
+            {
+                chosen = isInteger
+                    ? IntegerStep(span / MaxTicks)
+                    : Math.Max(MinStep, NiceStep(span / MaxTicks));
+            }
+            if (!double.IsFinite(chosen) || chosen <= 0)
             {
                 reason = "无法确定滑块步长";
                 return false;
@@ -82,9 +101,9 @@ namespace WhaleLauncher.Views
             {
                 Minimum = lower,
                 Maximum = upper,
-                Step = step,
+                Step = chosen,
                 IsInteger = isInteger,
-                Decimals = isInteger ? 0 : DecimalsOf(step),
+                Decimals = isInteger ? 0 : DecimalsOf(chosen),
             };
             return true;
         }

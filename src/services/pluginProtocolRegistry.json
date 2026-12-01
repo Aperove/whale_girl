@@ -2370,7 +2370,12 @@
       "minLength",
       "maxLength",
       "title",
-      "description"
+      "description",
+      "format",
+      "step",
+      "items",
+      "minItems",
+      "maxItems"
     ],
     "maxDepth": 8,
     "allowedTypes": [
@@ -2378,7 +2383,19 @@
       "string",
       "integer",
       "number",
-      "boolean"
+      "boolean",
+      "array"
+    ],
+    "formats": [
+      "text",
+      "multiline",
+      "secret",
+      "color",
+      "file",
+      "directory",
+      "time",
+      "ranges",
+      "notice"
     ],
     "annotations": {
       "title": 40,

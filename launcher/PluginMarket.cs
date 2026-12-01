@@ -470,7 +470,24 @@ namespace WhaleLauncher
             if (schema.TryGetProperty("additionalProperties", out var additional)
                 && (type != "object" || additional.ValueKind is not (JsonValueKind.True or JsonValueKind.False))) return false;
             if (!SchemaRange(schema, "minimum", "maximum", type is "integer" or "number", false)
-                || !SchemaRange(schema, "minLength", "maxLength", type == "string", true)) return false;
+                || !SchemaRange(schema, "minLength", "maxLength", type == "string", true)
+                || !SchemaRange(schema, "minItems", "maxItems", type == "array", true)) return false;
+            // step 只给滑块当刻度，不参与取值校验；这里只拦「写错位置」和「非法值」。
+            if (schema.TryGetProperty("step", out var step)
+                && (type is not ("integer" or "number") || step.ValueKind != JsonValueKind.Number
+                    || !double.IsFinite(step.GetDouble()) || step.GetDouble() <= 0)) return false;
+            if (schema.TryGetProperty("format", out var format)
+                && (type != "string" || format.ValueKind != JsonValueKind.String
+                    || !policy.TryGetProperty("formats", out var formats) || !Contains(formats, format.GetString()))) return false;
+            if (type == "array")
+            {
+                // 数组只做单列列表：items 必须是已放行的标量，嵌套数组/对象留给以后的表格实现。
+                if (!schema.TryGetProperty("items", out var items) || items.ValueKind != JsonValueKind.Object
+                    || !ValidSchema(items, depth + 1)) return false;
+                if (Text(items, "type") is not ("string" or "integer" or "number" or "boolean")) return false;
+            }
+            else if (schema.TryGetProperty("items", out _) || schema.TryGetProperty("minItems", out _)
+                || schema.TryGetProperty("maxItems", out _)) return false;
             if (schema.TryGetProperty("enum", out var choices) && (choices.ValueKind != JsonValueKind.Array
                 || choices.GetArrayLength() == 0 || choices.EnumerateArray().Any(item => !MatchesType(item, type)))) return false;
             return true;
@@ -528,6 +545,7 @@ namespace WhaleLauncher
             "boolean" => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
             "integer" => value.ValueKind == JsonValueKind.Number && double.IsFinite(value.GetDouble()) && Math.Truncate(value.GetDouble()) == value.GetDouble(),
             "number" => value.ValueKind == JsonValueKind.Number && double.IsFinite(value.GetDouble()),
+            "array" => value.ValueKind == JsonValueKind.Array,
             _ => false
         };
 
@@ -546,6 +564,14 @@ namespace WhaleLauncher
                     if (!seen.Add(field.Name) || (hasProps && props.TryGetProperty(field.Name, out var fieldSchema)
                         ? !MatchesSchema(field.Value, fieldSchema) : !allowExtra)) return false;
                 return !schema.TryGetProperty("required", out var required) || required.EnumerateArray().All(item => seen.Contains(item.GetString()));
+            }
+            if (type == "array")
+            {
+                // 与 Node 的 validateSchemaValue 对齐：长度看 minItems/maxItems，每项按 items 校验。
+                if (schema.TryGetProperty("minItems", out var minItems) && value.GetArrayLength() < minItems.GetInt32()) return false;
+                if (schema.TryGetProperty("maxItems", out var maxItems) && value.GetArrayLength() > maxItems.GetInt32()) return false;
+                if (!schema.TryGetProperty("items", out var itemSchema)) return true;
+                return value.EnumerateArray().All(item => MatchesSchema(item, itemSchema));
             }
             var lower = type == "string" ? "minLength" : "minimum";
             var upper = type == "string" ? "maxLength" : "maximum";

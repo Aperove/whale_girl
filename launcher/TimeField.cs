@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
+using WhaleLauncher.Views;
 
 namespace WhaleLauncher
 {
@@ -55,57 +56,15 @@ namespace WhaleLauncher
         }
 
         public static bool TryNormalizeClock(string text, out string value)
-        {
-            value = "";
-            var raw = (text ?? "").Trim();
-            var m = Regex.Match(raw, @"^(\d{1,2})[:：](\d{2})$");
-            if (!m.Success) return false;
-            if (!int.TryParse(m.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var hour)
-                || !int.TryParse(m.Groups[2].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var minute))
-                return false;
-            if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return false;
-            value = hour.ToString("00") + ":" + minute.ToString("00");
-            return true;
-        }
+            => PluginSettingFormats.TryNormalizeClock(text, out value);
 
         public static bool TryNormalizeRanges(string text, out string value)
-        {
-            value = "";
-            var lines = (text ?? "").Split(new[] { '\r', '\n', '，', ',', ';', '；' }, StringSplitOptions.RemoveEmptyEntries);
-            var normalized = new List<string>();
-            foreach (var line in lines)
-            {
-                var raw = (line ?? "").Trim();
-                if (raw.Length == 0) continue;
-                raw = Regex.Replace(raw, "[~～—–－到至]", "-");
-                raw = Regex.Replace(raw, @"\s+", "");
-                var m = Regex.Match(raw, @"^(.+?)-(.+)$");
-                if (!m.Success) return false;
-                if (!TryNormalizeClock(m.Groups[1].Value, out var start)) return false;
-                if (!TryNormalizeEnd(m.Groups[2].Value, out var end)) return false;
-                normalized.Add(start + "-" + end);
-            }
-            value = string.Join("\n", normalized);
-            return true;
-        }
+            => PluginSettingFormats.TryNormalizeRanges(text, out value);
 
         public static string NormalizeClockOrEmpty(string text)
             => TryNormalizeClock(text, out var value) ? value : (text ?? "").Trim();
 
         public static string NormalizeRangesOrEmpty(string text)
             => TryNormalizeRanges(text, out var value) ? value : (text ?? "").Trim();
-
-        /// <summary>时间段结束点允许 24:00（当天结束）；开始点不允许。</summary>
-        private static bool TryNormalizeEnd(string text, out string value)
-        {
-            value = "";
-            var raw = (text ?? "").Trim().Replace('：', ':');
-            if (raw == "24:00")
-            {
-                value = "24:00";
-                return true;
-            }
-            return TryNormalizeClock(raw, out value);
-        }
     }
 }

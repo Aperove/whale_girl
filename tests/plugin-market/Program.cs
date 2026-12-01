@@ -576,6 +576,61 @@ try
         System.Globalization.CultureInfo.CurrentCulture = culture;
     }
 
+    // 新关键字（format / step / array）：安装校验读的是同一份嵌入注册表，
+    // 这里确认「合法声明装得上、错位置的声明装不上」，避免面板能渲染但市场装不进。
+    byte[] WithProperties(string properties) => Encoding.UTF8.GetBytes(baseline.Replace(
+        "\"properties\":{\"flag\":{\"type\":\"boolean\"}}", "\"properties\":" + properties, StringComparison.Ordinal));
+    Check(PluginMarket.ReadPackage(Pack(WithProperties("""
+        {"chance":{"type":"number","minimum":0,"maximum":1,"step":0.05},
+         "key":{"type":"string","format":"secret"},
+         "keywords":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":20}}
+        """), "plugin.js", script)).Info.Id == id, "接受 format / step / array 声明");
+    foreach (var (properties, name) in new[] {
+        ("""{"chance":{"type":"integer","format":"secret"}}""", "拒绝数字字段用 string format"),
+        ("""{"key":{"type":"string","format":"nope"}}""", "拒绝白名单外的 format"),
+        ("""{"key":{"type":"string","step":1}}""", "拒绝 string 上的 step"),
+        ("""{"chance":{"type":"number","step":0}}""", "拒绝非正 step"),
+        ("""{"list":{"type":"array"}}""", "拒绝没有 items 的 array"),
+        ("""{"list":{"type":"array","items":{"type":"object"}}}""", "拒绝对象项"),
+        ("""{"list":{"type":"array","items":{"type":"string"},"minItems":5,"maxItems":2}}""", "拒绝 minItems > maxItems"),
+        ("""{"list":{"type":"string","minItems":1}}""", "拒绝非 array 的 minItems") })
+    {
+        Reject(() => PluginMarket.ReadPackage(Pack(WithProperties(properties), "plugin.js", script)), name);
+    }
+
+    // 数组设置的取值校验：保存时按 items 逐项、按 minItems / maxItems 查长度。
+    var arrayManifest = Encoding.UTF8.GetBytes(baseline
+        .Replace("\"id\":\"unified-tool\"", "\"id\":\"array-demo\"", StringComparison.Ordinal)
+        .Replace("\"properties\":{\"flag\":{\"type\":\"boolean\"}}",
+            "\"properties\":{\"keywords\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"minItems\":1,\"maxItems\":3}}",
+            StringComparison.Ordinal));
+    var arrayZip = Path.Combine(temp, "array-demo.zip");
+    File.WriteAllBytes(arrayZip, Pack(arrayManifest, "plugin.js", script));
+    Check(market.InstallLocal(arrayZip), "数组设置插件安装");
+    market.SetMessageSettings("array-demo", """{"keywords":["a","b"]}""");
+    Check(market.MessageSettings("array-demo").Contains("\"b\""), "数组设置保存");
+    Reject(() => market.SetMessageSettings("array-demo", """{"keywords":[]}"""), "少于 minItems 的数组被拒");
+    Reject(() => market.SetMessageSettings("array-demo", """{"keywords":["a",1]}"""), "项类型不符被拒");
+    Reject(() => market.SetMessageSettings("array-demo", """{"keywords":["a","b","c","d"]}"""), "超过 maxItems 被拒");
+    market.Uninstall("array-demo");
+
+    // format 白名单与颜色归一化：启动器面板靠这两个开关，注册表里没有第二份名单。
+    Check(PluginSettingFormats.TryParse("multiline", out var multiline) && multiline == PluginSettingFormat.Multiline
+        && PluginSettingFormats.TryParse(null, out var fallback) && fallback == PluginSettingFormat.Text,
+        "format 字面量解析与缺省 text");
+    Check(!PluginSettingFormats.TryParse("webview", out _), "未知 format 不当成已知");
+    Check(PluginSettingFormats.TryNormalizeColor("#a1b2c3", out var hex) && hex == "#A1B2C3"
+        && PluginSettingFormats.TryNormalizeColor("a1b2c3", out var bare) && bare == "#A1B2C3", "颜色补 # 并转大写");
+    Check(!PluginSettingFormats.TryNormalizeColor("red", out _) && !PluginSettingFormats.TryNormalizeColor("#a1b2c", out _),
+        "颜色只认 #RRGGBB");
+
+    // 作者写了 step 就用它当刻度，没写才按跨度自动挑。
+    Check(PluginSliderSpec.TryCreate("number", 0, 10, 0.5, out var stepped, out _)
+        && stepped.Step == 0.5 && stepped.Decimals == 1, "step 覆盖自动步长");
+    Check(PluginSliderSpec.TryCreate("integer", 0, 10, 0.5, out var rounded, out _) && rounded.Step == 1,
+        "整数字段的 step 不小于 1");
+    Check(!PluginSliderSpec.TryCreate("number", 0, 10, 0, out _, out _), "非法 step 不给滑块");
+
     Console.WriteLine("插件市场回归通过");
 }
 finally

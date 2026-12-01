@@ -48,6 +48,8 @@ namespace WhaleLauncher.Views
             if (!string.IsNullOrEmpty(document.Root.Description))
                 Children.Add(Small(PluginMarket.SafeText(document.Root.Description, document.DescriptionLimit)));
             Children.Add(Small("未修改的字段保持原状；保存按插件声明的 schema 校验，已启用插件会按现有规则更新授权代次。"));
+            if (HasFormat(document.Root, PluginSettingFormat.Secret))
+                Children.Add(Small("此插件声明了密钥类字段：值以明文保存在本机插件设置文件里，不进聊天记录、不上传。"));
             _building = true;
             BuildObject(document.Root, this, 0);
             _building = false;
@@ -110,6 +112,12 @@ namespace WhaleLauncher.Views
 
         private void BuildScalar(PluginSettingNode node, Panel parent, int depth)
         {
+            // notice 是纯展示块：没有输入控件，也不该带「（未设置）」这种控件语义。
+            if (node.Kind == PluginSettingKind.String && node.Format == PluginSettingFormat.Notice)
+            {
+                parent.Children.Add(NoticeBlock(node, depth));
+                return;
+            }
             var row = new StackPanel { Margin = new Thickness(depth * 12, 8, 0, 0) };
             row.Children.Add(new TextBlock
             {
@@ -126,74 +134,523 @@ namespace WhaleLauncher.Views
                     BuildEnum(node, row, depth);
                     break;
                 case PluginSettingKind.String:
-                {
-                    var box = new TextBox
-                    {
-                        Text = node.Text, Width = 320, HorizontalAlignment = HorizontalAlignment.Left,
-                        Margin = new Thickness(0, 4, 0, 0),
-                    };
-                    box.TextChanged += (_, _) =>
-                    {
-                        if (_building) return;
-                        node.Touched = true;
-                        node.Unset = false;
-                        node.Text = box.Text;
-                    };
-                    row.Children.Add(box);
-                    AddUnsetButton(node, row, () => { box.Text = ""; });
+                    BuildString(node, row);
                     break;
-                }
                 case PluginSettingKind.Integer:
                 case PluginSettingKind.Number:
-                {
-                    // 先建数字框（唯一取值来源），再按需在它上面补一条滑块：
-                    // 有 minimum + maximum 才给滑块，没有上下界的数字仍然只有一个输入框。
-                    var box = new TextBox
-                    {
-                        Text = node.Text, Width = 180, HorizontalAlignment = HorizontalAlignment.Left,
-                        Margin = new Thickness(0, 4, 0, 0), ToolTip = "数字；清空表示未设置",
-                    };
-                    var sliderType = node.Kind == PluginSettingKind.Integer ? "integer" : "number";
-                    var readout = PluginSliderSpec.TryCreate(sliderType, node.Minimum, node.Maximum, out var spec, out _)
-                        ? AddSlider(node, row, box, spec)
-                        : null;
-                    box.TextChanged += (_, _) =>
-                    {
-                        if (_building) return;
-                        node.Touched = true;
-                        node.Text = box.Text;
-                        // 数字无法用空串表达有效值：清空即「未设置」，不会替用户写成 0。
-                        node.Unset = box.Text.Trim().Length == 0;
-                    };
-                    row.Children.Add(box);
-                    AddUnsetButton(node, row, () =>
-                    {
-                        box.Text = "";
-                        if (readout != null) readout.Text = "未设置";
-                    });
+                    BuildNumber(node, row);
                     break;
-                }
                 case PluginSettingKind.Boolean:
-                {
-                    var check = new CheckBox
-                    {
-                        Content = "启用",
-                        IsThreeState = !node.Required,
-                        IsChecked = node.BooleanValue,
-                        Margin = new Thickness(0, 4, 0, 0), HorizontalAlignment = HorizontalAlignment.Left,
-                    };
-                    check.Click += (_, _) =>
-                    {
-                        if (_building) return;
-                        node.Touched = true;
-                        node.BooleanValue = check.IsChecked;
-                        node.Unset = check.IsChecked == null;
-                    };
-                    row.Children.Add(check);
+                    BuildBoolean(node, row);
                     break;
-                }
+                case PluginSettingKind.Array:
+                    BuildArray(node, row);
+                    break;
             }
         }
+
+        /// <summary>
+        /// notice：只读提示条。内容仍然来自 title / description，宿主自己画外框，
+        /// 所以插件既没法伪装成按钮，也没法在提示里放输入口。
+        /// </summary>
+        private Border NoticeBlock(PluginSettingNode node, int depth)
+        {
+            var body = new StackPanel();
+            if (!string.IsNullOrEmpty(node.Title) || !string.IsNullOrEmpty(node.Name))
+                body.Children.Add(new TextBlock
+                {
+                    Text = PluginMarket.SafeText(
+                        string.IsNullOrEmpty(node.Title) ? node.Name : node.Title, _document.TitleLimit),
+                    Style = Res("Label"), TextWrapping = TextWrapping.Wrap,
+                });
+            if (!string.IsNullOrEmpty(node.Description))
+                body.Children.Add(Small(PluginMarket.SafeText(node.Description, _document.DescriptionLimit)));
+            var border = new Border
+            {
+                Child = body, Margin = new Thickness(depth * 12, 8, 0, 0), Padding = new Thickness(12, 10, 12, 10),
+                CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1),
+            };
+            border.SetResourceReference(Border.BackgroundProperty, "ChipBg");
+            border.SetResourceReference(Border.BorderBrushProperty, "Line");
+            return border;
+        }
+
+        private void BuildBoolean(PluginSettingNode node, Panel row)
+        {
+            var check = new CheckBox
+            {
+                Content = "启用",
+                IsThreeState = !node.Required,
+                IsChecked = node.BooleanValue,
+                Margin = new Thickness(0, 4, 0, 0), HorizontalAlignment = HorizontalAlignment.Left,
+            };
+            check.Click += (_, _) =>
+            {
+                if (_building) return;
+                node.Touched = true;
+                node.BooleanValue = check.IsChecked;
+                node.Unset = check.IsChecked == null;
+            };
+            row.Children.Add(check);
+        }
+
+        private void BuildNumber(PluginSettingNode node, Panel row)
+        {
+            // 先建数字框（唯一取值来源），再按需在它上面补一条滑块：
+            // 有 minimum + maximum 才给滑块，没有上下界的数字仍然只有一个输入框。
+            var box = new TextBox
+            {
+                Text = node.Text, Width = 180, HorizontalAlignment = HorizontalAlignment.Left,
+                Margin = new Thickness(0, 4, 0, 0), ToolTip = "数字；清空表示未设置",
+            };
+            var sliderType = node.Kind == PluginSettingKind.Integer ? "integer" : "number";
+            var readout = PluginSliderSpec.TryCreate(sliderType, node.Minimum, node.Maximum, node.Step, out var spec, out _)
+                ? AddSlider(node, row, box, spec)
+                : null;
+            TextBlock hint = null;
+            box.TextChanged += (_, _) =>
+            {
+                if (_building) return;
+                node.Touched = true;
+                node.Text = box.Text;
+                // 数字无法用空串表达有效值：清空即「未设置」，不会替用户写成 0。
+                node.Unset = box.Text.Trim().Length == 0;
+                SetHint(hint, NumberProblem(node, box.Text));
+            };
+            row.Children.Add(box);
+            hint = AddHint(row); // 提示行放在控件下面：先有控件，用户才知道在说哪一行
+            SetHint(hint, NumberProblem(node, node.Text)); // 初值也先提示一次，但不产生 Touched
+            AddUnsetButton(node, row, () =>
+            {
+                box.Text = "";
+                SetHint(hint, null);
+                if (readout != null) readout.Text = "未设置";
+            });
+        }
+
+        /// <summary>数字框的即时提示：只报告不修改，值本身仍由保存时的 Validate 兜底。</summary>
+        private static string NumberProblem(PluginSettingNode node, string text)
+        {
+            var raw = (text ?? "").Trim();
+            if (raw.Length == 0) return null;
+            double value;
+            if (node.Kind == PluginSettingKind.Integer)
+            {
+                if (!long.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var integer))
+                    return "需要整数";
+                value = integer;
+            }
+            else if (!double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out value)
+                || !double.IsFinite(value))
+            {
+                return "需要数字";
+            }
+            if (node.Minimum is double minimum && value < minimum) return "不能小于 " + FormatBound(minimum);
+            if (node.Maximum is double maximum && value > maximum) return "不能大于 " + FormatBound(maximum);
+            return null;
+        }
+
+        private static string FormatBound(double value) =>
+            value == Math.Truncate(value) && Math.Abs(value) < 1e15
+                ? ((long)value).ToString(CultureInfo.InvariantCulture)
+                : value.ToString(CultureInfo.InvariantCulture);
+
+        private void BuildString(PluginSettingNode node, Panel row)
+        {
+            switch (node.Format)
+            {
+                case PluginSettingFormat.Multiline: BuildMultiline(node, row); return;
+                case PluginSettingFormat.Secret: BuildSecret(node, row); return;
+                case PluginSettingFormat.Color: BuildColor(node, row); return;
+                case PluginSettingFormat.File: BuildPath(node, row, directory: false); return;
+                case PluginSettingFormat.Directory: BuildPath(node, row, directory: true); return;
+                case PluginSettingFormat.Time: BuildTime(node, row, TimeFieldMode.Clock); return;
+                case PluginSettingFormat.Ranges: BuildTime(node, row, TimeFieldMode.Ranges); return;
+                default: BuildPlainText(node, row); return;
+            }
+        }
+
+        private void BuildPlainText(PluginSettingNode node, Panel row)
+        {
+            var box = new TextBox
+            {
+                Text = node.Text, Width = 320, HorizontalAlignment = HorizontalAlignment.Left,
+                Margin = new Thickness(0, 4, 0, 0),
+            };
+            TextBlock hint = null;
+            box.TextChanged += (_, _) =>
+            {
+                if (_building) return;
+                node.Touched = true;
+                node.Unset = false;
+                node.Text = box.Text;
+                SetHint(hint, LengthProblem(node, box.Text));
+            };
+            row.Children.Add(box);
+            hint = AddHint(row);
+            SetHint(hint, LengthProblem(node, node.Text));
+            AddUnsetButton(node, row, () =>
+            {
+                box.Text = "";
+                SetHint(hint, null);
+            });
+        }
+
+        private static string LengthProblem(PluginSettingNode node, string text)
+        {
+            var count = CountText(text);
+            if (node.MaxLength >= 0 && count > node.MaxLength) return "最多 " + node.MaxLength + " 字 · 当前 " + count;
+            if (node.MinLength >= 0 && count > 0 && count < node.MinLength) return "至少 " + node.MinLength + " 字 · 当前 " + count;
+            return null;
+        }
+
+        private void BuildMultiline(PluginSettingNode node, Panel row)
+        {
+            var box = new TextBox
+            {
+                Text = node.Text, Width = 420, HorizontalAlignment = HorizontalAlignment.Left,
+                AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
+                MinHeight = 72, MaxHeight = 200, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                Margin = new Thickness(0, 4, 0, 0),
+            };
+            TextBlock hint = null;
+            box.TextChanged += (_, _) =>
+            {
+                if (_building) return;
+                // maxLength 是硬上限：多行里静默超长会让用户以为保存成功，超了就截断并显示计数。
+                if (node.MaxLength >= 0 && CountText(box.Text) > node.MaxLength)
+                {
+                    var caret = box.CaretIndex;
+                    box.Text = TruncateText(box.Text, node.MaxLength);
+                    box.CaretIndex = Math.Min(caret, box.Text.Length);
+                    return;
+                }
+                node.Touched = true;
+                node.Unset = box.Text.Length == 0;
+                node.Text = box.Text;
+                SetHint(hint, LengthProblem(node, box.Text), bad: LengthProblem(node, box.Text) != null);
+                if (LengthProblem(node, box.Text) == null && node.MaxLength >= 0)
+                    SetHint(hint, CountText(box.Text) + " / " + node.MaxLength, bad: false);
+            };
+            row.Children.Add(box);
+            hint = AddHint(row);
+            SetHint(hint, node.MaxLength >= 0 ? CountText(node.Text) + " / " + node.MaxLength : null,
+                bad: LengthProblem(node, node.Text) != null);
+            AddUnsetButton(node, row, () =>
+            {
+                box.Text = "";
+                SetHint(hint, node.MaxLength >= 0 ? "0 / " + node.MaxLength : null, bad: false);
+            });
+        }
+
+        private void BuildSecret(PluginSettingNode node, Panel row)
+        {
+            var password = new PasswordBox
+            {
+                Width = 320, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 4, 0, 0),
+                Password = node.Text,
+            };
+            var plain = new TextBox
+            {
+                Text = node.Text, Width = 320, HorizontalAlignment = HorizontalAlignment.Left,
+                Margin = new Thickness(0, 4, 0, 0), Visibility = Visibility.Collapsed,
+            };
+            var toggle = Ghost("显示", () => { });
+            toggle.Click += (_, _) =>
+            {
+                var show = plain.Visibility != Visibility.Visible;
+                plain.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+                password.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
+                toggle.Content = show ? "隐藏" : "显示";
+                if (show) plain.Focus();
+            };
+            var host = Horizontal(new Thickness(0, 4, 0, 0));
+            host.Children.Add(password);
+            host.Children.Add(plain);
+            host.Children.Add(toggle);
+            row.Children.Add(host);
+            var hint = AddHint(row);
+            SetHint(hint, PluginSettingFormats.Hint(PluginSettingFormat.Secret), bad: false);
+
+            void Apply(string text)
+            {
+                if (_building) return;
+                node.Touched = true;
+                node.Text = text;
+                node.Unset = text.Length == 0;
+            }
+
+            password.PasswordChanged += (_, _) =>
+            {
+                if (plain.Text != password.Password) plain.Text = password.Password;
+                Apply(password.Password);
+            };
+            plain.TextChanged += (_, _) =>
+            {
+                if (password.Password != plain.Text) password.Password = plain.Text;
+                Apply(plain.Text);
+            };
+        }
+
+        private void BuildColor(PluginSettingNode node, Panel row)
+        {
+            var swatch = new Border
+            {
+                Width = 26, Height = 22, CornerRadius = new CornerRadius(6), BorderThickness = new Thickness(1),
+                Margin = new Thickness(0, 4, 8, 0), VerticalAlignment = VerticalAlignment.Center,
+            };
+            swatch.SetResourceReference(Border.BorderBrushProperty, "CardBorder");
+            var box = new TextBox
+            {
+                Text = node.Text, Width = 120, HorizontalAlignment = HorizontalAlignment.Left,
+                Margin = new Thickness(0, 4, 8, 0),
+            };
+            var hint = (TextBlock)null;
+            var pick = Ghost("选择…", () => { });
+            pick.Click += (_, _) =>
+            {
+                var initial = PluginSettingFormats.TryNormalizeColor(box.Text, out var hex)
+                    ? ParseHexColor(hex)
+                    : Colors.White;
+                var dialog = new ColorPickerWindow("插件颜色", initial, (Style)FindResource("BudgetSlider"));
+                if (AppDialog.ShowContent("调色", dialog, 430, "确定", "取消"))
+                    box.Text = Appearance.ToHex(dialog.SelectedColor);
+            };
+            box.TextChanged += (_, _) =>
+            {
+                if (_building) return;
+                var raw = box.Text.Trim();
+                var ok = PluginSettingFormats.TryNormalizeColor(raw, out var hex);
+                swatch.Background = ok ? new SolidColorBrush(ParseHexColor(hex)) : null;
+                node.Touched = true;
+                node.Text = raw;
+                node.Unset = raw.Length == 0;
+                SetHint(hint, raw.Length == 0 ? null : ok ? null : "需要 #RRGGBB");
+            };
+            var host = Horizontal(new Thickness(0, 4, 0, 0));
+            host.Children.Add(swatch);
+            host.Children.Add(box);
+            host.Children.Add(pick);
+            row.Children.Add(host);
+            hint = AddHint(row);
+            if (PluginSettingFormats.TryNormalizeColor(node.Text, out var current))
+                swatch.Background = new SolidColorBrush(ParseHexColor(current));
+            AddUnsetButton(node, row, () =>
+            {
+                box.Text = "";
+                swatch.Background = null;
+                SetHint(hint, null);
+            });
+        }
+
+        private void BuildPath(PluginSettingNode node, Panel row, bool directory)
+        {
+            var box = new TextBox
+            {
+                Text = node.Text, Width = 420, HorizontalAlignment = HorizontalAlignment.Left,
+                Margin = new Thickness(0, 4, 8, 0),
+            };
+            var browse = Ghost("选择…", () => { });
+            browse.Click += (_, _) =>
+            {
+                var picked = directory
+                    ? AppFilePicker.OpenFolder("选择目录", box.Text)
+                    : AppFilePicker.Open("选择文件", "");
+                if (!string.IsNullOrWhiteSpace(picked)) box.Text = picked;
+            };
+            var host = Horizontal(new Thickness(0, 4, 0, 0));
+            host.Children.Add(box);
+            host.Children.Add(browse);
+            row.Children.Add(host);
+            var hint = AddHint(row);
+            SetHint(hint, PluginSettingFormats.Hint(
+                directory ? PluginSettingFormat.Directory : PluginSettingFormat.File), bad: false);
+            box.TextChanged += (_, _) =>
+            {
+                if (_building) return;
+                node.Touched = true;
+                node.Text = box.Text;
+                node.Unset = box.Text.Trim().Length == 0;
+            };
+            AddUnsetButton(node, row, () => { box.Text = ""; });
+        }
+
+        private void BuildTime(PluginSettingNode node, Panel row, TimeFieldMode mode)
+        {
+            var field = new TimeField
+            {
+                Text = node.Text, Width = mode == TimeFieldMode.Ranges ? 420 : 160,
+                HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 4, 0, 0),
+                Mode = mode, AllowEmpty = !node.Required,
+                Label = string.IsNullOrEmpty(node.Title) ? node.Name : node.Title,
+            };
+            if (mode == TimeFieldMode.Ranges)
+            {
+                field.AcceptsReturn = true;
+                field.TextWrapping = TextWrapping.Wrap;
+                field.MinHeight = 64;
+                field.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+            }
+            var hint = (TextBlock)null;
+            void Refresh(bool normalize)
+            {
+                if (normalize && field.TryRead(out var normalized) && normalized.Length > 0 && normalized != field.Text)
+                {
+                    field.Text = normalized; // 触发的 TextChanged 会再进来一次，这里直接返回
+                    return;
+                }
+                node.Touched = true;
+                node.Text = field.Text;
+                node.Unset = field.Text.Trim().Length == 0;
+                SetHint(hint, field.TryRead(out _) ? null : field.ErrorText);
+            }
+            field.TextChanged += (_, _) =>
+            {
+                if (_building) return;
+                Refresh(false);
+            };
+            field.LostFocus += (_, _) =>
+            {
+                if (!_building) Refresh(true);
+            };
+            row.Children.Add(field);
+            hint = AddHint(row);
+            SetHint(hint, PluginSettingFormats.Hint(
+                mode == TimeFieldMode.Ranges ? PluginSettingFormat.Ranges : PluginSettingFormat.Time), bad: false);
+            AddUnsetButton(node, row, () => { field.Text = ""; });
+        }
+
+        private void BuildArray(PluginSettingNode node, Panel row)
+        {
+            var rows = new StackPanel();
+            var hint = (TextBlock)null;
+            void Report()
+            {
+                var count = node.ArrayTexts.Count;
+                if (node.MinItems is int minimum && count < minimum)
+                {
+                    SetHint(hint, "至少要 " + minimum + " 项 · 当前 " + count);
+                    return;
+                }
+                if (node.MaxItems is int maximum && count > maximum)
+                {
+                    SetHint(hint, "最多 " + maximum + " 项 · 当前 " + count);
+                    return;
+                }
+                SetHint(hint, count == 0 ? null : "共 " + count + " 项", bad: false);
+            }
+            void Rebuild()
+            {
+                rows.Children.Clear();
+                for (var index = 0; index < node.ArrayTexts.Count; index++)
+                    rows.Children.Add(ArrayRow(node, index, Rebuild));
+                Report();
+            }
+            var add = Ghost("添加一项", () => { });
+            add.Click += (_, _) =>
+            {
+                if (node.MaxItems is int maximum && node.ArrayTexts.Count >= maximum)
+                {
+                    SetHint(hint, "最多 " + maximum + " 项");
+                    return;
+                }
+                node.Touched = true;
+                node.Unset = false;
+                node.ArrayTexts.Add(DefaultItemText(node));
+                Rebuild();
+            };
+            row.Children.Add(rows);
+            row.Children.Add(add);
+            hint = AddHint(row);
+            AddUnsetButton(node, row, () =>
+            {
+                node.ArrayTexts.Clear();
+                Rebuild();
+            });
+            Rebuild();
+        }
+
+        private FrameworkElement ArrayRow(PluginSettingNode node, int index, Action rebuild)
+        {
+            var host = Horizontal(new Thickness(0, 4, 0, 0));
+            host.Children.Add(new TextBlock
+            {
+                Text = (index + 1).ToString(CultureInfo.InvariantCulture) + ".",
+                Style = Res("Small"), VerticalAlignment = VerticalAlignment.Center, MinWidth = 22,
+            });
+            FrameworkElement editor;
+            if (node.HasItemEnum)
+            {
+                var combo = new ComboBox { Width = 200, VerticalAlignment = VerticalAlignment.Center };
+                foreach (var choice in node.ItemEnumValues)
+                    combo.Items.Add(PluginMarket.SafeText(DisplayEnum(choice), 80));
+                var position = -1;
+                for (var candidate = 0; candidate < node.ItemEnumValues.Length; candidate++)
+                    if (string.Equals(node.ItemEnumValues[candidate].GetRawText(), node.ArrayTexts[index], StringComparison.Ordinal))
+                    {
+                        position = candidate;
+                        break;
+                    }
+                combo.SelectedIndex = position;
+                combo.SelectionChanged += (_, _) =>
+                {
+                    if (_building || combo.SelectedIndex < 0) return;
+                    node.Touched = true;
+                    node.Unset = false;
+                    node.ArrayTexts[index] = node.ItemEnumValues[combo.SelectedIndex].GetRawText();
+                };
+                editor = combo;
+            }
+            else if (node.ItemKind == PluginSettingKind.Boolean)
+            {
+                var check = new CheckBox
+                {
+                    Content = "启用", IsChecked = node.ArrayTexts[index] == "true",
+                    VerticalAlignment = VerticalAlignment.Center,
+                };
+                check.Click += (_, _) =>
+                {
+                    if (_building) return;
+                    node.Touched = true;
+                    node.Unset = false;
+                    node.ArrayTexts[index] = check.IsChecked == true ? "true" : "false";
+                };
+                editor = check;
+            }
+            else
+            {
+                var box = new TextBox { Text = node.ArrayTexts[index], Width = 320, Margin = new Thickness(0, 0, 8, 0) };
+                box.TextChanged += (_, _) =>
+                {
+                    if (_building) return;
+                    node.Touched = true;
+                    node.Unset = false;
+                    node.ArrayTexts[index] = box.Text;
+                };
+                editor = box;
+            }
+            host.Children.Add(editor);
+            if (index > 0) host.Children.Add(Ghost("上移", () => { Swap(node.ArrayTexts, index, index - 1); rebuild(); }));
+            if (index < node.ArrayTexts.Count - 1)
+                host.Children.Add(Ghost("下移", () => { Swap(node.ArrayTexts, index, index + 1); rebuild(); }));
+            host.Children.Add(Ghost("删除", () =>
+            {
+                node.Touched = true;
+                node.ArrayTexts.RemoveAt(index);
+                node.Unset = node.ArrayTexts.Count == 0;
+                rebuild();
+            }));
+            return host;
+        }
+
+        private static string DefaultItemText(PluginSettingNode node)
+        {
+            if (node.HasItemEnum) return node.ItemEnumValues.Length > 0 ? node.ItemEnumValues[0].GetRawText() : "";
+            return node.ItemKind == PluginSettingKind.Boolean ? "false" : "";
+        }
+
+        private static void Swap(List<string> items, int left, int right)
+            => (items[left], items[right]) = (items[right], items[left]);
 
         /// <summary>
         /// 有上下界的数字字段补一条滑块：轨道 + 当前值 + 仍可手输的精确数字框。
@@ -259,6 +716,31 @@ namespace WhaleLauncher.Views
 
         private void BuildEnum(PluginSettingNode node, Panel parent, int depth)
         {
+            // 选项不多时用单选按钮：下拉要点两下、也看不出全部候选；多了再退回下拉。
+            if (node.EnumValues.Length <= 4)
+            {
+                var host = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
+                var group = "plugin-enum-" + Guid.NewGuid().ToString("N");
+                if (!node.Required)
+                    host.Children.Add(EnumRadio(node, "（未设置）", group, node.EnumIndex < 0, () =>
+                    {
+                        node.Unset = true;
+                        node.EnumIndex = -1;
+                    }));
+                for (var index = 0; index < node.EnumValues.Length; index++)
+                {
+                    var position = index;
+                    host.Children.Add(EnumRadio(node,
+                        PluginMarket.SafeText(DisplayEnum(node.EnumValues[index]), 80), group,
+                        node.EnumIndex == index, () =>
+                        {
+                            node.Unset = false;
+                            node.EnumIndex = position;
+                        }));
+                }
+                parent.Children.Add(host);
+                return;
+            }
             var combo = new ComboBox { Width = 260, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 4, 0, 0) };
             if (!node.Required) combo.Items.Add("（未设置）");
             foreach (var value in node.EnumValues)
@@ -282,6 +764,22 @@ namespace WhaleLauncher.Views
                 node.EnumIndex = valueIndex >= 0 && valueIndex < node.EnumValues.Length ? valueIndex : -1;
             };
             parent.Children.Add(combo);
+        }
+
+        private RadioButton EnumRadio(PluginSettingNode node, string text, string group, bool selected, Action apply)
+        {
+            var radio = new RadioButton
+            {
+                Content = text, GroupName = group, IsChecked = selected,
+                Margin = new Thickness(0, 0, 16, 4), VerticalContentAlignment = VerticalAlignment.Center,
+            };
+            radio.Checked += (_, _) =>
+            {
+                if (_building) return;
+                node.Touched = true;
+                apply();
+            };
+            return radio;
         }
 
         private void AddUnsetButton(PluginSettingNode node, Panel parent, Action clear)
@@ -391,9 +889,70 @@ namespace WhaleLauncher.Views
             Text = text, Style = Res("Small"), TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 6, 0, 0),
         };
+
+        /// <summary>字段下方的即时提示行：默认用警告色，正常态（计数/范围说明）由 SetHint 换成次要色。</summary>
+        private TextBlock AddHint(Panel row)
+        {
+            var hint = new TextBlock
+            {
+                Style = Res("Small"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0),
+            };
+            hint.SetResourceReference(TextBlock.ForegroundProperty, "Bad");
+            row.Children.Add(hint);
+            return hint;
+        }
+
+        private static void SetHint(TextBlock hint, string text, bool bad = true)
+        {
+            hint.Text = text ?? "";
+            hint.SetResourceReference(TextBlock.ForegroundProperty, bad ? "Bad" : "Muted");
+        }
+
+        private Button Ghost(string text, Action click)
+        {
+            var button = new Button
+            {
+                Content = text, Style = Res("Ghost"), Margin = new Thickness(0, 0, 8, 0),
+                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
+            };
+            button.Click += (_, _) => click();
+            return button;
+        }
+
+        private static StackPanel Horizontal(Thickness margin) => new()
+        {
+            Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left, Margin = margin,
+        };
+
+        private static int CountText(string text) => (text ?? "").EnumerateRunes().Count();
+
+        /// <summary>按 Unicode 文本元素截断：按 char 截会把 emoji 劈成半个代理项。</summary>
+        private static string TruncateText(string text, int limit)
+        {
+            var builder = new System.Text.StringBuilder();
+            var count = 0;
+            foreach (var rune in (text ?? "").EnumerateRunes())
+            {
+                if (count++ >= limit) break;
+                builder.Append(rune.ToString());
+            }
+            return builder.ToString();
+        }
+
+        private static Color ParseHexColor(string hex) => Color.FromRgb(
+            Convert.ToByte(hex.Substring(1, 2), 16),
+            Convert.ToByte(hex.Substring(3, 2), 16),
+            Convert.ToByte(hex.Substring(5, 2), 16));
+
+        /// <summary>schema 里有没有某个 format 的字段：用来在面板顶部给一次性的隐私提示。</summary>
+        private static bool HasFormat(PluginSettingNode node, PluginSettingFormat format)
+        {
+            if (node.Kind == PluginSettingKind.String && node.Format == format) return true;
+            return node.Children.Any(child => HasFormat(child, format));
+        }
     }
 
-    internal enum PluginSettingKind { Object, String, Integer, Number, Boolean }
+    internal enum PluginSettingKind { Object, String, Integer, Number, Boolean, Array }
 
     /// <summary>
     /// 宿主 settingsSchema 策略：直接复用嵌入的共享注册表（WhaleLauncher.PluginProtocolRegistry.json），
@@ -403,6 +962,7 @@ namespace WhaleLauncher.Views
     {
         internal HashSet<string> Keywords { get; } = new(StringComparer.Ordinal);
         internal HashSet<string> Types { get; } = new(StringComparer.Ordinal);
+        internal HashSet<string> Formats { get; } = new(StringComparer.Ordinal);
         internal Dictionary<string, int> AnnotationLimits { get; } = new(StringComparer.Ordinal);
         internal List<(int Low, int High)> ForbiddenRanges { get; } = new();
         internal int MaxDepth { get; private set; }
@@ -414,6 +974,7 @@ namespace WhaleLauncher.Views
             if (policy.ValueKind != JsonValueKind.Object
                 || !policy.TryGetProperty("supportedKeywords", out var keywords) || keywords.ValueKind != JsonValueKind.Array
                 || !policy.TryGetProperty("allowedTypes", out var types) || types.ValueKind != JsonValueKind.Array
+                || !policy.TryGetProperty("formats", out var formats) || formats.ValueKind != JsonValueKind.Array
                 || !policy.TryGetProperty("maxDepth", out var depth) || depth.ValueKind != JsonValueKind.Number
                 || !depth.TryGetInt32(out var max) || max < 1
                 || !policy.TryGetProperty("annotations", out var annotations) || annotations.ValueKind != JsonValueKind.Object
@@ -427,6 +988,8 @@ namespace WhaleLauncher.Views
                 if (item.ValueKind == JsonValueKind.String) value.Keywords.Add(item.GetString());
             foreach (var item in types.EnumerateArray())
                 if (item.ValueKind == JsonValueKind.String) value.Types.Add(item.GetString());
+            foreach (var item in formats.EnumerateArray())
+                if (item.ValueKind == JsonValueKind.String) value.Formats.Add(item.GetString());
             foreach (var name in new[] { "title", "description" })
             {
                 if (!annotations.TryGetProperty(name, out var limit) || limit.ValueKind != JsonValueKind.Number
@@ -447,7 +1010,11 @@ namespace WhaleLauncher.Views
                 }
                 value.ForbiddenRanges.Add((low, high));
             }
-            if (value.Keywords.Count == 0 || value.Types.Count == 0) { reason = "宿主 settingsSchema 策略不可用"; return false; }
+            if (value.Keywords.Count == 0 || value.Types.Count == 0 || value.Formats.Count == 0)
+            {
+                reason = "宿主 settingsSchema 策略不可用";
+                return false;
+            }
             result = value;
             return true;
         }
@@ -619,11 +1186,35 @@ namespace WhaleLauncher.Views
             }
             if (kind is PluginSettingKind.Integer or PluginSettingKind.Number)
             {
-                // Supported() 已经保证 minimum / maximum 只在数字字段上、且是有限数，这里只取值。
+                // Supported() 已经保证 minimum / maximum / step 只在数字字段上、且是有限正数，这里只取值。
                 if (schema.TryGetProperty("minimum", out var lower) && lower.ValueKind == JsonValueKind.Number)
                     node.Minimum = lower.GetDouble();
                 if (schema.TryGetProperty("maximum", out var upper) && upper.ValueKind == JsonValueKind.Number)
                     node.Maximum = upper.GetDouble();
+                if (schema.TryGetProperty("step", out var step) && step.ValueKind == JsonValueKind.Number)
+                    node.Step = step.GetDouble();
+            }
+            else if (kind == PluginSettingKind.String)
+            {
+                if (schema.TryGetProperty("format", out var format) && format.ValueKind == JsonValueKind.String
+                    && PluginSettingFormats.TryParse(format.GetString(), out var parsed)) node.Format = parsed;
+                if (schema.TryGetProperty("minLength", out var minLength) && minLength.TryGetInt32(out var minLengthValue))
+                    node.MinLength = minLengthValue;
+                if (schema.TryGetProperty("maxLength", out var maxLength) && maxLength.TryGetInt32(out var maxLengthValue))
+                    node.MaxLength = maxLengthValue;
+            }
+            else if (kind == PluginSettingKind.Array)
+            {
+                if (schema.TryGetProperty("minItems", out var minItems) && minItems.TryGetInt32(out var minItemsValue))
+                    node.MinItems = minItemsValue;
+                if (schema.TryGetProperty("maxItems", out var maxItems) && maxItems.TryGetInt32(out var maxItemsValue))
+                    node.MaxItems = maxItemsValue;
+                if (schema.TryGetProperty("items", out var itemSchema))
+                {
+                    node.ItemKind = KindOf(Text(itemSchema, "type"));
+                    if (itemSchema.TryGetProperty("enum", out var itemChoices))
+                        node.ItemEnumValues = itemChoices.EnumerateArray().Select(item => item.Clone()).ToArray();
+                }
             }
             InitState(node);
             return node;
@@ -634,6 +1225,13 @@ namespace WhaleLauncher.Views
             node.Text = "";
             node.BooleanValue = null;
             node.EnumIndex = -1;
+            if (node.Kind == PluginSettingKind.Array)
+            {
+                // 数组的每一项只是「一行」，值统一等到序列化时再按 items 类型转回 JSON。
+                if (node.Current is JsonArray array)
+                    foreach (var item in array) node.ArrayTexts.Add(ItemText(node, item));
+                return;
+            }
             if (node.Current is not JsonValue value) return;
             switch (node.Kind)
             {
@@ -656,6 +1254,83 @@ namespace WhaleLauncher.Views
                         node.EnumIndex = index;
                         break;
                     }
+            }
+        }
+
+        /// <summary>数组一项在界面上的文本；枚举项保留原始 JSON 文本，保存时按同一份枚举还原。</summary>
+        private static string ItemText(PluginSettingNode node, JsonNode item)
+        {
+            if (node.HasItemEnum) return item?.ToJsonString() ?? "";
+            return node.ItemKind switch
+            {
+                PluginSettingKind.Boolean => item is JsonValue flag && flag.TryGetValue<bool>(out var state) && state ? "true" : "false",
+                PluginSettingKind.String => item is JsonValue text && text.TryGetValue<string>(out var rendered) ? rendered : "",
+                _ => item?.ToJsonString() ?? "",
+            };
+        }
+
+        /// <summary>把一行文本按 items 的类型转回 JSON；失败时给出可读原因，不静默丢项。</summary>
+        internal static bool TryItemValue(PluginSettingNode node, string text, out JsonNode value, out string error)
+        {
+            value = null;
+            error = null;
+            var raw = (text ?? "").Trim();
+            if (node.HasItemEnum)
+            {
+                foreach (var choice in node.ItemEnumValues)
+                {
+                    try
+                    {
+                        if (JsonNode.DeepEquals(JsonNode.Parse(choice.GetRawText()), JsonNode.Parse(raw)))
+                        {
+                            value = JsonNode.Parse(raw);
+                            return true;
+                        }
+                    }
+                    catch (JsonException)
+                    {
+                        error = "不是合法 JSON";
+                        return false;
+                    }
+                }
+                error = "不是可选值";
+                return false;
+            }
+            switch (node.ItemKind)
+            {
+                case PluginSettingKind.Boolean:
+                    if (raw is "true" or "false")
+                    {
+                        value = JsonValue.Create(raw == "true");
+                        return true;
+                    }
+                    error = "需要 true 或 false";
+                    return false;
+                case PluginSettingKind.Integer:
+                    if (long.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var integer))
+                    {
+                        value = JsonValue.Create(integer);
+                        return true;
+                    }
+                    error = "需要整数";
+                    return false;
+                case PluginSettingKind.Number:
+                    if (double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var number)
+                        && double.IsFinite(number))
+                    {
+                        value = JsonValue.Create(number);
+                        return true;
+                    }
+                    error = "需要数字";
+                    return false;
+                default:
+                    if (raw.Length == 0)
+                    {
+                        error = "不能为空";
+                        return false;
+                    }
+                    value = JsonValue.Create(raw);
+                    return true;
             }
         }
 
@@ -708,6 +1383,38 @@ namespace WhaleLauncher.Views
                         value = JsonNode.Parse(node.EnumValues[node.EnumIndex].GetRawText());
                         return true;
                     }
+                    // 带 format 的字符串在保存时归一化：9:00 → 09:00、#a1b2c3 → #A1B2C3，
+                    // 这样运行时拿到的永远是同一种写法，不必各个插件自己容错。
+                    if (node.Format == PluginSettingFormat.Time)
+                    {
+                        if (!PluginSettingFormats.TryNormalizeClock(node.Text, out var clock))
+                        {
+                            errors.Add(node.Path + "：时间要填 24 小时制，如 23:00");
+                            return false;
+                        }
+                        value = JsonValue.Create(clock);
+                        return true;
+                    }
+                    if (node.Format == PluginSettingFormat.Ranges)
+                    {
+                        if (!PluginSettingFormats.TryNormalizeRanges(node.Text, out var ranges))
+                        {
+                            errors.Add(node.Path + "：时段要填 09:00-12:00，每行一个");
+                            return false;
+                        }
+                        value = JsonValue.Create(ranges);
+                        return true;
+                    }
+                    if (node.Format == PluginSettingFormat.Color)
+                    {
+                        if (!PluginSettingFormats.TryNormalizeColor(node.Text, out var color))
+                        {
+                            errors.Add(node.Path + "：颜色需为 #RRGGBB");
+                            return false;
+                        }
+                        value = JsonValue.Create(color);
+                        return true;
+                    }
                     value = JsonValue.Create(node.Text ?? "");
                     return true;
                 case PluginSettingKind.Integer:
@@ -739,6 +1446,21 @@ namespace WhaleLauncher.Views
                     }
                     value = JsonValue.Create(flag);
                     return true;
+                case PluginSettingKind.Array:
+                {
+                    var array = new JsonArray();
+                    for (var index = 0; index < node.ArrayTexts.Count; index++)
+                    {
+                        if (!TryItemValue(node, node.ArrayTexts[index], out var item, out var error))
+                        {
+                            errors.Add(node.Path + " 第 " + (index + 1) + " 项：" + error);
+                            return false;
+                        }
+                        array.Add(item);
+                    }
+                    value = array;
+                    return true;
+                }
                 default:
                     errors.Add(node.Path + "：不支持的类型");
                     return false;
@@ -788,6 +1510,18 @@ namespace WhaleLauncher.Views
                         if (!known.Contains(field.Key)) errors.Add(Label(path + "." + field.Key) + "：schema 不允许该字段");
                 return;
             }
+            if (type == "array")
+            {
+                if (value is not JsonArray array) return;
+                if (schema.TryGetProperty("minItems", out var minItems) && array.Count < minItems.GetInt32())
+                    errors.Add(Label(path) + "：至少要 " + minItems.GetInt32() + " 项");
+                if (schema.TryGetProperty("maxItems", out var maxItems) && array.Count > maxItems.GetInt32())
+                    errors.Add(Label(path) + "：最多 " + maxItems.GetInt32() + " 项");
+                if (schema.TryGetProperty("items", out var items))
+                    for (var index = 0; index < array.Count; index++)
+                        Validate(items, array[index], path + "[" + (index + 1) + "]", errors, depth + 1, policy);
+                return;
+            }
             if (type == "string")
             {
                 var text = value is JsonValue json && json.TryGetValue<string>(out var stringValue) ? stringValue : null;
@@ -797,6 +1531,9 @@ namespace WhaleLauncher.Views
                     errors.Add(Label(path) + "：长度不足 " + min.GetInt32());
                 if (schema.TryGetProperty("maxLength", out var max) && length > max.GetInt32())
                     errors.Add(Label(path) + "：长度超过 " + max.GetInt32());
+                // 颜色只认 #RRGGBB：调色窗和主题色都是这个格式，放开别的写法会让两处解析分叉。
+                if (Text(schema, "format") == "color" && !PluginSettingFormats.TryNormalizeColor(text, out _))
+                    errors.Add(Label(path) + "：颜色需为 #RRGGBB");
                 return;
             }
             if (type is "integer" or "number")
@@ -831,8 +1568,8 @@ namespace WhaleLauncher.Views
             if (!schema.TryGetProperty("type", out var type) || type.ValueKind != JsonValueKind.String
                 || !policy.Types.Contains(type.GetString())) return false;
             var kind = type.GetString();
-            // 这里是渲染器自身能力：宿主以后登记了数组等类型，本面板也只会回退原始编辑器。
-            if (kind is not ("object" or "string" or "integer" or "number" or "boolean")) return false;
+            // 这里是渲染器自身能力：宿主以后登记了表格（array of object）等形态，本面板也只会回退原始编辑器。
+            if (kind is not ("object" or "string" or "integer" or "number" or "boolean" or "array")) return false;
             foreach (var name in new[] { "title", "description" })
                 if (schema.TryGetProperty(name, out var annotation))
                 {
@@ -856,6 +1593,29 @@ namespace WhaleLauncher.Views
             }
             if (schema.TryGetProperty("properties", out _) || schema.TryGetProperty("required", out _)
                 || schema.TryGetProperty("additionalProperties", out _)) return false;
+            // format 只影响控件形态，名单以共享注册表为准；渲染器不认识的写法一律回退，不猜。
+            if (schema.TryGetProperty("format", out var format)
+                && (kind != "string" || format.ValueKind != JsonValueKind.String
+                    || !PluginSettingFormats.TryParse(format.GetString(), out _)
+                    || !policy.Formats.Contains(format.GetString() ?? ""))) return false;
+            if (schema.TryGetProperty("step", out var step)
+                && (kind is not ("integer" or "number") || step.ValueKind != JsonValueKind.Number
+                    || !double.IsFinite(step.GetDouble()) || step.GetDouble() <= 0)) return false;
+            foreach (var bound in new[] { "minItems", "maxItems" })
+                if (schema.TryGetProperty(bound, out var count)
+                    && (kind != "array" || !count.TryGetInt32(out var number) || number < 0)) return false;
+            if (schema.TryGetProperty("minItems", out var minCount) && schema.TryGetProperty("maxItems", out var maxCount)
+                && minCount.GetInt32() > maxCount.GetInt32()) return false;
+            if (kind == "array")
+            {
+                if (!schema.TryGetProperty("items", out var items) || items.ValueKind != JsonValueKind.Object
+                    || !Supported(items, policy, depth + 1)) return false;
+                // 单列列表只收标量：带 format 的项、嵌套数组/对象会让渲染与提示两边不一致，直接回退原始编辑器。
+                if (items.TryGetProperty("format", out _)) return false;
+                return Text(items, "type") is "string" or "integer" or "number" or "boolean";
+            }
+            if (schema.TryGetProperty("items", out _) || schema.TryGetProperty("minItems", out _)
+                || schema.TryGetProperty("maxItems", out _)) return false;
             if (schema.TryGetProperty("enum", out var choices)
                 && (choices.ValueKind != JsonValueKind.Array || choices.GetArrayLength() == 0
                     || choices.EnumerateArray().Any(item => !MatchesType(JsonNode.Parse(item.GetRawText()), kind)))) return false;
@@ -887,6 +1647,7 @@ namespace WhaleLauncher.Views
             "integer" => PluginSettingKind.Integer,
             "number" => PluginSettingKind.Number,
             "boolean" => PluginSettingKind.Boolean,
+            "array" => PluginSettingKind.Array,
             _ => PluginSettingKind.String,
         };
 
@@ -897,6 +1658,7 @@ namespace WhaleLauncher.Views
             "boolean" => value is JsonValue flag && flag.TryGetValue<bool>(out _),
             "integer" => value is JsonValue number && number.TryGetValue<long>(out _),
             "number" => value is JsonValue number && number.TryGetValue<double>(out var parsed) && double.IsFinite(parsed),
+            "array" => value is JsonArray,
             _ => false,
         };
 
@@ -923,6 +1685,20 @@ namespace WhaleLauncher.Views
         // 数字字段的上下界：只用于决定「给不给滑块」和滑块范围，值本身仍按原路径校验。
         internal double? Minimum;
         internal double? Maximum;
+        internal double? Step;
+
+        // string 字段的渲染形态与长度上限（长度仍是保存时校验的那条规则，这里只用于实时提示）。
+        internal PluginSettingFormat Format = PluginSettingFormat.Text;
+        internal int MinLength = -1;
+        internal int MaxLength = -1;
+
+        // array 字段：单列列表，每项按 ItemKind 解析，选项型项的文本保留原始 JSON。
+        internal int? MinItems;
+        internal int? MaxItems;
+        internal PluginSettingKind ItemKind = PluginSettingKind.String;
+        internal JsonElement[] ItemEnumValues = [];
+        internal bool HasItemEnum => ItemEnumValues.Length > 0;
+        internal List<string> ArrayTexts = new();
 
         // 控件状态：未 Touched 的字段在序列化时保持原状。
         internal bool Touched;
