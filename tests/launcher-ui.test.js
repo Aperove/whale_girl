@@ -406,10 +406,10 @@ test('微信桥接页可选择图片取图方式并自动保存', () => {
   const xaml = readLauncher('Views/BridgePage.xaml');
   const code = readLauncher('Views/BridgePage.xaml.cs');
   assert.match(xaml, /SelectionChanged="OnImageFetchChanged"/);
-  assert.match(xaml, /微信预览优先（默认）" Tag="preview"/);
-  assert.match(xaml, /清晰优先（本地缓存）" Tag="clear"/);
+  assert.match(xaml, /本地清晰取图（默认）" Tag="clear"/);
+  assert.match(xaml, /允许窗口截图（实验性）" Tag="window"/);
   assert.match(code, /\["imageFetchMode"\] = mode/);
-  assert.match(code, /JsonRead\.Str\(wx, "imageFetchMode"\) == "clear" \? "clear" : "preview"/);
+  assert.match(code, /JsonRead\.Str\(wx, "imageFetchMode"\) == "window" \? "window" : "clear"/);
 });
 
 test('表情包前台发送提示与文字发送模式分别标明', () => {

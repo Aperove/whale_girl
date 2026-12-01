@@ -463,7 +463,7 @@ namespace WhaleLauncher.Views
 
                 var momentsForeground = JsonRead.Bool(JsonRead.Prop(cfg, "moments"), "publishFeatureEnabled");
                 ChkGuard.IsChecked = JsonRead.Bool(wx, "accountGuard");
-                CmbImageFetch.SelectedValue = JsonRead.Str(wx, "imageFetchMode") == "clear" ? "clear" : "preview";
+                CmbImageFetch.SelectedValue = JsonRead.Str(wx, "imageFetchMode") == "window" ? "window" : "clear";
                 CmbImageFetch.IsEnabled = true;
 
                 var enabled = true;

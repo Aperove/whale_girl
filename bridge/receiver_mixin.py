@@ -308,7 +308,7 @@ class ReceiverMixin:
             if not user or lid is None:
                 G.log('图片识别跳过：消息缺会话或消息 id')
                 return ''
-            prefer_cache = G.IMAGE_FETCH_MODE == 'clear'
+            allow_window_capture = G.IMAGE_FETCH_MODE == 'window'
             max_bytes = 8 * 1024 * 1024
             preview_failure = None
             cache_failure = None
@@ -322,7 +322,7 @@ class ReceiverMixin:
                 data = capture(msg) if callable(capture) else b''
                 preview_failure = msg.pop('_media_fail', None)
                 if data:
-                    G.log('图片来源：WeChat Auto 微信预览')
+                    G.log('图片来源：鲸鲸微信窗口截图')
                 return data
 
             def read_cache(tier):
@@ -364,23 +364,18 @@ class ReceiverMixin:
                         G.log('图片来源：%s' % origin)
                 return data
 
-            raw = b'' if prefer_cache else read_preview()
+            G.log('尝试通过 WeChat Auto 读取本地图片缓存')
+            for attempt, pause in enumerate((0.5, 1.0, 2.0, 0), 1):
+                raw = read_cache('full')
+                if raw or key_missing or cache_failure or not pause:
+                    break
+                G.log('图片缓存尚未就绪，等待重试（%d/3）' % attempt)
+                G.time.sleep(pause)
             if not raw:
-                G.log('清晰优先，先读取本地图片缓存' if prefer_cache
-                      else '微信预览未取到图，尝试读取本地图片缓存')
-                for attempt, pause in enumerate((0.5, 1.0, 2.0, 0), 1):
-                    raw = read_cache('full')
-                    if raw or key_missing or cache_failure or not pause:
-                        break
-                    G.log('图片缓存尚未就绪，等待重试（%d/3）' % attempt)
-                    G.time.sleep(pause)
-                if not raw and prefer_cache:
-                    raw = read_preview()
-                if not raw and not cache_failure:
-                    raw = read_cache('best')
-                elif not raw and prefer_cache:
-                    # 清晰档已读过且不可用，直接尝试缩略图，避免再碰同一份文件。
-                    raw = read_cache('thumb')
+                # 清晰档无法解码或超过大小上限时，直接找缩略图。
+                raw = read_cache('thumb' if cache_failure else 'best')
+            if not raw and allow_window_capture:
+                raw = read_preview()
             if not raw:
                 if key_missing:
                     G.log('图片密钥取不到，跳过缓存重试')
@@ -391,8 +386,10 @@ class ReceiverMixin:
                     key_note = '密钥状态未知'
                 G.log_throttled('img-keys:' + key_note,
                                 '图片密钥状态：%s；消息id=%s' % (key_note, lid))
-                msg['_media_fail'] = cache_read_error or (
-                    (cache_failure or '本地缓存未取到图') + '，' + (preview_failure or '微信预览也未取到图'))
+                reason = cache_read_error or cache_failure or '本地缓存未取到图'
+                if allow_window_capture:
+                    reason += '，' + (preview_failure or '微信窗口截图也未取到图')
+                msg['_media_fail'] = reason
                 return ''
             if len(raw) > max_bytes:
                 G.log('图片太大，跳过')

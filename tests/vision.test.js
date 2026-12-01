@@ -31,7 +31,7 @@ test('视觉模型的输出上限给满（智谱上限 1024，不能再被截断
 });
 
 test('桥接读取本地缓存时优先尝试清晰档，再回退到较小缓存', () => {
-  assert.match(bridgeSrc, /read_cache\('full'\)[\s\S]+read_cache\('best'\)/);
+  assert.match(bridgeSrc, /read_cache\('full'\)[\s\S]+read_cache\('thumb' if cache_failure else 'best'\)/);
   assert.match(bridgeSrc, /图片档位/, '要记日志，方便排查');
 });
 
