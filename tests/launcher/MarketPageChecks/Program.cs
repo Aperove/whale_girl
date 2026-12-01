@@ -531,7 +531,12 @@ internal static class Program
                    "dailyAt":{"type":"string","title":"每日时间","format":"time"},
                    "window":{"type":"string","title":"时段","format":"ranges"},
                    "tip":{"type":"string","title":"只读提示","format":"notice","description":"这是只读提示"},
-                   "keywords":{"type":"array","title":"关键词","items":{"type":"string"},"maxItems":3}},
+                   "keywords":{"type":"array","title":"关键词","items":{"type":"string"},"maxItems":3},
+                   "rules":{"type":"array","title":"规则","maxItems":3,"items":{"type":"object","properties":{
+                     "keyword":{"type":"string","title":"关键词"},
+                     "weight":{"type":"integer","title":"权重"},
+                     "flag":{"type":"boolean","title":"开关"}},
+                     "required":["keyword"],"additionalProperties":false}}},
                  "additionalProperties":false}}
                 """);
             using (var entry = archive.CreateEntry("plugin.json").Open()) entry.Write(manifest);
@@ -592,6 +597,26 @@ internal static class Program
             Pump();
         }
 
+        // 表格：表头按 items.properties 的 title 出列，添加一行后每列各一个控件。
+        var headerTexts = Descendants(_detailPanel).OfType<TextBlock>().Select(text => text.Text).ToList();
+        Check(headerTexts.Contains("关键词 *") && headerTexts.Contains("权重") && headerTexts.Contains("开关"),
+            "表格表头有列名与必填标记",
+            string.Join("|", headerTexts.Where(text => text.Contains("关键词") || text.Contains("权重") || text.Contains("开关"))));
+        var addRow = Descendants(_detailPanel).OfType<Button>().FirstOrDefault(button => Equals(button.Content, "添加一行"));
+        Check(addRow != null, "表格有「添加一行」");
+        addRow?.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Pump();
+        Check(Descendants(_detailPanel).OfType<Button>().Count(button => Equals(button.Content, "删除")) >= 2,
+            "表格行有删除按钮");
+        var keywordCell = Descendants(_detailPanel).OfType<TextBox>()
+            .LastOrDefault(box => Math.Abs(box.Width - 160) < 0.1 && box.Text.Length == 0);
+        var weightCell = Descendants(_detailPanel).OfType<TextBox>()
+            .LastOrDefault(box => Math.Abs(box.Width - 96) < 0.1);
+        Check(keywordCell != null && weightCell != null, "表格行有文本列与数字列");
+        if (keywordCell != null) keywordCell.Text = "k1";
+        if (weightCell != null) weightCell.Text = "5";
+        Pump();
+
         // 多行文本的 maxLength 是硬上限。
         var multiline = boxes.FirstOrDefault(box => box.AcceptsReturn);
         if (multiline != null)
@@ -627,6 +652,9 @@ internal static class Program
             Check(Text("dailyAt") == "07:30", "时间归一化后写回设置", Text("dailyAt"));
             Check(root.TryGetProperty("keywords", out var keywords) && keywords.ValueKind == JsonValueKind.Array
                 && keywords.GetArrayLength() == 1 && keywords[0].GetString() == "关键词一", "数组项写回设置", stored);
+            Check(root.TryGetProperty("rules", out var rules) && rules.ValueKind == JsonValueKind.Array
+                && rules.GetArrayLength() == 1 && rules[0].GetProperty("keyword").GetString() == "k1"
+                && rules[0].GetProperty("weight").GetInt32() == 5, "表格行写回设置", stored);
             Check(Text("prompt") == new string('长', 20), "多行文本按 maxLength 写回设置", Text("prompt"));
         }
     }

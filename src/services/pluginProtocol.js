@@ -228,12 +228,18 @@ function validateSettingsSchema(schema, depth = 0) {
   if (schema.format !== undefined && (!string || !Array.isArray(policy.formats) || !policy.formats.includes(schema.format))) throw fail('settings_schema_invalid');
   // step 只给滑块当刻度，不要求取值是它的整数倍，所以这里只拦放错类型和非法值。
   if (schema.step !== undefined && (!numeric || typeof schema.step !== 'number' || !Number.isFinite(schema.step) || schema.step <= 0)) throw fail('settings_schema_invalid');
-  // array 必须声明 items：取值校验按它逐项判，启动器也靠它渲染列表控件。
+  // array 必须声明 items：取值校验按它逐项判，启动器也靠它渲染列表 / 表格控件。
   if (array) {
     if (!isObject(schema.items)) throw fail('settings_schema_invalid');
     validateSettingsSchema(schema.items, depth + 1);
-    // 本次只放行单列标量列表，嵌套 array / object 的表格实现太贵，留到以后。
-    if (!['string', 'integer', 'number', 'boolean'].includes(schema.items.type)) throw fail('settings_schema_invalid');
+    // 表格：items 允许一层对象（一行就是一条记录），但单元格只放标量，嵌套容器留给以后。
+    const itemType = schema.items.type;
+    if (itemType === 'object') {
+      if (!isObject(schema.items.properties) || Object.keys(schema.items.properties).length === 0) throw fail('settings_schema_invalid');
+      for (const cell of Object.values(schema.items.properties)) {
+        if (!['string', 'integer', 'number', 'boolean'].includes(cell.type) || cell.format !== undefined) throw fail('settings_schema_invalid');
+      }
+    } else if (!['string', 'integer', 'number', 'boolean'].includes(itemType) || schema.items.format !== undefined) throw fail('settings_schema_invalid');
   } else if (schema.items !== undefined) throw fail('settings_schema_invalid');
   return true;
 }

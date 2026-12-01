@@ -216,6 +216,12 @@ test('插件设置的 string 字段按 format 换控件，数组字段是单列�
   assert.match(panel, /Content = "添加一项"|Ghost\("添加一项"/);
   assert.match(panel, /Ghost\("删除"/);
   assert.match(panel, /internal static bool TryItemValue/);
+  // items 是一层对象时画成表格：表头 + 每行每列一个控件，单元格仍走同一套文本转 JSON。
+  assert.match(panel, /internal bool HasTable => ItemKind == PluginSettingKind\.Object/);
+  assert.match(panel, /private void BuildTable/);
+  assert.match(panel, /Ghost\("添加一行"/);
+  assert.match(panel, /private StackPanel TableHeader/);
+  assert.match(panel, /internal static bool TryCellValue/);
   // 密钥字段给一次性明文提示，滑块刻度读 author 的 step。
   assert.match(panel, /HasFormat\(document\.Root, PluginSettingFormat\.Secret\)/);
   assert.match(panel, /PluginSliderSpec\.TryCreate\(sliderType, node\.Minimum, node\.Maximum, node\.Step/);

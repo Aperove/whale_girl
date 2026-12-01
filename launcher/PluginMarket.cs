@@ -481,10 +481,21 @@ namespace WhaleLauncher
                     || !policy.TryGetProperty("formats", out var formats) || !Contains(formats, format.GetString()))) return false;
             if (type == "array")
             {
-                // 数组只做单列列表：items 必须是已放行的标量，嵌套数组/对象留给以后的表格实现。
+                // 数组：单列列表（items 是标量）或表格（items 是一层对象，单元格仍是标量）。
                 if (!schema.TryGetProperty("items", out var items) || items.ValueKind != JsonValueKind.Object
                     || !ValidSchema(items, depth + 1)) return false;
-                if (Text(items, "type") is not ("string" or "integer" or "number" or "boolean")) return false;
+                var itemType = Text(items, "type");
+                if (itemType == "object")
+                {
+                    if (!items.TryGetProperty("properties", out var cells) || cells.ValueKind != JsonValueKind.Object
+                        || !cells.EnumerateObject().Any()) return false;
+                    foreach (var cell in cells.EnumerateObject())
+                        if (Text(cell.Value, "type") is not ("string" or "integer" or "number" or "boolean")
+                            || cell.Value.TryGetProperty("format", out _)) return false;
+                    return true;
+                }
+                return itemType is "string" or "integer" or "number" or "boolean"
+                    && !items.TryGetProperty("format", out _);
             }
             else if (schema.TryGetProperty("items", out _) || schema.TryGetProperty("minItems", out _)
                 || schema.TryGetProperty("maxItems", out _)) return false;

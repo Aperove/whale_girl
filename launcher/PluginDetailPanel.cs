@@ -522,6 +522,11 @@ namespace WhaleLauncher.Views
 
         private void BuildArray(PluginSettingNode node, Panel row)
         {
+            if (node.HasTable)
+            {
+                BuildTable(node, row);
+                return;
+            }
             var rows = new StackPanel();
             var hint = (TextBlock)null;
             void Report()
@@ -648,6 +653,172 @@ namespace WhaleLauncher.Views
             if (node.HasItemEnum) return node.ItemEnumValues.Length > 0 ? node.ItemEnumValues[0].GetRawText() : "";
             return node.ItemKind == PluginSettingKind.Boolean ? "false" : "";
         }
+
+        /// <summary>
+        /// 表格：items 是一层对象时，一行就是一条记录，列顺序来自 items.properties。
+        /// 单元格只收标量，所以这里不用管列宽编辑、合并单元格那些；想放图/嵌套那些仍然回退原始 JSON 编辑器。
+        /// </summary>
+        private void BuildTable(PluginSettingNode node, Panel row)
+        {
+            var rows = new StackPanel { Margin = new Thickness(0, 4, 0, 0) };
+            var hint = (TextBlock)null;
+            void Report()
+            {
+                var count = node.TableRows.Count;
+                if (node.MinItems is int minimum && count < minimum)
+                {
+                    SetHint(hint, "至少要 " + minimum + " 行 · 当前 " + count);
+                    return;
+                }
+                if (node.MaxItems is int maximum && count > maximum)
+                {
+                    SetHint(hint, "最多 " + maximum + " 行 · 当前 " + count);
+                    return;
+                }
+                SetHint(hint, count == 0 ? null : "共 " + count + " 行", bad: false);
+            }
+            void Rebuild()
+            {
+                rows.Children.Clear();
+                rows.Children.Add(TableHeader(node));
+                for (var index = 0; index < node.TableRows.Count; index++)
+                    rows.Children.Add(TableRow(node, index, Rebuild));
+                Report();
+            }
+            var add = Ghost("添加一行", () => { });
+            add.Click += (_, _) =>
+            {
+                if (node.MaxItems is int maximum && node.TableRows.Count >= maximum)
+                {
+                    SetHint(hint, "最多 " + maximum + " 行");
+                    return;
+                }
+                node.Touched = true;
+                node.Unset = false;
+                var cells = new string[node.ItemColumns.Count];
+                for (var index = 0; index < cells.Length; index++) cells[index] = DefaultCellText(node.ItemColumns[index]);
+                node.TableRows.Add(cells);
+                Rebuild();
+            };
+            row.Children.Add(rows);
+            row.Children.Add(add);
+            hint = AddHint(row);
+            AddUnsetButton(node, row, () =>
+            {
+                node.TableRows.Clear();
+                Rebuild();
+            });
+            Rebuild();
+        }
+
+        private StackPanel TableHeader(PluginSettingNode node)
+        {
+            var header = Horizontal(new Thickness(0, 0, 0, 4));
+            foreach (var column in node.ItemColumns)
+                header.Children.Add(new TextBlock
+                {
+                    Text = column.TitleOrName + (column.Required ? " *" : ""),
+                    Style = Res("Small"), Width = CellWidth(column), Margin = new Thickness(0, 0, 6, 0),
+                    TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
+                });
+            return header;
+        }
+
+        private FrameworkElement TableRow(PluginSettingNode node, int index, Action rebuild)
+        {
+            var host = Horizontal(new Thickness(0, 0, 0, 4));
+            for (var cell = 0; cell < node.ItemColumns.Count; cell++)
+            {
+                var column = node.ItemColumns[cell];
+                var position = cell;
+                FrameworkElement editor;
+                if (column.HasEnum)
+                {
+                    var combo = new ComboBox { Width = CellWidth(column), Margin = new Thickness(0, 0, 6, 0) };
+                    foreach (var choice in column.EnumValues)
+                        combo.Items.Add(PluginMarket.SafeText(DisplayEnum(choice), 40));
+                    combo.SelectedIndex = EnumIndex(column.EnumValues, node.TableRows[index][position]);
+                    combo.SelectionChanged += (_, _) =>
+                    {
+                        if (_building || combo.SelectedIndex < 0) return;
+                        node.Touched = true;
+                        node.Unset = false;
+                        node.TableRows[index][position] = column.EnumValues[combo.SelectedIndex].GetRawText();
+                    };
+                    editor = combo;
+                }
+                else if (column.Kind == PluginSettingKind.Boolean)
+                {
+                    var check = new CheckBox
+                    {
+                        Content = "是", Width = CellWidth(column), VerticalAlignment = VerticalAlignment.Center,
+                        Margin = new Thickness(0, 0, 6, 0), IsChecked = node.TableRows[index][position] == "true",
+                    };
+                    check.Click += (_, _) =>
+                    {
+                        if (_building) return;
+                        node.Touched = true;
+                        node.Unset = false;
+                        node.TableRows[index][position] = check.IsChecked == true ? "true" : "false";
+                    };
+                    editor = check;
+                }
+                else
+                {
+                    var box = new TextBox
+                    {
+                        Text = node.TableRows[index][position], Width = CellWidth(column),
+                        Margin = new Thickness(0, 0, 6, 0),
+                        ToolTip = column.Kind == PluginSettingKind.String ? null : "数字",
+                    };
+                    box.TextChanged += (_, _) =>
+                    {
+                        if (_building) return;
+                        node.Touched = true;
+                        node.Unset = false;
+                        node.TableRows[index][position] = box.Text;
+                    };
+                    editor = box;
+                }
+                host.Children.Add(editor);
+            }
+            if (index > 0)
+                host.Children.Add(Ghost("上移", () => { SwapRows(node.TableRows, index, index - 1); rebuild(); }));
+            if (index < node.TableRows.Count - 1)
+                host.Children.Add(Ghost("下移", () => { SwapRows(node.TableRows, index, index + 1); rebuild(); }));
+            host.Children.Add(Ghost("删除", () =>
+            {
+                node.Touched = true;
+                node.TableRows.RemoveAt(index);
+                node.Unset = node.TableRows.Count == 0;
+                rebuild();
+            }));
+            return host;
+        }
+
+                private static double CellWidth(PluginSettingNode column) => column.Kind switch
+        {
+            PluginSettingKind.Boolean => 64,
+            PluginSettingKind.Integer or PluginSettingKind.Number => 96,
+            _ when column.HasEnum => 120,
+            _ => 160,
+        };
+
+        private static string DefaultCellText(PluginSettingNode column)
+        {
+            if (column.HasEnum) return column.EnumValues.Length > 0 ? column.EnumValues[0].GetRawText() : "";
+            return column.Kind == PluginSettingKind.Boolean ? "false" : "";
+        }
+
+        private static int EnumIndex(JsonElement[] values, string raw)
+        {
+            for (var index = 0; index < values.Length; index++)
+                if (string.Equals(values[index].GetRawText(), raw, StringComparison.Ordinal)) return index;
+            return -1;
+        }
+
+        private static void SwapRows(List<string[]> rows, int left, int right)
+            => (rows[left], rows[right]) = (rows[right], rows[left]);
 
         private static void Swap(List<string> items, int left, int right)
             => (items[left], items[right]) = (items[right], items[left]);
@@ -1212,8 +1383,19 @@ namespace WhaleLauncher.Views
                 if (schema.TryGetProperty("items", out var itemSchema))
                 {
                     node.ItemKind = KindOf(Text(itemSchema, "type"));
-                    if (itemSchema.TryGetProperty("enum", out var itemChoices))
+                    if (node.ItemKind == PluginSettingKind.Object)
+                    {
+                        // 表格：一行就是 items 里的一个对象，列 = items.properties 的顺序。
+                        var requiredCells = RequiredNames(itemSchema);
+                        if (itemSchema.TryGetProperty("properties", out var cells) && cells.ValueKind == JsonValueKind.Object)
+                            foreach (var cell in cells.EnumerateObject())
+                                node.ItemColumns.Add(BuildNode(cell.Name, cell.Value, null,
+                                    requiredCells.Contains(cell.Name), depth + 2, path + "[]." + cell.Name));
+                    }
+                    else if (itemSchema.TryGetProperty("enum", out var itemChoices))
+                    {
                         node.ItemEnumValues = itemChoices.EnumerateArray().Select(item => item.Clone()).ToArray();
+                    }
                 }
             }
             InitState(node);
@@ -1229,7 +1411,12 @@ namespace WhaleLauncher.Views
             {
                 // 数组的每一项只是「一行」，值统一等到序列化时再按 items 类型转回 JSON。
                 if (node.Current is JsonArray array)
-                    foreach (var item in array) node.ArrayTexts.Add(ItemText(node, item));
+                {
+                    if (node.HasTable)
+                        foreach (var item in array) node.TableRows.Add(TableRowText(node, item));
+                    else
+                        foreach (var item in array) node.ArrayTexts.Add(ItemText(node, item));
+                }
                 return;
             }
             if (node.Current is not JsonValue value) return;
@@ -1269,15 +1456,45 @@ namespace WhaleLauncher.Views
             };
         }
 
+        /// <summary>表格一行的界面文本，按列顺序对齐；缺的列留空，由 required 在保存时判。</summary>
+        private static string[] TableRowText(PluginSettingNode node, JsonNode item)
+        {
+            var cells = new string[node.ItemColumns.Count];
+            for (var index = 0; index < node.ItemColumns.Count; index++)
+            {
+                var column = node.ItemColumns[index];
+                cells[index] = item is JsonObject row && row.TryGetPropertyValue(column.Name, out var cell)
+                    ? CellText(column, cell)
+                    : "";
+            }
+            return cells;
+        }
+
+        private static string CellText(PluginSettingNode column, JsonNode cell) => column.Kind switch
+        {
+            PluginSettingKind.Boolean => cell is JsonValue flag && flag.TryGetValue<bool>(out var state) && state ? "true" : "false",
+            PluginSettingKind.String when column.HasEnum => cell?.ToJsonString() ?? "",
+            PluginSettingKind.String => cell is JsonValue text && text.TryGetValue<string>(out var rendered) ? rendered : "",
+            _ => cell?.ToJsonString() ?? "",
+        };
+
         /// <summary>把一行文本按 items 的类型转回 JSON；失败时给出可读原因，不静默丢项。</summary>
         internal static bool TryItemValue(PluginSettingNode node, string text, out JsonNode value, out string error)
+            => TryScalarText(node.ItemKind, node.ItemEnumValues, text, out value, out error);
+
+        /// <summary>表格单元格：列是标量节点，复用同一套文本转 JSON 规则。</summary>
+        internal static bool TryCellValue(PluginSettingNode column, string text, out JsonNode value, out string error)
+            => TryScalarText(column.Kind, column.EnumValues, text, out value, out error);
+
+        private static bool TryScalarText(PluginSettingKind kind, JsonElement[] enumValues, string text,
+            out JsonNode value, out string error)
         {
             value = null;
             error = null;
             var raw = (text ?? "").Trim();
-            if (node.HasItemEnum)
+            if (enumValues.Length > 0)
             {
-                foreach (var choice in node.ItemEnumValues)
+                foreach (var choice in enumValues)
                 {
                     try
                     {
@@ -1296,7 +1513,7 @@ namespace WhaleLauncher.Views
                 error = "不是可选值";
                 return false;
             }
-            switch (node.ItemKind)
+            switch (kind)
             {
                 case PluginSettingKind.Boolean:
                     if (raw is "true" or "false")
@@ -1449,6 +1666,32 @@ namespace WhaleLauncher.Views
                 case PluginSettingKind.Array:
                 {
                     var array = new JsonArray();
+                    if (node.HasTable)
+                    {
+                        for (var index = 0; index < node.TableRows.Count; index++)
+                        {
+                            var row = new JsonObject();
+                            for (var cell = 0; cell < node.ItemColumns.Count; cell++)
+                            {
+                                var column = node.ItemColumns[cell];
+                                var text = node.TableRows[index][cell];
+                                if (text.Trim().Length == 0)
+                                {
+                                    // 可选列留空 = 这一格不写；必填列的空值交给 schema 校验报错。
+                                    if (!column.Required) continue;
+                                }
+                                if (!TryCellValue(column, text, out var cellValue, out var error))
+                                {
+                                    errors.Add(node.Path + " 第 " + (index + 1) + " 行「" + column.TitleOrName + "」：" + error);
+                                    return false;
+                                }
+                                row[column.Name] = cellValue;
+                            }
+                            array.Add(row);
+                        }
+                        value = array;
+                        return true;
+                    }
                     for (var index = 0; index < node.ArrayTexts.Count; index++)
                     {
                         if (!TryItemValue(node, node.ArrayTexts[index], out var item, out var error))
@@ -1610,9 +1853,18 @@ namespace WhaleLauncher.Views
             {
                 if (!schema.TryGetProperty("items", out var items) || items.ValueKind != JsonValueKind.Object
                     || !Supported(items, policy, depth + 1)) return false;
-                // 单列列表只收标量：带 format 的项、嵌套数组/对象会让渲染与提示两边不一致，直接回退原始编辑器。
+                var itemType = Text(items, "type");
+                if (itemType == "object")
+                {
+                    // 表格：一行是一层对象，单元格只收标量且不带 format，避免渲染和提示两边不一致。
+                    if (!items.TryGetProperty("properties", out var cells) || cells.ValueKind != JsonValueKind.Object) return false;
+                    foreach (var cell in cells.EnumerateObject())
+                        if (Text(cell.Value, "type") is not ("string" or "integer" or "number" or "boolean")
+                            || cell.Value.TryGetProperty("format", out _)) return false;
+                    return true;
+                }
                 if (items.TryGetProperty("format", out _)) return false;
-                return Text(items, "type") is "string" or "integer" or "number" or "boolean";
+                return itemType is "string" or "integer" or "number" or "boolean";
             }
             if (schema.TryGetProperty("items", out _) || schema.TryGetProperty("minItems", out _)
                 || schema.TryGetProperty("maxItems", out _)) return false;
@@ -1700,11 +1952,19 @@ namespace WhaleLauncher.Views
         internal bool HasItemEnum => ItemEnumValues.Length > 0;
         internal List<string> ArrayTexts = new();
 
+        // 表格（items 是一层对象）：列顺序来自 items.properties，每行按列存文本。
+        internal List<PluginSettingNode> ItemColumns = new();
+        internal List<string[]> TableRows = new();
+        internal bool HasTable => ItemKind == PluginSettingKind.Object && ItemColumns.Count > 0;
+
         // 控件状态：未 Touched 的字段在序列化时保持原状。
         internal bool Touched;
         internal bool Unset;
         internal string Text = "";
         internal bool? BooleanValue;
         internal int EnumIndex = -1;
+
+        /// <summary>界面标题：优先作者写的 title，没写就用字段名。</summary>
+        internal string TitleOrName => string.IsNullOrEmpty(Title) ? Name : Title;
     }
 }
