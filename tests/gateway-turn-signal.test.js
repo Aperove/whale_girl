@@ -40,6 +40,23 @@ function makeGateway({ config = DEFAULT_CONFIG, handle } = {}) {
 
 const payload = (text = '你好') => ({ chat_id: 'wxid_a', sender_id: 'u1', sender_name: '小海', chat_type: 'private', text });
 
+test('权限诊断只使用在线心跳上的有效 PID 和明确的桥接权限', () => {
+  const { gateway } = makeGateway();
+  const status = () => gateway.status().bridge;
+  gateway.heartbeat({ account_ok: true, wechat_pid: 1234, bridge_elevated: false });
+  assert.equal(status().wechatPid, 1234);
+  assert.equal(status().bridgeElevated, false);
+
+  gateway.heartbeat({ account_ok: false, wechat_pid: 1234, bridge_elevated: 'true' });
+  assert.equal(status().wechatPid, null);
+  assert.equal(status().bridgeElevated, null);
+
+  gateway.heartbeat({ account_ok: true, wechat_pid: 1234, bridge_elevated: true });
+  gateway.bridge.lastSeen = 0;
+  assert.equal(status().wechatPid, null);
+  assert.equal(status().bridgeElevated, null);
+});
+
 function withTurn(config, turnTimeoutMs) {
   const next = structuredClone(config);
   if (turnTimeoutMs === undefined) delete next.chat.turnTimeoutMs;

@@ -120,6 +120,13 @@ namespace WhaleLauncher.Views
         // ── 自检 ────────────────────────────────────────────────
         private async Task CheckAsync(Snapshot s)
         {
+            var launcherElevated = IsAdmin();
+            var boundWechatPid = s.BrOnline && s.BrAccountOk ? s.BrWechatPid : 0;
+            var wechatElevated = await Task.Run(() => WechatPermission.ReadWechatElevation(boundWechatPid));
+            var (permissionOk, permissionDetail) = WechatPermission.Describe(
+                launcherElevated, s.BrOnline ? s.BrElevated : launcherElevated, wechatElevated);
+            if (!s.BrOnline) permissionDetail += "（按启动器权限预检）";
+
             CheckHost.Children.Clear();
             var data = _sup.DataDir;
 
@@ -135,9 +142,7 @@ namespace WhaleLauncher.Views
             try { if (Directory.Exists(sp)) pkgCount = Directory.GetDirectories(sp).Length; } catch { }
             AddCheck("Python 依赖", pkgCount >= 20, pkgCount + " 个包已预装");
 
-            AddCheck("Windows 运行权限", null, IsAdmin()
-                ? "管理员权限运行 · 手机控制台需用普通权限启动鲸鲸"
-                : "普通权限（默认） · 若微信以管理员权限运行，桥接可能无法操作微信");
+            AddCheck("微信桥接权限", permissionOk, permissionDetail);
 
             AddCheck("UIA 可用", s.BrUia, s.BrUia ? "能读到微信窗口树" : "读不到：微信可能最小化，或桥接没起");
             // 微信窗口现场：缩托盘 / 被自更新回收 / 双开钉错号，是「能心跳但发不出去」的头号原因

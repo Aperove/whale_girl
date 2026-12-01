@@ -340,12 +340,12 @@ test('诊断页内置 UIA 自检与数据维护，不用再开 bat', () => {
   assert.match(tool, /--json/, 'memory-tool list 要支持 --json');
 });
 
-test('诊断页将 Windows 运行权限显示为信息，独立检查微信 UIA', () => {
+test('诊断页检查微信和桥接的权限，独立检查微信 UIA', () => {
   const code = readLauncher('Views/DiagPage.xaml.cs');
   assert.doesNotMatch(code, /AddCheck\("管理员权限", admin/);
-  assert.match(code, /AddCheck\("Windows 运行权限", null, IsAdmin\(\)/);
-  assert.match(code, /普通权限（默认）/);
-  assert.match(code, /管理员权限运行 · 手机控制台需用普通权限启动鲸鲸/);
+  assert.match(code, /AddCheck\("微信桥接权限", permissionOk, permissionDetail\)/);
+  assert.match(code, /WechatPermission\.ReadWechatElevation\(boundWechatPid\)/);
+  assert.match(code, /s\.BrOnline \? s\.BrElevated : launcherElevated/);
   assert.match(code, /null => \("ℹ", "Muted"\)/);
   assert.match(code, /AddCheck\("UIA 可用", s\.BrUia,/);
 });
