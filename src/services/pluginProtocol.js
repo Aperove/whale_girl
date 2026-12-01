@@ -5,6 +5,9 @@ const decoder = new TextDecoder('utf-8', { fatal: true });
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const own = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
 const fail = message => Object.assign(new Error(message), { code: 'invalid_plugin_manifest' });
+const agentPolicy = registry.agentTools;
+const agentKey = new RegExp(agentPolicy.keyPattern);
+const agentArgKey = /^[a-zA-Z][a-zA-Z0-9_]{0,31}$/;
 
 // 需要聊天数据授权的 provider 由注册表派生：凡是声明了 dataAccess 的 chat.* 能力，
 // 3 级启用时都要走「聊天访问」确认；以后加新 provider 不用再改这里。
@@ -44,7 +47,8 @@ function parseStrict(raw) {
         keys.add(key);
         whitespace();
         if (text[cursor++] !== ':') throw fail('manifest_json_invalid');
-        result[key] = value();
+        // JSON keys are data, including __proto__; assignment would invoke the prototype setter.
+        Object.defineProperty(result, key, { value: value(), enumerable: true, writable: true, configurable: true });
         whitespace();
         const delimiter = text[cursor++];
         if (delimiter === '}') return result;
@@ -99,6 +103,42 @@ function validateProviderInterval(rule, descriptor) {
   const value = descriptor.intervalSeconds;
   const range = rule.intervalSeconds;
   return range ? Number.isInteger(value) && value >= range.min && value <= range.max : value === undefined;
+}
+
+function validateAgentToolManifest(manifest) {
+  const declared = isObject(manifest.provides) && own(manifest.provides, agentPolicy.capability);
+  if (!declared && !own(manifest, 'agentTools')) return;
+  const bad = () => fail('manifest_agent_tools_invalid');
+  const tools = manifest.agentTools;
+  const provider = manifest.provides?.[agentPolicy.capability];
+  if (!declared || !own(manifest, 'agentTools') || !isObject(tools)
+    || manifest.level !== agentPolicy.level || manifest.runtime !== 'wasm-restricted'
+    || manifest.compat !== undefined || manifest.dataAccess !== undefined
+    || !Array.isArray(manifest.calls) || manifest.calls.length !== 0
+    || provider?.mode !== 'tool' || provider.scope !== 'agent') throw bad();
+  const rows = Object.entries(tools);
+  if (!rows.length || rows.length > agentPolicy.maxPerPlugin) throw bad();
+  for (const [key, tool] of rows) {
+    if (!agentKey.test(key) || !isObject(tool) || Object.keys(tool).length !== 2
+      || !own(tool, 'description') || !own(tool, 'parameters')
+      || typeof tool.description !== 'string' || !tool.description.trim()
+      || Buffer.byteLength(tool.description) > agentPolicy.maxDescriptionBytes || annotationError('description', tool.description)) throw bad();
+    const schema = tool.parameters;
+    if (!isObject(schema) || Object.keys(schema).some(name => !['type', 'properties', 'required', 'additionalProperties'].includes(name))
+      || schema.type !== 'object' || schema.additionalProperties !== false || !isObject(schema.properties)
+      || Object.keys(schema.properties).length > agentPolicy.maxProperties
+      || Buffer.byteLength(JSON.stringify(schema)) > agentPolicy.maxParametersBytes) throw bad();
+    for (const [name, property] of Object.entries(schema.properties)) {
+      if (!agentArgKey.test(name) || ['constructor', 'prototype'].includes(name) || !isObject(property)
+        || !['string', 'integer', 'number', 'boolean'].includes(property.type)
+        || Object.keys(property).some(field => !['type', 'enum', 'minLength', 'maxLength', 'minimum', 'maximum'].includes(field))
+        || property.type === 'string' && (!Number.isInteger(property.maxLength) || property.maxLength > agentPolicy.maxStringLength)
+        || property.minimum > property.maximum || property.minLength > property.maxLength
+        || property.enum !== undefined && (!Array.isArray(property.enum) || property.enum.length > 8
+          || property.enum.some(value => !validateSchemaValue(value, property)))) throw bad();
+    }
+    try { validateSettingsSchema(schema); } catch { throw bad(); }
+  }
 }
 
 function validateManifestShape(manifest) {
@@ -166,6 +206,7 @@ function validateManifestShape(manifest) {
       || manifest.dataAccess.some(name => !allowedData.includes(name))
       || !declaresChatData(manifest.provides)) throw fail('manifest_data_access_invalid');
   }
+  validateAgentToolManifest(manifest);
   if (manifest.settingsSchema !== undefined) validateSettingsSchema(manifest.settingsSchema);
   if (manifest.executionTimeoutMs !== undefined && (!Number.isInteger(manifest.executionTimeoutMs)
     || manifest.executionTimeoutMs < registry.limits.minExecutionTimeoutMs || manifest.executionTimeoutMs > registry.limits.maxExecutionTimeoutMs)) {
@@ -278,4 +319,5 @@ function validateManifest(raw, { appVersion, appEpoch = 1, entryBytes } = {}) {
   return manifest;
 }
 
-module.exports = { registry, parseStrict, validateManifest, validateProviderInterval, validateSettings, validateSettingsSchema, validateSchemaValue, compareVersion, annotationError, CHAT_DATA_PROVIDERS, declaresChatData };
+module.exports = { registry, parseStrict, validateManifest, validateProviderInterval, validateAgentToolManifest, validateSettings,
+  validateSettingsSchema, validateSchemaValue, compareVersion, annotationError, CHAT_DATA_PROVIDERS, declaresChatData };

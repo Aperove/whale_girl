@@ -29,7 +29,8 @@
       "runtime": "wasm-restricted",
       "entry": "plugin.wasm",
       "providers": [
-        "tool.run@1"
+        "tool.run@1",
+        "agent.tool@1"
       ],
       "calls": [],
       "maxEntryBytes": 524288
@@ -152,6 +153,7 @@
       "calls",
       "dataAccess",
       "settingsSchema",
+      "agentTools",
       "executionTimeoutMs",
       "compat"
     ],
@@ -199,6 +201,20 @@
     "minExecutionTimeoutMs": 100,
     "maxExecutionTimeoutMs": 120000
   },
+  "agentTools": {
+    "capability": "agent.tool@1",
+    "level": 2,
+    "keyPattern": "^[a-z][a-z0-9]{0,7}$",
+    "maxPerPlugin": 4,
+    "maxListed": 16,
+    "maxDescriptionBytes": 480,
+    "maxParametersBytes": 2048,
+    "maxProperties": 8,
+    "maxStringLength": 512,
+    "maxArgsBytes": 4096,
+    "maxOutputBytes": 4096,
+    "maxTimeoutMs": 3000
+  },
   "providers": {
     "tool.run@1": {
       "modes": [
@@ -210,6 +226,13 @@
       "inputSchema": "json",
       "outputSchema": "json",
       "sideEffect": "manual"
+    },
+    "agent.tool@1": {
+      "modes": ["tool"],
+      "scopes": ["agent"],
+      "inputSchema": "agent.tool.input@1",
+      "outputSchema": "agent.tool.output@1",
+      "sideEffect": "none"
     },
     "chat.generate@1": {
       "modes": [
@@ -757,6 +780,23 @@
     }
   },
   "schemas": {
+    "agent.tool.input@1": {
+      "type": "object",
+      "required": ["tool", "args"],
+      "additionalProperties": false,
+      "properties": {
+        "tool": { "type": "string", "maxLength": 8 },
+        "args": { "type": "object" }
+      }
+    },
+    "agent.tool.output@1": {
+      "type": "object",
+      "required": ["text"],
+      "additionalProperties": false,
+      "properties": {
+        "text": { "type": "string" }
+      }
+    },
     "json": {
       "type": "json"
     },

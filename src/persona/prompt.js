@@ -653,6 +653,12 @@ function slangTerms(config) {
   return text.split('；').map((s) => s.split('｜')[0].trim()).filter(Boolean);
 }
 
+function lookupSlang(config, term) {
+  const prefix = term.trim() + '｜';
+  const item = loadSlang(config).split('；').find(line => line.startsWith(prefix));
+  return item ? { found: true, meaning: item.slice(prefix.length, prefix.length + 500) } : { found: false };
+}
+
 module.exports = {
   abbrevReply,
   MASTER_ROAST_LINES,
@@ -668,4 +674,5 @@ module.exports = {
   buildPromptParts,
   buildSystem,
   slangTerms,
+  lookupSlang,
 };

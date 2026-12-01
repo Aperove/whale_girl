@@ -23,6 +23,9 @@ const features = require('../infra/features');
 const { matchMaster, isVerifiedOwner } = require('../core/master');
 const links = require('../adapters/links');
 const searchService = require('../services/search');
+const chatAgentTools = require('./chatAgentTools');
+const { runAgentLoop } = require('./agentLoop');
+const agentDecisions = new WeakSet();
 const { LlmError } = require('../llm/client');
 const { describeError } = require('../infra/errors');
 const { tagId, tagName, textMeta, urlHost } = require('../infra/privacy');
@@ -1245,7 +1248,8 @@ class Bot {
     const linkTask = !nativeRead && linkUrls.length ? this.readLink(linkUrls[0], key) : Promise.resolve('');
     // 所有模型都先经过搜索 Agent。原生模型只使用 Agent 返回的本地时间/城市、
     // 天气或热榜证据；普通网页问题仍交给模型原生搜索。
-    const shouldSearch = true;
+    const useAgent = !linkUrls.length && chatAgentTools.eligible(this);
+    const shouldSearch = !useAgent;
     // 搜索结果在 if 之后还要用（webText / 状态 / 原因），所以声明必须在外面
     let searchResult = null;
     if (shouldSearch) {
@@ -1299,7 +1303,9 @@ class Bot {
     const modelInfo = this.modelContext();
     const trimScale = this.calibrationEngine().trimScale(modelInfo);
     const mem = this.loadMemoryContext({ key, msg, clean, displayName, isGroup, mentionedNames, nowMs, tokenScale: trimScale });
-    return buildPromptDecision(this, { msg, key, clean, atMe, isGroup, mentionedNames, voiceRequested, now, nowMs, session, profile, displayName, appended, triggerResult, linkText, isMaster, state, mem, relationsOn, modelInfo, trimScale });
+    const decision = await buildPromptDecision(this, { msg, key, clean, atMe, isGroup, mentionedNames, voiceRequested, now, nowMs, session, profile, displayName, appended, triggerResult, linkText, isMaster, state, mem, relationsOn, modelInfo, trimScale });
+    if (useAgent && decision.action === 'reply') agentDecisions.add(decision);
+    return decision;
   }
 
   computeTrigger(args) {
@@ -1518,6 +1524,19 @@ class Bot {
    * 流式生成回复文本片段（含演示模式）。
    */
   async completeChat(decision, { signal, system = decision.system, turns = decision.turns, accept = () => true } = {}) {
+    // 同一回复的复读重写、半窗或供应商重试不重新执行工具。
+    if (agentDecisions.delete(decision) && chatAgentTools.eligible(this)) {
+      let used = false;
+      const tools = chatAgentTools.catalog(this, name => {
+        used = true;
+        this.logger?.info?.('[agent] stage=call tool=' + name);
+      });
+      const answer = await runAgentLoop({ llm: this.llm, system, turns, tools, signal });
+      this.logger?.info?.('[agent] stage=final usedTools=' + used);
+      // 第三方工具的描述本身也会进入模型输入，不能用描述诱导未授权的微信动作。
+      const text = used || tools.some(tool => tool.name.startsWith('plugin_')) ? this.sanitizePluginReplyText(answer) : answer;
+      return accept(text) ? text : null;
+    }
     const metadata = {};
     const text = await this.llm.complete({ system, turns, signal, purpose: 'chat', ...this.chatModelOptions(decision, metadata) });
     if (!accept(text)) return null;
@@ -1573,6 +1592,12 @@ class Bot {
     let sent = false;
     // 本轮从哪个 usage 水位开始：流式重试会再调一次模型，结束时按水位累加
     const usageMark = Number(this.llm && this.llm.usageSeq) || 0;
+    if (agentDecisions.has(decision)) {
+      const text = await this.completeChat(decision, { signal });
+      this.recordUsage(decision, this.usageSince(usageMark));
+      if (!signal?.aborted) yield text;
+      return;
+    }
     // 流式请求可能还没吐字就报 context_length；此时可以安全地换半窗重试。
     // 已经吐过字就不能重试，否则用户会看到两段拼接的回复。
     while (true) {
@@ -1801,12 +1826,12 @@ class Bot {
    * 普通对话的搜索阶段。宿主内置实现同时作为 chat.search@1 的 builtin：
    * 没有插件声明该能力时直接调用，避免每条普通消息都排进插件的按会话队列。
    */
-  async searchForChat(input) {
+  async searchForChat(input, { route, signal } = {}) {
     const message = input.message;
-    const key = this.sessionKey(message);
     const result = await searchService.search({
       text: message.text,
-      history: () => this.recentHeard({ msg: message, key }).filter(line => line !== message.text),
+      selectedRoute: route, signal,
+      history: () => this.recentHeard({ msg: message, key: this.sessionKey(message) }).filter(line => line !== message.text),
       llm: this.llm, config: this.config.websearch || {}, dataDir: this.config.paths?.dataDir || 'data',
       now: this.now(), timeZone: time.resolveTimeZone(this.config),
       trace: (stage, data) => this.logger?.info('[search] stage=' + stage + ' ' + JSON.stringify(data)),
