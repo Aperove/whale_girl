@@ -6,8 +6,8 @@
  * 两道门：
  *   1. 源码契约（便宜、CI 必跑）：细条挂在 StatusPage 第 6 行、默认收起、两个交互都在，
  *      左栏有常驻入口，链接指向公开仓库而不是开发镜像；判定阈值和持久化方式不能偷偷改。
- *   2. C# 行为（有 dotnet 才跑，沙箱里跳过）：把 launcher/StarPrompt.cs 编进
- *      tests/launcher/StarPromptChecks 跑一遍假时间边界。
+ *   2. 行为回归：C# 工程 tests/launcher/StarPromptChecks 编译 launcher/StarPrompt.cs 跑假时间边界，
+ *      登记在 scripts/test-tasks.json 里（和 Checks、PageSectionChecks 一样按任务在 Windows 上跑）。
  *
  * 为什么关心这些：这条东西是「求 Star」，用户一旦被烦到就会永久忽略。
  * 所以「新装不问、只有全绿满 3 天且收到过消息才问、× 了永不再问」是契约，不是实现细节。
@@ -16,7 +16,6 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
 
 const ROOT = path.resolve(__dirname, '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/^\uFEFF/, '');
@@ -81,20 +80,14 @@ test('细条不是可配置区块：不能被页面外观配置藏掉', () => {
   assert.doesNotMatch(bindings, /StarStrip/, '细条不该绑到页面区块（否则改外观会把它藏掉）');
 });
 
-test('C# 行为：新装不问 / 满 3 天问 / × 了永不再问', (t) => {
-  const project = path.join(ROOT, 'tests', 'launcher', 'StarPromptChecks', 'StarPromptChecks.csproj');
-  assert.ok(fs.existsSync(project), '缺少 StarPromptChecks 工程');
-
-  const result = spawnSync('dotnet', ['run', '--project', project, '-c', 'Debug', '--nologo'], {
-    encoding: 'utf8',
-    timeout: 300000,
-    env: { ...process.env, DOTNET_NOLOGO: '1', DOTNET_CLI_TELEMETRY_OPTOUT: '1' },
-  });
-  if (result.error && (result.error.code === 'EPERM' || result.error.code === 'ENOENT')) {
-    t.skip('沙箱禁止子进程或缺少 dotnet；CI 会真跑');
-    return;
-  }
-  if (result.error) throw result.error;
-  assert.equal(result.status, 0, `${result.stdout || ''}\n${result.stderr || ''}`);
-  assert.match(result.stdout || '', /ALL OK/);
+test('C# 行为回归登记在统一测试清单里，不会变成没人跑的孤儿工程', () => {
+  const plan = JSON.parse(read('scripts/test-tasks.json'));
+  const task = plan.tasks.find((item) => item.id === 'launcher-star-prompt-checks');
+  assert.ok(task, 'scripts/test-tasks.json 缺少 launcher-star-prompt-checks 任务');
+  assert.deepEqual(task.projects, ['tests/launcher/StarPromptChecks/StarPromptChecks.csproj']);
+  assert.ok(task.commands[0].includes('tests/launcher/StarPromptChecks/StarPromptChecks.csproj'));
+  assert.equal(task.platform, 'win32', '启动器回归只在 Windows 上跑');
+  assert.ok(fs.existsSync(path.join(ROOT, 'tests/launcher/StarPromptChecks/Program.cs')), '缺少 C# 回归源码');
+  // 和 Checks / PageSectionChecks 一样不进 CI 主链路，发布前按任务跑（node scripts/test-tasks.js --task ...）
+  assert.equal(task.ci, false);
 });
