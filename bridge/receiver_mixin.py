@@ -308,70 +308,96 @@ class ReceiverMixin:
             if not user or lid is None:
                 G.log('图片识别跳过：消息缺会话或消息 id')
                 return ''
-            # WeChat Auto 已能定位微信预览时，没必要先读磁盘、等待落盘或查找密钥。
-            take_preview = getattr(self, 'image_ui_fallback', None)
-            raw = take_preview(msg) if callable(take_preview) else b''
-            preview_failure = msg.pop('_media_fail', None)
+            prefer_cache = G.IMAGE_FETCH_MODE == 'clear'
+            max_bytes = 8 * 1024 * 1024
+            preview_failure = None
+            cache_failure = None
+            cache_read_error = None
+            key_missing = False
             path = None
-            if raw:
-                G.log('图片来源：WeChat Auto 微信预览')
-            else:
-                G.log('微信预览未取到图，尝试读取本地图片缓存')
-                key_missing = False
-                for _attempt in range(4):
-                    for _tier in ('full', 'best'):
-                        # 缩略图往往先落盘，给清晰档留一点时间。
-                        if _tier == 'best' and _attempt < 3 and not key_missing:
-                            break
-                        try:
-                            path = self._get_media().download_image(user, int(lid), tier=_tier, shard=shard)
-                        except Exception as _e:
-                            G.log('图片下载失败（tier=%s）：%r' % (_tier, _e))
-                            path = None
-                            # 密钥缺失时，缓存等待无法解决问题。
-                            if '密钥' in str(_e):
-                                key_missing = True
-                        if path:
-                            G.log('图片档位：%s → %d KB' % (_tier, G.os.path.getsize(path) // 1024))
-                            _origin = image_dir_note(getattr(self, 'db', None), path)
-                            if _origin and _origin != '当前账号目录':
-                                G.log('图片来源：%s' % _origin)
-                            break
-                    if path or key_missing:
-                        break
-                    if _attempt < 3:
-                        G.log('图片缓存尚未就绪，等待重试（%d/3）' % (_attempt + 1))
-                        G.time.sleep((0.5, 1.0, 2.0)[_attempt])
-                if not path:
-                    if key_missing:
-                        G.log('图片密钥取不到，跳过缓存重试')
-                    G.log('图片读取失败：请确认接收端微信已下载图片（消息id=%s，分片=%s）' % (lid, shard))
+
+            def read_preview():
+                nonlocal preview_failure
+                capture = getattr(self, 'image_ui_fallback', None)
+                data = capture(msg) if callable(capture) else b''
+                preview_failure = msg.pop('_media_fail', None)
+                if data:
+                    G.log('图片来源：WeChat Auto 微信预览')
+                return data
+
+            def read_cache(tier):
+                nonlocal cache_failure, cache_read_error, key_missing, path
+                try:
+                    media = self._get_media()
+                    candidate = media.download_image(user, int(lid), tier=tier, shard=shard)
+                except Exception as exc:
+                    G.log('图片下载失败（tier=%s）：%r' % (tier, exc))
+                    key_missing = key_missing or '密钥' in str(exc)
+                    return b''
+                if not candidate:
+                    return b''
+                try:
+                    with open(candidate, 'rb') as stream:
+                        data = stream.read(max_bytes + 1)
+                except OSError as exc:
+                    cache_read_error = type(exc).__name__
+                    G.log('图片缓存暂不可读（tier=%s，%s）' % (tier, cache_read_error))
+                    return b''
+                if len(data) > max_bytes:
+                    cache_failure = '本地图片超过 8 MB'
+                    return b''
+                if data[:4] == b'wxgf':
                     try:
-                        _key_note = image_key_note(getattr(self, 'db', None), self._get_media())
-                    except Exception:
-                        _key_note = '密钥状态未知'
-                    G.log_throttled('img-keys:' + _key_note,
-                                    '图片密钥状态：%s；消息id=%s' % (_key_note, lid))
-                    msg['_media_fail'] = '本地缓存未取到图，' + (preview_failure or '微信预览也未取到图')
-                    return ''
-                with open(path, 'rb') as f:
-                    raw = f.read()
-            if len(raw) > 8 * 1024 * 1024:
+                        data = media._wxgf_to_jpg(data)
+                    except Exception as exc:
+                        data = b''
+                        G.log('wxgf 转码异常：', repr(exc))
+                    if not data:
+                        G.log('这张图是 wxgf/HEVC，本机 ffmpeg 没能转出来（请检查桥接启动时的 ffmpeg 状态）')
+                        cache_failure = 'wxgf 转码失败'
+                        return b''
+                if data:
+                    path = candidate
+                    G.log('图片档位：%s → %d KB' % (tier, len(data) // 1024))
+                    origin = image_dir_note(getattr(self, 'db', None), path)
+                    if origin and origin != '当前账号目录':
+                        G.log('图片来源：%s' % origin)
+                return data
+
+            raw = b'' if prefer_cache else read_preview()
+            if not raw:
+                G.log('清晰优先，先读取本地图片缓存' if prefer_cache
+                      else '微信预览未取到图，尝试读取本地图片缓存')
+                for attempt, pause in enumerate((0.5, 1.0, 2.0, 0), 1):
+                    raw = read_cache('full')
+                    if raw or key_missing or cache_failure or not pause:
+                        break
+                    G.log('图片缓存尚未就绪，等待重试（%d/3）' % attempt)
+                    G.time.sleep(pause)
+                if not raw and prefer_cache:
+                    raw = read_preview()
+                if not raw and not cache_failure:
+                    raw = read_cache('best')
+                elif not raw and prefer_cache:
+                    # 清晰档已读过且不可用，直接尝试缩略图，避免再碰同一份文件。
+                    raw = read_cache('thumb')
+            if not raw:
+                if key_missing:
+                    G.log('图片密钥取不到，跳过缓存重试')
+                G.log('图片读取失败：请确认接收端微信已下载图片（消息id=%s，分片=%s）' % (lid, shard))
+                try:
+                    key_note = image_key_note(getattr(self, 'db', None), self._get_media())
+                except Exception:
+                    key_note = '密钥状态未知'
+                G.log_throttled('img-keys:' + key_note,
+                                '图片密钥状态：%s；消息id=%s' % (key_note, lid))
+                msg['_media_fail'] = cache_read_error or (
+                    (cache_failure or '本地缓存未取到图') + '，' + (preview_failure or '微信预览也未取到图'))
+                return ''
+            if len(raw) > max_bytes:
                 G.log('图片太大，跳过')
                 return ''
-            if raw[:4] == b'wxgf':
-                try:
-                    conv = self._get_media()._wxgf_to_jpg(raw)
-                except Exception as _e:
-                    conv = None
-                    G.log('wxgf 转码异常：', repr(_e))
-                if not conv:
-                    G.log('这张图是 wxgf/HEVC，本机 ffmpeg 没能转出来（请检查桥接启动时的 ffmpeg 状态）')
-                    msg['_media_fail'] = 'wxgf 转码失败，' + (preview_failure or '微信预览未取到图')
-                    return ''
-                raw = conv
-                ext = '.jpg'
-            elif raw[:8] == b'\x89PNG\r\n\x1a\n':
+            if raw[:8] == b'\x89PNG\r\n\x1a\n':
                 ext = '.png'
             elif raw[:3] == b'\xff\xd8\xff':
                 ext = '.jpg'

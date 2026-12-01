@@ -110,8 +110,19 @@
                            Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,6,0,0" />
                 <TextBlock x:Name="ForegroundLockHint" Text="朋友圈已开启，微信强制前台发送。"
                            Style="{StaticResource Small}" Margin="0,6,0,0" Visibility="Collapsed" />
+                <WrapPanel Margin="0,8,0,0">
+                    <TextBlock Text="图片取图方式" Style="{StaticResource Label}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <ComboBox x:Name="CmbImageFetch" Width="210" FontSize="{DynamicResource FontSizeControl}"
+                              VerticalAlignment="Center" AutomationProperties.Name="图片取图方式"
+                              IsEnabled="False" SelectedValuePath="Tag" SelectionChanged="OnImageFetchChanged">
+                        <ComboBoxItem Content="微信预览优先（默认）" Tag="preview" />
+                        <ComboBoxItem Content="清晰优先（本地缓存）" Tag="clear" />
+                    </ComboBox>
+                </WrapPanel>
+                <TextBlock Text="预览优先会在微信已处于前台时尝试取图。清晰优先会先取本地原图或清晰缓存，适合长截图和小字。"
+                           Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,6,0,0" />
                 <TextBlock x:Name="SwitchHint" Style="{StaticResource Small}" Margin="0,6,0,0"
-                           Text="文字发送方式改了会立刻写回配置。" />
+                           Text="更改后自动保存。" />
 
                 <WrapPanel Margin="0,8,0,0">
                     <TextBlock Text="拍一拍" Style="{StaticResource Label}" VerticalAlignment="Center" Margin="0,0,10,0" />

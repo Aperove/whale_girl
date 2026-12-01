@@ -463,6 +463,8 @@ namespace WhaleLauncher.Views
 
                 var momentsForeground = JsonRead.Bool(JsonRead.Prop(cfg, "moments"), "publishFeatureEnabled");
                 ChkGuard.IsChecked = JsonRead.Bool(wx, "accountGuard");
+                CmbImageFetch.SelectedValue = JsonRead.Str(wx, "imageFetchMode") == "clear" ? "clear" : "preview";
+                CmbImageFetch.IsEnabled = true;
 
                 var enabled = true;
                 var fallback = true;
@@ -519,12 +521,13 @@ namespace WhaleLauncher.Views
             return true;
         }
 
-        private async Task PatchAsync(IDictionary<string, object> patch)
+        private async Task<bool> PatchAsync(IDictionary<string, object> patch)
         {
             var res = await _saver.SaveAsync(() => patch);
             SwitchHint.Text = res.Ok
                 ? "已保存，桥接会在几秒内用上新配置。"
                 : "保存失败：" + Api.Message(res);
+            return res.Ok;
         }
 
         private async void OnToggleGuard(object sender, RoutedEventArgs e)
@@ -604,6 +607,24 @@ namespace WhaleLauncher.Views
                     }
                 }
             });
+        }
+
+        private async void OnImageFetchChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_loading || !CmbImageFetch.IsEnabled || CmbImageFetch.SelectedValue is not string mode) return;
+            CmbImageFetch.IsEnabled = false;
+            try
+            {
+                var saved = await PatchAsync(new Dictionary<string, object>
+                {
+                    ["wechat"] = new Dictionary<string, object> { ["imageFetchMode"] = mode }
+                });
+                if (!saved && e.RemovedItems.Count > 0) CmbImageFetch.SelectedItem = e.RemovedItems[0];
+            }
+            finally
+            {
+                CmbImageFetch.IsEnabled = true;
+            }
         }
 
         // ── 账号与发送（原「设置 → 微信 · 账号与发送」，归位到本页）────

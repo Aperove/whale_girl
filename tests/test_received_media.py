@@ -141,6 +141,54 @@ class ReceivedMediaTests(unittest.TestCase):
         self.assertNotIn('_media_fail', msg)
         self.assertEqual(sleeps, [])
 
+    def test_clear_mode_uses_full_size_cache_without_opening_wechat(self):
+        full = self.root / 'clear.png'
+        Image.new('RGB', (1200, 900), 'blue').save(full)
+        download = Mock(return_value=str(full))
+        env, post, sleeps = self.env(download)
+        env['IMAGE_FETCH_MODE'] = 'clear'
+        preview = Mock()
+        env['image_ui_fallback'] = preview
+        msg = {'username': 'peer', 'local_id': 4, 'shard': 'shard2'}
+        self.assertEqual(nested('describe_image', env)(msg), '蓝色图片')
+        download.assert_called_once_with('peer', 4, tier='full', shard='shard2')
+        preview.assert_not_called()
+        payload = base64.b64decode(post.call_args.kwargs['json']['image'])
+        with Image.open(io.BytesIO(payload)) as decoded:
+            self.assertEqual(decoded.size, (1200, 900))
+        self.assertEqual(sleeps, [])
+
+    def test_clear_mode_uses_preview_before_small_cached_thumbnail(self):
+        order = []
+
+        def download(_user, _local_id, *, tier, shard):
+            order.append(tier)
+            return str(self.image) if tier == 'best' else None
+
+        def preview(_msg):
+            order.append('preview')
+            return self.image.read_bytes()
+
+        env, post, sleeps = self.env(download)
+        env['IMAGE_FETCH_MODE'] = 'clear'
+        env['image_ui_fallback'] = preview
+        self.assertEqual(nested('describe_image', env)({'username': 'peer', 'local_id': 4}), '蓝色图片')
+        self.assertEqual(order, ['full', 'full', 'full', 'full', 'preview'])
+        self.assertEqual(sleeps, [0.5, 1, 2])
+        post.assert_called_once()
+
+    def test_clear_mode_falls_back_to_available_cache_after_preview(self):
+        events = Mock()
+        events.download.side_effect = lambda *args, tier, **kwargs: str(self.image) if tier == 'best' else None
+        events.preview.return_value = b''
+        env, post, _sleeps = self.env(events.download)
+        env['IMAGE_FETCH_MODE'] = 'clear'
+        env['image_ui_fallback'] = events.preview
+        self.assertEqual(nested('describe_image', env)({'username': 'peer', 'local_id': 4}), '蓝色图片')
+        self.assertEqual([event[0] for event in events.mock_calls], ['download'] * 4 + ['preview', 'download'])
+        self.assertEqual(events.download.call_args.kwargs['tier'], 'best')
+        post.assert_called_once()
+
     def test_unconvertible_cached_image_does_not_open_preview_again(self):
         self.image.write_bytes(b'wxgf fixture')
         download = Mock(return_value=str(self.image))

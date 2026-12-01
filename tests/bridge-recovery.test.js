@@ -107,7 +107,7 @@ test('图片识别不会把整个会话卡死：密钥扫描和识别都有时�
  * 先尝试微信预览，再读本地缓存。缓存取不到时要能诊断是否缺密钥，
  * 并记录预览失败原因和缓存的账号归属。
  */
-test('优先读取微信预览，其次尝试解密本地缓存，两条路径都有诊断', () => {
+test('按取图方式读取微信预览和本地缓存，两条路径都有诊断', () => {
   assert.match(bridge, /def image_key_note/, '要记录 cfgDword 能不能离线派生');
   assert.match(bridge, /def image_dir_note/, '要记录图来自当前账号目录还是别处');
   assert.match(bridge, /图片密钥状态：%s；消息id=/, '失败日志要带密钥状态和消息 id');
@@ -120,7 +120,7 @@ test('优先读取微信预览，其次尝试解密本地缓存，两条路径�
   assert.match(bridge, /图片预览兜底未取到图 reason=/, '预览失败要写清卡在哪一步');
   const fn = bridge.slice(bridge.indexOf('def describe_image'));
   const body = fn.slice(0, fn.indexOf('\n    def ', 10));
-  assert.match(body, /image_ui_fallback[\s\S]+download_image\(/, '尝试微信预览后才能读本地缓存');
+  assert.match(body, /raw = b'' if prefer_cache else read_preview\(\)/, '预览模式直接尝试微信预览');
   assert.ok(body.indexOf('image_dir_note') > 0, '取到图时要记录来源目录');
 });
 

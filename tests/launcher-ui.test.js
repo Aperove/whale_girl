@@ -392,6 +392,16 @@ test('时间输入统一走 TimeField：日记用 Clock，搭话用 Ranges，设
   assert.ok(settings.includes('Path = "env.timezone"'), '设置页缺少全局时区');
 });
 
+test('微信桥接页可选择图片取图方式并自动保存', () => {
+  const xaml = readLauncher('Views/BridgePage.xaml');
+  const code = readLauncher('Views/BridgePage.xaml.cs');
+  assert.match(xaml, /SelectionChanged="OnImageFetchChanged"/);
+  assert.match(xaml, /微信预览优先（默认）" Tag="preview"/);
+  assert.match(xaml, /清晰优先（本地缓存）" Tag="clear"/);
+  assert.match(code, /\["imageFetchMode"\] = mode/);
+  assert.match(code, /JsonRead\.Str\(wx, "imageFetchMode"\) == "clear" \? "clear" : "preview"/);
+});
+
 test('表情包前台发送提示与文字发送模式分别标明', () => {
   const stickers = readLauncher('Views/StickerPage.xaml');
   const bridge = readLauncher('Views/BridgePage.xaml');

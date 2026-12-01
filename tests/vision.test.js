@@ -30,9 +30,8 @@ test('视觉模型的输出上限给满（智谱上限 1024，不能再被截断
   assert.ok(Number(cap[1]) <= 1000, '提示词上限别超过 1000 字：' + cap[1]);
 });
 
-test('桥接优先拿完整图，不拿缩略图', () => {
-  assert.match(bridgeSrc, /for _tier in \(['"]full['"], ['"]best['"]\)/, '要按 full → best 顺序取图');
-  assert.match(bridgeSrc, /tier=_tier/);
+test('桥接读取本地缓存时优先尝试清晰档，再回退到较小缓存', () => {
+  assert.match(bridgeSrc, /read_cache\('full'\)[\s\S]+read_cache\('best'\)/);
   assert.match(bridgeSrc, /图片档位/, '要记日志，方便排查');
 });
 
