@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using WhaleLauncher;
+using WhaleLauncher.Views;
 
 void Check(bool value, string name) { if (!value) throw new Exception(name); }
 void Reject(Action action, string name)
@@ -540,6 +541,121 @@ try
     var sig = Convert.ToBase64String(key.SignData(catalog, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence));
     Check(!PluginMarket.MarketSignatureEnabled && PluginCatalog.ParseSignedCatalog(catalog, sig).Single().Id == persona.Id, "不启用市场验签，但保留验签原语");
     Reject(() => PluginCatalog.ParseSignedCatalog(catalog, sig + "x"), "无效签名");
+    // 插件设置的滑块参数：只由 schema 的 type / minimum / maximum 推出来，不新增包格式。
+    // 上下界都没有的字段保持原来的纯数字框，所以这里同时验证「该拒绝的拒绝」。
+    Check(PluginSliderSpec.TryCreate("integer", 0, 100, out var smallInt, out _)
+        && smallInt.Step == 1 && smallInt.Decimals == 0 && smallInt.Format(42) == "42", "小跨度整数：步长 1、无小数");
+    Check(PluginSliderSpec.TryCreate("number", 0, 1, out var chance, out _)
+        && chance.Decimals == 2 && chance.Step >= PluginSliderSpec.MinStep
+        && chance.Format(0.734) == "0.73", "概率范围：按 0.01 取整");
+    Check(PluginSliderSpec.TryCreate("integer", 0, 86400, out var wide, out _)
+        && wide.Step > 1 && wide.Step <= 500 && wide.Format(4321) == "4321", "大跨度整数：步长放大但不丢整数");
+    Check(PluginSliderSpec.TryCreate("integer", 0, 1_000_000_000, out var huge, out _)
+        && huge.Step >= 1e6 && huge.IsInteger, "极大跨度：步长 1/2/5×10ⁿ 量级");
+    Check(PluginSliderSpec.TryCreate("number", -1.5, 1.5, out var signed, out _)
+        && signed.Format(-1.5) == "-1.50" && signed.RoundValue(9) == 1.5, "负数范围与越界夹回");
+    Check(!PluginSliderSpec.TryCreate("number", 0, null, out _, out _), "缺 maximum 不给滑块");
+    Check(!PluginSliderSpec.TryCreate("integer", null, 100, out _, out _), "缺 minimum 不给滑块");
+    Check(!PluginSliderSpec.TryCreate("number", 5, 5, out _, out _), "上下界相等不给滑块");
+    Check(!PluginSliderSpec.TryCreate("integer", 10, 1, out _, out _), "maximum 小于 minimum 不给滑块");
+    Check(!PluginSliderSpec.TryCreate("string", 0, 10, out _, out _), "非数字字段不给滑块");
+    Check(!PluginSliderSpec.TryCreate("integer", double.NaN, 10, out _, out _), "非有限上界不给滑块");
+    Check(chance.RoundValue(-1) == 0 && chance.RoundValue(9) == 1, "超出上下界的输入夹回范围");
+    Check(chance.TryParse("0.25", out var typed) && typed == 0.25 && chance.TryParse("1e-1", out var exponent) && exponent == 0.1,
+        "数字框接受小数与指数写法");
+    Check(!chance.TryParse("  ", out _) && !chance.TryParse("abc", out _), "空值与非法文本不当成 0");
+    var culture = System.Globalization.CultureInfo.CurrentCulture;
+    try
+    {
+        // 设置 JSON 里的数字不能跟着系统区域变成 0,5。
+        System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("de-DE");
+        Check(chance.Format(0.5) == "0.50", "格式化不受系统区域影响");
+    }
+    finally
+    {
+        System.Globalization.CultureInfo.CurrentCulture = culture;
+    }
+
+    // 新关键字（format / step / array）：安装校验读的是同一份嵌入注册表，
+    // 这里确认「合法声明装得上、错位置的声明装不上」，避免面板能渲染但市场装不进。
+    byte[] WithProperties(string properties) => Encoding.UTF8.GetBytes(baseline.Replace(
+        "\"properties\":{\"flag\":{\"type\":\"boolean\"}}", "\"properties\":" + properties, StringComparison.Ordinal));
+    Check(PluginMarket.ReadPackage(Pack(WithProperties("""
+        {"chance":{"type":"number","minimum":0,"maximum":1,"step":0.05},
+         "key":{"type":"string","format":"secret"},
+         "keywords":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":20},
+         "rules":{"type":"array","maxItems":50,"items":{"type":"object","properties":{
+           "keyword":{"type":"string","title":"关键词"},
+           "weight":{"type":"integer","minimum":0,"maximum":100},
+           "enabled":{"type":"boolean"}},"required":["keyword"],"additionalProperties":false}}}
+        """), "plugin.js", script)).Info.Id == id, "接受 format / step / 列表 / 表格声明");
+    foreach (var (properties, name) in new[] {
+        ("""{"chance":{"type":"integer","format":"secret"}}""", "拒绝数字字段用 string format"),
+        ("""{"key":{"type":"string","format":"nope"}}""", "拒绝白名单外的 format"),
+        ("""{"key":{"type":"string","step":1}}""", "拒绝 string 上的 step"),
+        ("""{"chance":{"type":"number","step":0}}""", "拒绝非正 step"),
+        ("""{"list":{"type":"array"}}""", "拒绝没有 items 的 array"),
+        ("""{"list":{"type":"array","items":{"type":"object"}}}""", "拒绝没有列的表格"),
+        ("""{"list":{"type":"array","items":{"type":"object","properties":{"n":{"type":"object","properties":{}}}}}}""",
+            "拒绝单元格是对象"),
+        ("""{"list":{"type":"array","items":{"type":"object","properties":{"c":{"type":"string","format":"color"}}}}}""",
+            "拒绝单元格带 format"),
+        ("""{"list":{"type":"array","items":{"type":"string"},"minItems":5,"maxItems":2}}""", "拒绝 minItems > maxItems"),
+        ("""{"list":{"type":"string","minItems":1}}""", "拒绝非 array 的 minItems") })
+    {
+        Reject(() => PluginMarket.ReadPackage(Pack(WithProperties(properties), "plugin.js", script)), name);
+    }
+
+    // 数组设置的取值校验：保存时按 items 逐项、按 minItems / maxItems 查长度。
+    var arrayManifest = Encoding.UTF8.GetBytes(baseline
+        .Replace("\"id\":\"unified-tool\"", "\"id\":\"array-demo\"", StringComparison.Ordinal)
+        .Replace("\"properties\":{\"flag\":{\"type\":\"boolean\"}}",
+            "\"properties\":{\"keywords\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"minItems\":1,\"maxItems\":3}}",
+            StringComparison.Ordinal));
+    var arrayZip = Path.Combine(temp, "array-demo.zip");
+    File.WriteAllBytes(arrayZip, Pack(arrayManifest, "plugin.js", script));
+    Check(market.InstallLocal(arrayZip), "数组设置插件安装");
+    market.SetMessageSettings("array-demo", """{"keywords":["a","b"]}""");
+    Check(market.MessageSettings("array-demo").Contains("\"b\""), "数组设置保存");
+    Reject(() => market.SetMessageSettings("array-demo", """{"keywords":[]}"""), "少于 minItems 的数组被拒");
+    Reject(() => market.SetMessageSettings("array-demo", """{"keywords":["a",1]}"""), "项类型不符被拒");
+    Reject(() => market.SetMessageSettings("array-demo", """{"keywords":["a","b","c","d"]}"""), "超过 maxItems 被拒");
+    market.Uninstall("array-demo");
+
+    // 表格设置的取值校验：按 items 的对象 schema 逐列判。
+    var tableManifest = Encoding.UTF8.GetBytes(baseline
+        .Replace("\"id\":\"unified-tool\"", "\"id\":\"table-demo\"", StringComparison.Ordinal)
+        .Replace("\"properties\":{\"flag\":{\"type\":\"boolean\"}}",
+            "\"properties\":{\"rules\":{\"type\":\"array\",\"minItems\":1,\"maxItems\":2,\"items\":{\"type\":\"object\",\"properties\":{\"keyword\":{\"type\":\"string\"},\"weight\":{\"type\":\"integer\",\"minimum\":0}},\"required\":[\"keyword\"],\"additionalProperties\":false}}}",
+            StringComparison.Ordinal));
+    var tableZip = Path.Combine(temp, "table-demo.zip");
+    File.WriteAllBytes(tableZip, Pack(tableManifest, "plugin.js", script));
+    Check(market.InstallLocal(tableZip), "表格设置插件安装");
+    market.SetMessageSettings("table-demo", """{"rules":[{"keyword":"a","weight":2}]}""");
+    Check(market.MessageSettings("table-demo").Contains("\"weight\":2"), "表格设置保存");
+    Reject(() => market.SetMessageSettings("table-demo", """{"rules":[{"weight":2}]}"""), "缺必填列被拒");
+    Reject(() => market.SetMessageSettings("table-demo", """{"rules":[{"keyword":"a","weight":2.5}]}"""), "列类型不符被拒");
+    Reject(() => market.SetMessageSettings("table-demo", """{"rules":[{"keyword":"a","extra":1}]}"""), "多余的列被拒");
+    Reject(() => market.SetMessageSettings("table-demo", """{"rules":[]}"""), "少于 minItems 的表格被拒");
+    market.Uninstall("table-demo");
+
+    // format 白名单与颜色归一化：启动器面板靠这两个开关，注册表里没有第二份名单。
+    Check(PluginSettingFormats.TryParse("multiline", out var multiline) && multiline == PluginSettingFormat.Multiline
+        && PluginSettingFormats.TryParse(null, out var fallback) && fallback == PluginSettingFormat.Text,
+        "format 字面量解析与缺省 text");
+    Check(!PluginSettingFormats.TryParse("webview", out _), "未知 format 不当成已知");
+    Check(PluginSettingFormats.TryNormalizeColor("#a1b2c3", out var hex) && hex == "#A1B2C3"
+        && PluginSettingFormats.TryNormalizeColor("a1b2c3", out var bare) && bare == "#A1B2C3", "颜色补 # 并转大写");
+    Check(!PluginSettingFormats.TryNormalizeColor("red", out _) && !PluginSettingFormats.TryNormalizeColor("#a1b2c", out _),
+        "颜色只认 #RRGGBB");
+
+    // 作者写了 step 就用它当刻度，没写才按跨度自动挑。
+    Check(PluginSliderSpec.TryCreate("number", 0, 10, 0.5, out var stepped, out _)
+        && stepped.Step == 0.5 && stepped.Decimals == 1, "step 覆盖自动步长");
+    Check(PluginSliderSpec.TryCreate("integer", 0, 10, 0.5, out var rounded, out _) && rounded.Step == 1,
+        "整数字段的 step 不小于 1");
+    Check(!PluginSliderSpec.TryCreate("number", 0, 10, 0, out _, out _), "非法 step 不给滑块");
+
     Console.WriteLine("插件市场回归通过");
 }
 finally

@@ -164,3 +164,71 @@ test('3 级聊天确认从内嵌注册表派生，覆盖 pre_reply / prompt / be
     assert.ok(page.includes(text), '3 级授权文案缺少：' + text);
   }
 });
+
+test('插件详情与设置页自带纵向滚动条，换页回到顶部', () => {
+  const xaml = read('launcher/Views/PluginMarketPage.xaml');
+  const page = read('launcher/Views/PluginMarketPage.xaml.cs');
+  // 列表页一直有 MarketScroll；详情页原先没有滚动容器，内容超出窗口就看不到下半截。
+  assert.match(xaml, /<ScrollViewer x:Name="DetailScroll"[^>]*VerticalScrollBarVisibility="Auto"/);
+  assert.match(xaml, /<ScrollViewer x:Name="DetailScroll"[\s\S]{0,200}?<ContentControl x:Name="DetailContent"/);
+  assert.match(page, /DetailContent\.Content = content;[\s\S]{0,280}?DetailScroll\.ScrollToTop\(\);/);
+});
+
+test('插件设置的数字字段按已有上下界渲染滑块，不新增 schema 关键字', () => {
+  const panel = read('launcher/PluginDetailPanel.cs');
+  const spec = read('launcher/PluginSettingSlider.cs');
+  // 滑块只由已登记的 type / minimum / maximum 推导：包格式和共享注册表都不用动。
+  assert.match(panel, /PluginSliderSpec\.TryCreate\(sliderType, node\.Minimum, node\.Maximum/);
+  assert.match(panel, /new Slider/);
+  assert.match(panel, /TryFindResource\("BudgetSlider"\)/);
+  // 值仍只从数字框进出：滑块把取整后的文本写回 TextBox，保存继续走 SetMessageSettings。
+  assert.match(panel, /box\.Text = text;/);
+  assert.match(read('launcher/Views/PluginMarketPage.xaml.cs'), /_market\.SetMessageSettings\(info\.Id, json\)/);
+  // 纯算术、无 WPF 依赖，net10.0 的 C# 回归才能直接编译验证这套步长规则。
+  assert.doesNotMatch(spec, /System\.Windows/);
+  // 同一条细滑轨两个页面共用一份定义，不再各写一份。
+  assert.match(read('launcher/App.xaml'), /x:Key="BudgetSlider"/);
+  assert.doesNotMatch(read('launcher/Views/SettingsPage.xaml'), /x:Key="BudgetSlider"/);
+  const registry = JSON.parse(read('src/services/pluginProtocolRegistry.json'));
+  assert.deepEqual(registry.settingsSchema.supportedKeywords, ['type', 'properties', 'required',
+    'additionalProperties', 'enum', 'minimum', 'maximum', 'minLength', 'maxLength', 'title', 'description',
+    'format', 'step', 'items', 'minItems', 'maxItems']);
+  assert.deepEqual(registry.settingsSchema.allowedTypes,
+    ['object', 'string', 'integer', 'number', 'boolean', 'array']);
+  assert.deepEqual(registry.settingsSchema.formats,
+    ['text', 'multiline', 'secret', 'color', 'file', 'directory', 'time', 'ranges', 'notice']);
+});
+
+test('插件设置的 string 字段按 format 换控件，数组字段是单列列表', () => {
+  const panel = read('launcher/PluginDetailPanel.cs');
+  // 每种 format 都有对应控件，且都走同一份渲染入口，不做插件自带 DOM。
+  for (const fragment of ['PluginSettingFormat.Multiline', 'new PasswordBox', 'ColorPickerWindow',
+    'AppFilePicker.OpenFolder', 'new TimeField', 'TimeFieldMode.Ranges', 'PluginSettingFormat.Notice']) {
+    assert.ok(panel.includes(fragment), '缺少 format 渲染：' + fragment);
+  }
+  assert.match(panel, /PluginSettingFormat\.Notice\)[\s\S]{0,160}NoticeBlock/);
+  // 选项少时用单选按钮，多了退回下拉（两者都在）。
+  assert.match(panel, /node\.EnumValues\.Length <= 4[\s\S]{0,400}EnumRadio/);
+  assert.match(panel, /private RadioButton EnumRadio[\s\S]{0,200}new RadioButton/);
+  assert.match(panel, /new ComboBox \{ Width = 260/);
+  // 数组是单列列表：添加 / 删除 / 上下移，值仍从行文本转回 JSON。
+  assert.match(panel, /private void BuildArray/);
+  assert.match(panel, /Content = "添加一项"|Ghost\("添加一项"/);
+  assert.match(panel, /Ghost\("删除"/);
+  assert.match(panel, /internal static bool TryItemValue/);
+  // items 是一层对象时画成表格：表头 + 每行每列一个控件，单元格仍走同一套文本转 JSON。
+  assert.match(panel, /internal bool HasTable => ItemKind == PluginSettingKind\.Object/);
+  assert.match(panel, /private void BuildTable/);
+  assert.match(panel, /Ghost\("添加一行"/);
+  assert.match(panel, /private StackPanel TableHeader/);
+  assert.match(panel, /internal static bool TryCellValue/);
+  // 排版：标签左、控件右（两列 Grid），一层 object 分组画成卡片，清除按钮并到提示行里。
+  assert.match(panel, /private Grid FieldRow\(PluginSettingNode node, out StackPanel cell\)/);
+  assert.match(panel, /new ColumnDefinition \{ Width = new GridLength\(LabelColumnWidth\) \}/);
+  assert.match(panel, /Style = Res\("Card"\)/);
+  assert.match(panel, /private WrapPanel _hintHost/);
+  assert.match(panel, /_hintHost\.Children\.Add\(button\)/);
+  // 密钥字段给一次性明文提示，滑块刻度读 author 的 step。
+  assert.match(panel, /HasFormat\(document\.Root, PluginSettingFormat\.Secret\)/);
+  assert.match(panel, /PluginSliderSpec\.TryCreate\(sliderType, node\.Minimum, node\.Maximum, node\.Step/);
+});
