@@ -43,8 +43,8 @@ function plugin(id, capability, mode, handler) {
   return { id, provides: { [capability]: { mode, scope: 'all' } }, handlers: { [capability]: handler } };
 }
 
-test('注册表声明 13 个 provider，gate/received 模式由注册表提供', () => {
-  assert.equal(Object.keys(registry.providers).length, 13);
+test('注册表声明 14 个 provider，gate/received 模式由注册表提供', () => {
+  assert.equal(Object.keys(registry.providers).length, 14);
   assert.deepEqual(registry.providers['chat.pre_reply@1'].modes, ['gate']);
   assert.deepEqual(registry.providers['chat.received@1'].modes, ['observe']);
   assert.ok(registry.levels['3'].providers.includes('chat.received@1'));

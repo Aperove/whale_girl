@@ -6,11 +6,13 @@ const { createHash, randomUUID } = require('node:crypto');
 const { spawn, execFile } = require('node:child_process');
 const registry = require('./pluginProtocolRegistry.json');
 const { validateSettings, validate } = require('./capabilitySchema');
-const { validateProviderInterval, declaresChatData, CHAT_DATA_PROVIDERS } = require('./pluginProtocol');
+const { parseStrict, validateAgentToolManifest, validateProviderInterval, declaresChatData, CHAT_DATA_PROVIDERS } = require('./pluginProtocol');
 
 const PROVIDER_CAPABILITIES = Object.freeze(Object.keys(registry.providers));
 const HOST_CAPABILITIES = Object.freeze(Object.keys(registry.calls));
 const { limits, files, manifest: manifestPolicy } = registry;
+const { agentTools: agentPolicy } = registry;
+const agentContract = registry.providers[agentPolicy.capability];
 const ID = new RegExp(manifestPolicy.idPattern);
 const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/;
 const EPOCH = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -192,10 +194,10 @@ function directory(filename) {
   if (!fs.lstatSync(filename).isDirectory()) throw error('invalid_plugin_directory');
 }
 
-function wire(value, code) {
+function wire(value, code, limit = MAX_IO) {
   try {
     const json = JSON.stringify(value === undefined ? null : value);
-    if (typeof json === 'string' && Buffer.byteLength(json) <= MAX_IO) return JSON.parse(json);
+    if (typeof json === 'string' && Buffer.byteLength(json) <= limit) return JSON.parse(json);
   } catch { /* 不暴露插件传入值或序列化异常中的数据。 */ }
   throw error(code);
 }
@@ -234,6 +236,9 @@ class UnifiedPluginRuntime {
       const manifest = JSON.parse(decoder.decode(rawManifest));
       const declared = acceptedProviders(manifest);
       if (!declared || manifest.id !== id || manifest.level !== grant.level) return null;
+      if (Object.hasOwn(manifest, 'agentTools') || Object.hasOwn(declared, agentPolicy.capability)) {
+        validateAgentToolManifest(parseStrict(rawManifest));
+      }
       const policy = registry.levels[manifest.level];
       const dataAccess = manifest.dataAccess === undefined ? [] : manifest.dataAccess;
       const allowedData = declaresChatData(declared) ? policy.dataAccess || [] : [];
@@ -259,6 +264,7 @@ class UnifiedPluginRuntime {
       if (!Number.isInteger(executionTimeoutMs) || executionTimeoutMs < limits.minExecutionTimeoutMs || executionTimeoutMs > limits.maxExecutionTimeoutMs) return null;
       return { id, level: manifest.level, name: manifest.name, author: manifest.author, version: manifest.version,
         description: manifest.description, provides, hooks: Object.keys(provides),
+        ...(Object.hasOwn(provides, agentPolicy.capability) ? { agentTools: manifest.agentTools } : {}),
         calls: grant.approvedCalls.filter(name => registry.calls[name].enabled !== false),
         executionTimeoutMs, packageHash: grant.packageHash, hash: grant.packageHash, epoch: grant.epoch, settings,
         compat: manifest.compat,
@@ -361,14 +367,31 @@ class UnifiedPluginRuntime {
     if (owner) this.states.delete(owner);
   }
 
-  async invoke(flow, capability, input, { signal, deadline, chatId, validateOutput } = {}) {
+  async invoke(flow, capability, input, { signal, deadline, chatId, validateOutput, agentConsent } = {}) {
     const invokedAt = Date.now();
     if (signal?.aborted) throw error('capability_aborted');
     const approved = this.current(flow);
     if (!approved) throw error('grant_revoked');
     if (!approved.hooks.includes(capability)) throw error('capability_not_declared');
+    const agent = capability === agentPolicy.capability;
+    let agentInput;
+    if (agent) {
+      // Approval alone is not consent to send model-chosen arguments to this plugin.
+      if (typeof agentConsent !== 'function' || agentConsent(approved.id) !== true) throw error('agent_plugin_not_consented');
+      if (approved.level !== agentPolicy.level || approved.compat !== undefined || approved.calls.length !== 0
+        || approved.dataAccess.length !== 0 || !approved.agentTools) throw error('invalid_agent_plugin');
+      validate(agentContract.inputSchema, input, 'invalid_agent_tool_input');
+      if (!Object.hasOwn(approved.agentTools, input.tool)) throw error('agent_plugin_tool_not_declared');
+      const schema = approved.agentTools[input.tool].parameters;
+      const args = wire(input.args, 'agent_tool_input_limit', agentPolicy.maxArgsBytes);
+      // Validate both the original and the wire representation; coercion must not create valid input.
+      validate(schema, input.args, 'invalid_agent_tool_input');
+      validate(schema, args, 'invalid_agent_tool_input');
+      agentInput = { tool: input.tool, args };
+    }
     if (deadline !== undefined && !Number.isFinite(deadline)) throw error('invalid_deadline');
-    deadline = Math.min(deadline ?? Infinity, invokedAt + approved.executionTimeoutMs);
+    deadline = Math.min(deadline ?? Infinity, invokedAt + approved.executionTimeoutMs,
+      agent ? invokedAt + agentPolicy.maxTimeoutMs : Infinity);
     if (Date.now() >= deadline) throw error('capability_timeout');
     if (this.waiting.size >= MAX_WAITING) throw error('plugin_queue_limit');
     const stateCapability = STATE_CAPABILITIES.has(capability);
@@ -376,11 +399,12 @@ class UnifiedPluginRuntime {
     const projected = projectDataAccess(capability, input, approved.dataAccess);
     // 这里只校验不含 state 的投影结果；state 在真正 spawn 前才读取并注入，
     // 排队期间同插件的上一次调用可能刚写完更新的一版。
-    const payload = wire(projected, 'input_limit');
+    const payload = agent ? agentInput : wire(projected, 'input_limit');
     const base = stateCapability && object(projected) ? projected : null;
     return new Promise((resolve, reject) => {
       const job = { invocation: randomUUID(), flow: approved, capability, base, payload, deadline, signal,
         state: stateCapability ? {} : null, stateSession,
+        agentConsent: agent ? agentConsent : null,
         // 宿主（dispatcher）的完整输出校验：在 state 落库前执行，非法 text/action 不能写 state。
         validateOutput: typeof validateOutput === 'function' ? validateOutput : null,
         controller: new AbortController(), calls: new Set(), callsStarted: 0, resolve, reject };
@@ -397,6 +421,7 @@ class UnifiedPluginRuntime {
     if (job.done || job.signal?.aborted) throw error('capability_aborted');
     if (Date.now() >= job.deadline) throw error('capability_timeout');
     if (!this.isApproved(job.flow)) throw error('grant_revoked');
+    if (job.agentConsent && job.agentConsent(job.flow.id) !== true) throw error('agent_plugin_not_consented');
     if (Date.now() >= job.deadline) throw error('capability_timeout');
   }
 
@@ -462,16 +487,17 @@ class UnifiedPluginRuntime {
       if (message.type === 'ready' && !job.running) {
         job.running = true;
         this.send(job, { type: 'invoke', invocation: job.invocation, capability: job.capability, input: job.payload,
-          settings: job.flow.settings, state: job.state === null ? undefined : job.state });
+          settings: job.agentConsent ? {} : job.flow.settings, state: job.state === null ? undefined : job.state });
       } else if (message.type === 'boot_failed' && !job.running) {
         this.finish(job, error('plugin_error'));
       } else if (job.running && message.invocation === job.invocation && message.type === 'complete') {
         if (message.ok !== true) { this.finish(job, error('plugin_error')); return; }
-        const value = wire(message.value, 'output_limit');
+        const value = wire(message.value, 'output_limit', job.agentConsent ? agentPolicy.maxOutputBytes : MAX_IO);
         this.check(job);
         // 完整输出校验通过之前不写 state：非法 text/action（或 state 本身超限）的
         // complete 不能先污染会话状态；授权/取消也在落库前再确认一次。
         if (job.validateOutput) job.validateOutput(value);
+        if (job.agentConsent) validate(agentContract.outputSchema, value, 'invalid_agent_tool_output');
         const contract = registry.providers[job.capability];
         const writesState = job.stateSession && object(value) && value.state !== undefined;
         // 不依赖调用方一定传 validateOutput：runtime 自己按注册表 outputSchema 再校验一次，

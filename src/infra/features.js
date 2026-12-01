@@ -31,6 +31,11 @@ const REGISTRY = [
     default: false, experimental: true, controllable: false, effect: 'protected',
   },
   {
+    key: 'agentTools', path: 'agentTools.enabled', label: '聊天只读工具',
+    desc: '在兼容模型上按需查询；插件还需单独授权。',
+    default: true, experimental: false, controllable: false, effect: 'runtime',
+  },
+  {
     key: 'pat',
     path: 'features.pat',
     label: '微信拍一拍',

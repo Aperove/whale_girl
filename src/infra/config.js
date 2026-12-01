@@ -185,6 +185,7 @@ const DEFAULT_CONFIG = {
   // 联网：问天气/新闻这类实时问题时现搜。city 用来把「今天天气怎么样」补成「上海 天气」，
   // 搜到的结果准得多；留空就按对方原话搜（也能用，但经常搜到别的城市）。
   // enabled 是内部/测试用闸门：设置页不提供，加载配置时强制 true。API 搜索另有总开关。
+  agentTools: { enabled: true, webSearch: true, plugins: [] },
   websearch: {
     enabled: true,
     city: '',

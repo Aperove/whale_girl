@@ -368,6 +368,7 @@ namespace WhaleLauncher
                 if (!provides.TryAdd(field.Name, new(mode, scope, interval))) throw failure;
             }
             if (themePackage ? provides.Count != 0 : provides.Count == 0) throw failure;
+            if (!ValidAgentTools(manifest, provides, level)) throw failure;
             var calls = new List<string>();
             foreach (var call in callList.EnumerateArray())
             {
@@ -445,6 +446,39 @@ namespace WhaleLauncher
                 DataAccess: dataAccess.ToArray(), Compat: compat);
             if (!Metadata(info)) throw failure;
             return info;
+        }
+
+        private static bool ValidAgentTools(JsonElement manifest, Dictionary<string, PluginProvider> providers, int level)
+        {
+            var rule = Registry.GetProperty("agentTools");
+            var declared = providers.ContainsKey(Text(rule, "capability"));
+            if (!manifest.TryGetProperty("agentTools", out var tools)) return !declared;
+            if (!declared || level != rule.GetProperty("level").GetInt32() || tools.ValueKind != JsonValueKind.Object
+                || manifest.TryGetProperty("compat", out _) || manifest.GetProperty("calls").GetArrayLength() != 0) return false;
+            var rows = tools.EnumerateObject().ToArray();
+            if (rows.Length == 0 || rows.Length > rule.GetProperty("maxPerPlugin").GetInt32()) return false;
+            foreach (var row in rows)
+            {
+                var tool = row.Value;
+                if (!Regex.IsMatch(row.Name, Text(rule, "keyPattern")) || !Fields(tool, ["description", "parameters"])
+                    || string.IsNullOrWhiteSpace(Text(tool, "description")) || Encoding.UTF8.GetByteCount(Text(tool, "description")) > rule.GetProperty("maxDescriptionBytes").GetInt32()
+                    || !ValidAnnotations(tool, Registry.GetProperty("settingsSchema")) || !tool.TryGetProperty("parameters", out var schema)
+                    || !Fields(schema, ["type", "required", "properties", "additionalProperties"]) || Text(schema, "type") != "object"
+                    || !schema.TryGetProperty("additionalProperties", out var additional) || additional.ValueKind != JsonValueKind.False
+                    || !schema.TryGetProperty("properties", out var props) || props.ValueKind != JsonValueKind.Object || !ValidSchema(schema, 0)
+                    || props.EnumerateObject().Count() > rule.GetProperty("maxProperties").GetInt32()) return false;
+                if (schema.TryGetProperty("required", out var required) && required.EnumerateArray().Any(k => !props.TryGetProperty(k.GetString(), out _))) return false;
+                foreach (var prop in props.EnumerateObject())
+                {
+                    var p = prop.Value;
+                    if (!Regex.IsMatch(prop.Name, "^[a-zA-Z][a-zA-Z0-9_]{0,31}$") || prop.Name is "prototype" or "constructor"
+                        || !Fields(p, ["type", "enum", "minimum", "maximum", "minLength", "maxLength"])
+                        || Text(p, "type") is not ("string" or "integer" or "number" or "boolean")
+                        || Text(p, "type") == "string" && (!p.TryGetProperty("maxLength", out var len) || len.GetInt32() > rule.GetProperty("maxStringLength").GetInt32())
+                        || p.TryGetProperty("enum", out var options) && (options.GetArrayLength() > 8 || options.EnumerateArray().Any(v => !MatchesSchema(v, p)))) return false;
+                }
+            }
+            return true;
         }
 
         private static bool ValidSchema(JsonElement schema, int depth)

@@ -43,7 +43,7 @@ function mergeResults(local, api, limit = 4) {
 }
 
 /** 单轮搜索的唯一入口；只返回证据，不读写会话存储或决定聊天回复。 */
-async function search({ text = '', history = [], llm, config = {}, now = new Date(), timeZone = '', signal, trace, force = false, dataDir = 'data' } = {}, deps = {}) {
+async function search({ text = '', history = [], llm, config = {}, now = new Date(), timeZone = '', signal, trace, force = false, selectedRoute, dataDir = 'data' } = {}, deps = {}) {
   // 搜索路线以当前聊天模型能力为准；不能只在旧开关为 true 时才解析，
   // 否则 DS Pro / 千问的强制锁定会被旧配置绕过。
   if (llm?.config) config = resolveSearchConfig({ ...llm.config, websearch: config });
@@ -95,12 +95,12 @@ async function search({ text = '', history = [], llm, config = {}, now = new Dat
     }
   };
   const run = async () => {
-    let route = force
+    let route = selectedRoute || (force
       ? { failed: false, need: true, query: text, kind: 'web', site: '', city: '', timeRange: null, fresh: undefined }
-      : { failed: true, need: false };
+      : { failed: true, need: false });
     // 只用模型路由决定是否搜索。路由失败、输出损坏或没有查询词都直接跳过，
     // 不再用关键词猜用户意图。
-    if (!force && active()) {
+    if (!selectedRoute && !force && active()) {
       const routeStarted = Date.now();
       try {
         route = await routeSearch(llm, text, { ...options(), now, timeZone,

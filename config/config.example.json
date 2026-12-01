@@ -152,6 +152,7 @@
       "outboundHeaders": {}
     }
   },
+  "agentTools": { "enabled": true, "webSearch": true, "plugins": [] },
   "websearch": {
     "_说明": "搜索路线随聊天模型自动锁定：DeepSeek Flash 用原生搜索；DeepSeek Pro 强制跟随 DeepSeek 搜索 API；千问 3.7/3.8/4.0 使用千问官方搜索。其他聊天模型才读取 api.enabled、providers 和已保存的 DS/千问 Key；关闭 API 后仍可用 Bing/360。city 可填所在城市（比如「上海」）。",
     "enabled": true,
