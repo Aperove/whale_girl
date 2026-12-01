@@ -32,6 +32,7 @@ internal static class Program
     private static Grid _cards;
     private static DockPanel _listPanel;
     private static DockPanel _detailPanel;
+    private static ScrollViewer _detailScroll;
     private static ScrollViewer _marketScroll;
     private static object _market;
     private static string _baseDir;
@@ -55,6 +56,7 @@ internal static class Program
             EmojiDescription();
             CardClickExcludesButtons();
             BackRestoresScroll();
+            DetailPageScrollsVertically();
             DetailPermissionChoicesDriveEnableAndSettings();
             SettingsNumericFieldsGetSliders();
         }
@@ -87,8 +89,9 @@ internal static class Program
         _cards = (Grid)_pageElement.FindName("Cards");
         _listPanel = (DockPanel)_pageElement.FindName("ListPanel");
         _detailPanel = (DockPanel)_pageElement.FindName("DetailPanel");
+        _detailScroll = (ScrollViewer)_pageElement.FindName("DetailScroll");
         _marketScroll = (ScrollViewer)_pageElement.FindName("MarketScroll");
-        if (_cards == null || _listPanel == null || _detailPanel == null || _marketScroll == null)
+        if (_cards == null || _listPanel == null || _detailPanel == null || _detailScroll == null || _marketScroll == null)
             throw new InvalidOperationException("市场页缺少预期的 XAML 元素");
     }
 
@@ -470,6 +473,35 @@ internal static class Program
             .Invoke(_market, new object[] { id });
         Check(stored.Contains("0.75"), "滑块改过的值能保存", stored);
         Check(stored.Contains("\"hi\""), "未改动的字段保持原状", stored);
+    }
+
+    /// <summary>
+    /// 详情页（含插件设置、权限清单、README）以前是把 ContentControl 直接塞进 DockPanel：
+    /// 内容比窗口高就只剩裁掉的下半截，也没有滚动条。这条用例锁住「能上下翻页 + 换页回到顶部」。
+    /// </summary>
+    private static void DetailPageScrollsVertically()
+    {
+        BuildPage();
+        SetCatalog(6);
+        Layout(1044, 420);
+        Check(_detailScroll.ScrollableHeight <= 0, "未进入详情时详情页没有可滚内容");
+
+        PrivateMethod("ShowGuide", 1).Invoke(_page, new object[] { "PluginRulesGuide" });
+        Pump();
+        Layout(1044, 420);
+        Check(_detailScroll.ScrollableHeight > 0, "详情内容超出视口时可滚动",
+            $"{_detailScroll.ScrollableHeight}/{_detailScroll.ViewportHeight}");
+        Check(_detailScroll.ComputedVerticalScrollBarVisibility == Visibility.Visible,
+            "详情页出现纵向滚动条", _detailScroll.ComputedVerticalScrollBarVisibility);
+
+        _detailScroll.ScrollToVerticalOffset(120);
+        Pump();
+        Check(_detailScroll.VerticalOffset > 0, "详情页能滚到下方", _detailScroll.VerticalOffset);
+
+        // 详情内切到另一页（这里是同一份规范文档）应回到顶部，而不是沿用上一页的偏移。
+        PrivateMethod("ShowGuide", 1).Invoke(_page, new object[] { "PluginRulesGuide" });
+        Pump();
+        Check(_detailScroll.VerticalOffset == 0, "换一页详情回到顶部", _detailScroll.VerticalOffset);
     }
 
     // ---------- 构造与反射 ----------

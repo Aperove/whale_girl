@@ -55,7 +55,13 @@
         <DockPanel x:Name="DetailPanel" Visibility="Collapsed">
             <Button DockPanel.Dock="Top" Content="← 返回插件市场" Style="{StaticResource Ghost}"
                     HorizontalAlignment="Left" Click="OnBack" Margin="0,0,0,10" />
-            <ContentControl x:Name="DetailContent" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+            <!-- 详情/设置页会比窗口高（权限清单、settingsSchema 表单、README）：
+                 列表页有 MarketScroll，详情页原来没有滚动容器，超出的部分既看不到也滚不动。 -->
+            <ScrollViewer x:Name="DetailScroll" VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                <ContentControl x:Name="DetailContent" HorizontalContentAlignment="Stretch"
+                                VerticalContentAlignment="Stretch" Margin="0,0,10,0" />
+            </ScrollViewer>
         </DockPanel>
 
         <!-- 文档从卡片改为按钮下拉菜单：文档越多越不该占用市场列表的纵向空间。 -->

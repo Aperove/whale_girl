@@ -165,6 +165,15 @@ test('3 级聊天确认从内嵌注册表派生，覆盖 pre_reply / prompt / be
   }
 });
 
+test('插件详情与设置页自带纵向滚动条，换页回到顶部', () => {
+  const xaml = read('launcher/Views/PluginMarketPage.xaml');
+  const page = read('launcher/Views/PluginMarketPage.xaml.cs');
+  // 列表页一直有 MarketScroll；详情页原先没有滚动容器，内容超出窗口就看不到下半截。
+  assert.match(xaml, /<ScrollViewer x:Name="DetailScroll"[^>]*VerticalScrollBarVisibility="Auto"/);
+  assert.match(xaml, /<ScrollViewer x:Name="DetailScroll"[\s\S]{0,200}?<ContentControl x:Name="DetailContent"/);
+  assert.match(page, /DetailContent\.Content = content;[\s\S]{0,280}?DetailScroll\.ScrollToTop\(\);/);
+});
+
 test('插件设置的数字字段按已有上下界渲染滑块，不新增 schema 关键字', () => {
   const panel = read('launcher/PluginDetailPanel.cs');
   const spec = read('launcher/PluginSettingSlider.cs');
