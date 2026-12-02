@@ -32,7 +32,8 @@ function run({ fileError, directoryError, binary = false, body = 'safe fixture' 
   const privacy = { scan(dir, options) { calls.push({ dir, options }); return scanModule.exports.scan(dir, options); } };
   try {
     vm.runInNewContext(source, { Buffer, __dirname: path.join(root, 'scripts'),
-      require: (id) => id === 'node:fs' ? fakeFs : id === './privacy-scan' ? privacy : require(id),
+      require: (id) => id === 'node:fs' ? fakeFs : id === './privacy-scan' ? privacy
+        : id === './contract-diff' ? require('../scripts/contract-diff') : require(id),
       process: { argv: ['node', 'release-check.js', virtual], exit(code) { exitCode = code; throw Object.assign(new Error('fixture exit'), { fixtureExit: true }); } },
       console: { log: (line) => output.push(String(line)), error: (line) => output.push(String(line)) } });
   } catch (error) { if (!error.fixtureExit) throw error; }

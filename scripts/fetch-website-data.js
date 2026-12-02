@@ -47,9 +47,13 @@ function catalogEntry(item, index) {
     throw new Error('统一插件目录缺少 manifest/package');
   }
   // 官网展示层沿用平铺字段；只转换目录元数据，不执行插件或改变下载校验。
+  // 上界和分段兼容范围一并带出：官网详情页本来就有「最高声明版本」的展示位，
+  // 这里漏传会让它永远显示不出来，看上去就像插件只声明了下界。
   return {
     Id: manifest.id, Name: manifest.name, Author: manifest.author,
     Version: manifest.version, MinAppVersion: manifest.minAppVersion,
+    ...(manifest.maxAppVersion === undefined ? {} : { MaxAppVersion: manifest.maxAppVersion }),
+    ...(manifest.appCompatibility === undefined ? {} : { AppCompatibility: manifest.appCompatibility }),
     Description: manifest.description, Api: 5, Level: manifest.level, Kind: 'plugin',
     Provides: manifest.provides, Calls: manifest.calls, DataAccess: manifest.dataAccess || [],
     Download: archive.download, Sha256: archive.sha256, SourceIndex: index,

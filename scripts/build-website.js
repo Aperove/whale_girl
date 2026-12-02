@@ -280,7 +280,23 @@ function validatePlugins(plugins, commit) {
     ids.add(item.Id);
     if (!INDEXES.has(item.SourceIndex) || ![1, 5].includes(item.Api) || !item.Name || !item.Author
       || !/^\d+\.\d+\.\d+(?:\.\d+)?$/.test(item.Version) || !/^\d+\.\d+\.\d+(?:\.\d+)?$/.test(item.MinAppVersion)
+      || (item.MaxAppVersion !== undefined && !/^\d+\.\d+\.\d+(?:\.\d+)?$/.test(item.MaxAppVersion))
       || !/^[a-f0-9]{64}$/i.test(item.Sha256)) throw new Error(`插件清单无效：${item.Id}`);
+    // 兼容上界和分段范围只做展示与核对，不参与下载校验；写错不如不写，所以格式和先后顺序都要挡。
+    if (item.MaxAppVersion !== undefined && !atLeastVersion(item.MaxAppVersion, item.MinAppVersion)) {
+      throw new Error(`插件兼容区间无效：${item.Id}`);
+    }
+    if (item.AppCompatibility !== undefined) {
+      const ranges = item.AppCompatibility;
+      if (!Array.isArray(ranges) || ranges.length < 1 || ranges.length > 2
+        || ranges.some(range => !range || ![1, 2].includes(range.appEpoch)
+          || !/^\d+\.\d+\.\d+(?:\.\d+)?$/.test(range.minAppVersion)
+          || (range.maxAppVersion !== undefined && (!/^\d+\.\d+\.\d+(?:\.\d+)?$/.test(range.maxAppVersion)
+            || !atLeastVersion(range.maxAppVersion, range.minAppVersion))))
+        || new Set(ranges.map(range => range.appEpoch)).size !== ranges.length) {
+        throw new Error(`插件兼容范围无效：${item.Id}`);
+      }
+    }
     const persona = item.Kind === 'persona';
     if (item.SourceIndex !== (persona ? 'index-personas.json' : 'index-v5.json')
       || (item.Kind && !['plugin', 'persona'].includes(item.Kind))
@@ -297,7 +313,7 @@ function validatePlugins(plugins, commit) {
 }
 
 function pluginCards(plugins, prefix = './') {
-  return `<div class="plugin-grid" data-motion-list>${plugins.map((item, index) => `<article class="plugin-card" data-filter-item data-order="${index}" data-name="${e(item.Name)}" data-author="${e(item.Author)}" data-kind="${pluginKind(item)}" data-search="${e([item.Name, item.Id, item.Author, item.Description].join(' '))}"><div class="card-top"><span class="plugin-emblem" aria-hidden="true">${pluginKind(item) === 'persona' ? 'P' : 'W'}<i></i></span><span class="tag">${kinds[pluginKind(item)]}</span><span class="plugin-api">等级 ${e(String(item.Level ?? "-"))}</span></div><h${prefix === './' ? '2' : '3'}><a href="${prefix}${item.Id}/">${e(item.Name)}</a></h${prefix === './' ? '2' : '3'}><p class="plugin-id">${e(item.Id)}</p><p class="plugin-description">${e(item.Description)}</p><dl class="plugin-meta"><div><dt>作者</dt><dd>${e(item.Author)}</dd></div><div><dt>版本</dt><dd>${e(item.Version)}</dd></div><div><dt>最低客户端</dt><dd>${e(item.MinAppVersion)}</dd></div></dl><a class="text-link" href="${prefix}${item.Id}/">了解与下载 <span aria-hidden="true">↗</span></a></article>`).join('')}</div>`;
+  return `<div class="plugin-grid" data-motion-list>${plugins.map((item, index) => `<article class="plugin-card" data-filter-item data-order="${index}" data-name="${e(item.Name)}" data-author="${e(item.Author)}" data-kind="${pluginKind(item)}" data-search="${e([item.Name, item.Id, item.Author, item.Description].join(' '))}"><div class="card-top"><span class="plugin-emblem" aria-hidden="true">${pluginKind(item) === 'persona' ? 'P' : 'W'}<i></i></span><span class="tag">${kinds[pluginKind(item)]}</span><span class="plugin-api">等级 ${e(String(item.Level ?? "-"))}</span></div><h${prefix === './' ? '2' : '3'}><a href="${prefix}${item.Id}/">${e(item.Name)}</a></h${prefix === './' ? '2' : '3'}><p class="plugin-id">${e(item.Id)}</p><p class="plugin-description">${e(item.Description)}</p><dl class="plugin-meta"><div><dt>作者</dt><dd>${e(item.Author)}</dd></div><div><dt>版本</dt><dd>${e(item.Version)}</dd></div><div><dt>${item.MaxAppVersion ? '兼容客户端' : '最低客户端'}</dt><dd>${e(item.MaxAppVersion ? `${item.MinAppVersion} – ${item.MaxAppVersion}` : item.MinAppVersion)}</dd></div></dl><a class="text-link" href="${prefix}${item.Id}/">了解与下载 <span aria-hidden="true">↗</span></a></article>`).join('')}</div>`;
 }
 
 function pluginAuthorEntry() {
@@ -331,7 +347,9 @@ function pluginDetail(item, data) {
     : '启用时按等级确认授权；停用即撤销授权，更新后需重新启用。';
   const fields = [
     ['ID', item.Id], ['作者', item.Author], ['版本', item.Version], ['类型', kinds[kind]],
-    ['等级', `${item.Level ?? '-'} 级`], ['最低客户端', item.MinAppVersion], ['许可证', item.License || '目录未声明'],
+    ['等级', `${item.Level ?? '-'} 级`],
+    ['兼容客户端', item.MaxAppVersion ? `${item.MinAppVersion} – ${item.MaxAppVersion}` : `${item.MinAppVersion} 及以上`],
+    ['许可证', item.License || '目录未声明'],
   ];
   return '<a class="back-link" href="../">← 浏览全部插件</a>'
     + intro(kinds[kind], e(item.Name), e(item.Description))

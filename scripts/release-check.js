@@ -211,6 +211,15 @@ try {
   check('个人信息检查可运行', false, detail);
 }
 
+// 10) 插件契约只增不减：补丁里删一个 provider，所有已装插件下次启动就静默失效。
+//     判据和基线维护都在 contract-diff，这里只把它接进自检，让每个 PR 都看见这道闸门。
+try {
+  const result = require('./contract-diff').check(root);
+  check('插件契约只增不减', result.ok, result.ok ? '' : result.detail);
+} catch (e) {
+  check('插件契约检查可运行', false, e.message);
+}
+
 const pad = (s, n) => String(s) + ' '.repeat(Math.max(0, n - String(s).length));
 console.log(`发布自检：${root}\n`);
 for (const r of rows) {
