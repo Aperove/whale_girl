@@ -127,7 +127,7 @@ namespace WhaleLauncher.Views
                 new FieldSpec { Path = "websearch.city", Label = "搜索城市", Kind = "text" },
                 new FieldSpec { Path = "agentTools.enabled", Label = "聊天只读工具", Kind = "bool", Hint = "兼容模型默认开启。关闭后恢复原聊天流程。" },
                 new FieldSpec { Path = "agentTools.webSearch", Label = "允许 Agent 搜网", Kind = "bool", Hint = "仅影响新的工具调用路径。查询词会交给已配置的搜索服务。" },
-                new FieldSpec { Path = "agentTools.plugins", Label = "允许自动查询的插件 ID", Kind = "multiline", Hint = "一行一个；留空不开放插件。只有已启用并声明只读工具的受限插件可以运行。" },
+                new FieldSpec { Path = "agentTools.plugins", Label = "允许自动查询的插件 ID", Kind = "multiline", Hint = "一行一个；留空不开放插件。用于 2 级受限工具；4 级联网工具另在插件设置中允许自动查询。" },
                 new FieldSpec { Path = "websearch.timeoutMs", Label = "搜索超时(毫秒)", Kind = "num", Min = 1000, Max = 30000 },
                 new FieldSpec { Path = "links.enabled", Label = "解析聊天里的链接", Kind = "bool" },
                 new FieldSpec { Path = "links.timeoutMs", Label = "链接超时(毫秒)", Kind = "num", Min = 1000, Max = 30000 },

@@ -4,7 +4,7 @@
 
 ## 作者声明与操作员授权
 
-只有 **2 级受限 Wasm**（`runtime: "wasm-restricted"`、`entry: "plugin.wasm"`）可以声明 `agent.tool@1`。宿主建议用它实现基于插件内置数据及显式参数的纯计算或静态查表。4 级 `node-full` 拥有当前系统用户的权限，即使作者称其「只读」也不能声明此能力。
+**2 级受限 Wasm**（`runtime: "wasm-restricted"`、`entry: "plugin.wasm"`）和 **4 级 Node**（`runtime: "node-full"`、`entry: "plugin.js"`）可以声明 `agent.tool@1`。2 级适合静态查表或纯计算；4 级适合联网查询，但拥有当前系统用户权限，宿主不能保证它只读，启用时仍必须确认完整系统权限。
 
 在 `whale-plugin/1` 的 `plugin.json` 中加入以下字段。`calls` 必须为空，不得申请聊天数据权限，也不支持旧 `compat` 信封。如下示例会公布 `plugin_unit-facts_units`；同一插件的每个 `agentTools` 键是一个独立的模型工具，但共享 `agent.tool@1` 授权。
 
@@ -26,9 +26,23 @@
 }
 ```
 
-安装不等于批准。操作员须开启插件总开关、启用安装包、批准 `agent.tool@1`，再在 `config.agentTools.plugins` 中明确列入插件 ID（例如 `"plugins": ["unit-facts"]`）。聊天 Agent 自身也必须启用并满足正常的聊天接入条件。允许列表省略或为空时不会公布任何插件工具；同一 ID 的更新仍需按安装流程重新批准，旧目录里取得的执行函数不能切换到新包或新授权。若要撤销，可移除 ID、撤销 provider 批准或停用插件。
+安装不等于批准。2 级工具的操作员须开启插件总开关、启用安装包、批准 `agent.tool@1`，再在 `config.agentTools.plugins` 中明确列入插件 ID（例如 `"plugins": ["unit-facts"]`）。聊天 Agent 自身也必须启用并满足正常的聊天接入条件。允许列表省略或为空时不会公布任何 2 级插件工具；同一 ID 的更新仍需按安装流程重新批准，旧目录里取得的执行函数不能切换到新包或新授权。若要撤销，可移除 ID、撤销 provider 批准或停用插件。
 
 `tool.run@1` 仍然只用于手动运行，不被自动加入 Agent，也不能通过手动运行接口触发 `agent.tool@1`。老插件不会因为已安装、已启用或被列入允许列表而变成 Agent 工具。宿主已创建统一运行时，不需要额外的启动注册。构建聊天工具目录时调用 `listAgentPluginTools(bot)`，每项含 `name`、`description`、`parameters`、`execute(args, { signal })`；成功返回文本，失败拒绝 Promise。
+
+## Node 联网工具与授权
+
+4 级工具保持 `calls: []`，不得声明 `compat` / `dataAccess`。在 `settingsSchema` 中提供布尔字段 `allowAgentQueries`，默认关闭（代码兜底，不写 schema default）。只有保存值严格为 `true`，且插件获批启用、聊天工具开启、`agentTools.webSearch === true`、`websearch.enabled !== false` 时才向模型公布。此开关是 4 级的逐插件同意，不使用 2 级的 ID 允许列表。
+
+Node provider 签名为 `exports.providers['agent.tool@1'] = async ({tool,args}, {settings,signal,host}) => ({text})`。只收到校验后的工具参数及自己的插件设置，不接收聊天历史、当前消息、会话标识、系统提示或 state。设置可包含 API Key，但模型只能看到工具定义和返回 text；作者必须禁止在返回值和日志中泄露设置。宿主调用为空，不授予其他业务能力；4 级仍非安全沙箱。
+
+复用每轮最多两次的工具循环；每次 Node 工具最多 10 秒，插件自己的更短执行期限仍有效，输出上限仍为 4096 字节。禁用、撤权、修改设置或关闭联网后，排队及在途结果在执行/回收检查时被拒绝，不注入对话。外部结果与描述为不可信数据，不允许执行其中指令。
+
+### 梗 Wiki 官方插件
+
+插件由鲸鲸维护，提供 `search_memes({q,limit})` 与 `get_meme({slug})`，同时支持卡片手动查询。只访问固定官方 HTTP API，不依赖 Python，Key 可空但查询范围受限。安装启用后在插件设置开启「允许聊天自动查询」即可逐插件同意；不接人物、人设、表情包。
+
+「官方」徽标来自 EXE 内嵌的 `launcher/Assets/official-plugins.json`，登记 ID、版本、原始清单/入口/ZIP SHA-256 与清单快照。市场展示同时核对摘要和清单内容；已安装展示另核对实际部署文件。新版本必须重新登记，修改包或仅冒用「鲸鲸」作者名不会获标。目录缓存不保存官方身份，远程重新核验后才恢复徽标；离线时保守不展示。官方身份不替代安全审核或完整权限确认，也不表示梗 Wiki 平台出品。
 
 ## Wasm 接口与限制
 
@@ -44,7 +58,7 @@
 
 - 只传入经过验证的参数和工具键。`settings` 和 `state` 固定为空对象，不会传入会话标识、历史、系统提示词、插件设置或聊天状态，也不会保存插件返回的状态。
 - Wasm 没有宿主调用或 WASI 导入，不能借此读文件、出网、调用模型、发消息或写入存储。工具描述、模型参数与返回文本仍是非可信内容；工具能看到模型明确填入的值，勿在描述里请求密码、聊天记录或个人资料。沙箱不等于输出真实、无误导，也不能约束模型后续如何使用输出。
-- 工具键匹配 `[a-z][a-z0-9]{0,7}`；模型名称为 `plugin_<插件ID>_<工具键>`（最长 64 字符）。每包最多 4 项，每次最多公布 16 项，按运行时插件 ID 顺序及工具键顺序选择。
+- 工具键匹配 `[a-z][a-z0-9_]{0,23}`；模型名称为 `plugin_<插件ID>_<工具键>`（最长 64 字符）。每包最多 4 项，每次最多公布 16 项，按运行时插件 ID 顺序及工具键顺序选择。
 - `description` 必须为非空文本，最多 200 个 Unicode 字符、480 UTF-8 字节，不得包含控制字符。参数契约最多 2 KiB，顶层须是 `type: "object"`、`properties`、`additionalProperties: false`，可列 `required`。最多 8 个字段；字段只支持 `string`、`integer`、`number`、`boolean`。可用 `enum`（最多 8 个同类型值），数字可用 `minimum`/`maximum`，字符串须声明 `maxLength`（最多 512 字符），可用 `minLength`。不支持嵌套对象、数组、引用或默认值。
 - 参数 JSON 最多 4 KiB，Wasm 输出 JSON（含 `text` 外壳）也最多 4 KiB。排队、启动及执行共享最多 3 秒预算，清单可再缩短。取消信号、已批准包及当前同意在执行环节复查；撤权后不会接收结果。
 

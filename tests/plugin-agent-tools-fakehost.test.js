@@ -79,7 +79,7 @@ test('author example runs through the real restricted worker with only validated
   assert.equal(runtime.states.size, 0);
 });
 
-test('no opt-in from legacy/manual tools or node-full; manual dispatcher still works', async t => {
+test('no implicit opt-in from legacy/manual tools or node-full; manual dispatcher still works', async t => {
   const { runtime, bot, install } = setup(t, [example.id, 'manual-only', 'node', 'node-claim']);
   install();
   install({ manifest: { ...example, id: 'manual-only', provides: manualProvides, agentTools: undefined }, source: textWasm('manual text') });
@@ -87,7 +87,7 @@ test('no opt-in from legacy/manual tools or node-full; manual dispatcher still w
   install({ manifest: { ...node, provides: manualProvides, agentTools: undefined }, source: 'throw Error("must not run")' });
   install({ manifest: { ...node, id: 'node-claim' }, source: 'throw Error("must not run")' });
   assert.deepEqual(listAgentPluginTools(bot).map(tool => tool.name), ['plugin_unit-facts_units']);
-  assert.equal(runtime.read('node-claim'), null);
+  assert.ok(runtime.read('node-claim'), 'Node tool is valid but not opted in');
   const dispatcher = new UnifiedCapabilityDispatcher({ plugins: runtime });
   dispatcher.define(manual, { builtin: async () => null });
   assert.equal(await dispatcher.runTool('manual-only', 'example'), 'manual text');
@@ -225,4 +225,62 @@ test('a completed result is discarded if consent changes after worker dispatch',
     receive(job, message);
   });
   await assert.rejects(listAgentPluginTools(bot)[0].execute({ metric: true }), { code: 'agent_plugin_not_consented' });
+});
+
+test('Node agent receives only args and its settings, with explicit per-plugin and network consent', async t => {
+  const { runtime, bot, install } = setup(t, []);
+  const manifest = { ...example, id: 'network-facts', level: 4, runtime: 'node-full', entry: 'plugin.js' };
+  const source = `exports.providers = {'agent.tool@1': (input, ctx) => {
+    if (Object.keys(input).sort().join(',') !== 'args,tool') throw Error('unexpected input');
+    if (ctx.settings.apiKey !== 'synthetic-secret') throw Error('settings missing');
+    return {text: input.args.metric ? 'one metre' : 'one foot'};
+  }};`;
+  const { reviseGrant } = install({ manifest, source });
+  assert.deepEqual(validateManifest(raw(manifest), { appVersion: '4.3.0' }), manifest);
+  bot.config.agentTools.webSearch = true;
+  assert.deepEqual(listAgentPluginTools(bot), [], 'Node tools default off');
+  reviseGrant({ settings: { allowAgentQueries: true, apiKey: 'synthetic-secret' } });
+  const [tool] = listAgentPluginTools(bot);
+  assert.ok(tool);
+  assert.doesNotMatch(JSON.stringify(tool), /synthetic-secret|allowAgentQueries/);
+  assert.equal(await tool.execute({ metric: true }), 'one metre');
+  bot.config.agentTools.webSearch = false;
+  assert.deepEqual(listAgentPluginTools(bot), []);
+  await assert.rejects(tool.execute({ metric: true }), { code: 'agent_plugin_not_consented' });
+  bot.config.agentTools.webSearch = true;
+  bot.config.websearch = { enabled: false };
+  assert.deepEqual(listAgentPluginTools(bot), []);
+  bot.config.websearch.enabled = true;
+  reviseGrant({ settings: { allowAgentQueries: false } });
+  assert.deepEqual(listAgentPluginTools(bot), []);
+  await assert.rejects(runtime.invoke(runtime.read(manifest.id), agent, { tool: 'units', args: { metric: true } },
+    { agentConsent: () => true }), { code: 'agent_plugin_not_consented' });
+});
+
+for (const change of ['network', 'settings', 'grant']) test('Node in-flight result is discarded after ' + change + ' revocation', async t => {
+  const { runtime, bot, install } = setup(t, []);
+  const manifest = { ...example, id: 'slow-network', level: 4, runtime: 'node-full', entry: 'plugin.js' };
+  const { reviseGrant } = install({ manifest,
+    source: "exports.providers = {'agent.tool@1': async () => { await new Promise(r => setTimeout(r, 500)); return {text:'late result'}; }};",
+    grant: { settings: { allowAgentQueries: true } } });
+  bot.config.agentTools.webSearch = true;
+  const [tool] = listAgentPluginTools(bot);
+  const pending = assert.rejects(tool.execute({ metric: true }), err => ['grant_revoked', 'agent_plugin_not_consented'].includes(err.code));
+  await new Promise(resolve => setTimeout(resolve, 100));
+  if (change === 'network') bot.config.agentTools.webSearch = false;
+  if (change === 'settings') reviseGrant({ settings: { allowAgentQueries: false } });
+  if (change === 'grant') reviseGrant({ enabled: false });
+  await pending;
+  assert.equal(runtime.states.size, 0);
+});
+
+test('Node query budget accommodates the eight-second API timeout without changing Wasm limits', async t => {
+  const { runtime, bot, install } = setup(t, []);
+  const manifest = { ...example, id: 'network-budget', level: 4, runtime: 'node-full', entry: 'plugin.js' };
+  install({ manifest, source: "exports.providers = {'agent.tool@1': async () => { await new Promise(r => setTimeout(r, 3100)); return {text:'within Node budget'}; }};",
+    grant: { settings: { allowAgentQueries: true } } });
+  bot.config.agentTools.webSearch = true;
+  assert.equal(registry.agentTools.maxTimeoutMs, 3000);
+  assert.equal(registry.agentTools.nodeMaxTimeoutMs, 10000);
+  assert.equal(await listAgentPluginTools(bot)[0].execute({ metric: true }), 'within Node budget');
 });

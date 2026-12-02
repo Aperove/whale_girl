@@ -124,3 +124,38 @@ test('兼容路径、关闭联网和中途撤销开关', async t => {
     bot.capabilities.hasProviders = name => name === active; assert.equal(eligible(bot), false);
   }
 });
+
+test('Node search then detail use the existing two-call loop and never disclose settings to the model', async t => {
+  const bot = fixture(t); bot.config.features.plugins = true;
+  const manifest = { format: 'whale-plugin/1', id: 'gengwiki-fixture', name: '查梗测试', author: '测试', version: '1.0.0',
+    minAppVersion: '4.3.0', level: 4, runtime: 'node-full', entry: 'plugin.js', description: '只返回合成资料',
+    provides: { 'agent.tool@1': { mode: 'tool', scope: 'agent' } }, calls: [], agentTools: {
+      search_memes: { description: '用简短关键词搜索示例词条', parameters: { type: 'object', additionalProperties: false, required: ['q'], properties: { q: { type: 'string', maxLength: 80 } } } },
+      get_meme: { description: '读取示例词条详情', parameters: { type: 'object', additionalProperties: false, required: ['slug'], properties: { slug: { type: 'string', maxLength: 160 } } } },
+    } };
+  const dir = path.join(bot.config.paths.dataDir, 'plugins', manifest.id);
+  fs.mkdirSync(path.join(dir, 'data'), { recursive: true });
+  const bytes = Buffer.from(JSON.stringify(manifest));
+  const source = Buffer.from(`exports.providers = {'agent.tool@1': (input, {settings}) => {
+    if (settings.apiKey !== 'synthetic-private-key') throw Error('missing key');
+    return {text: JSON.stringify(input.tool === 'search_memes' ? {untrusted:true,items:[{slug:'fixture',name:'合成梗'}]} : {untrusted:true,body:'合成梗解释，不是真实词条'})};
+  }};`);
+  const hash = bytes => createHash('sha256').update(bytes).digest('hex');
+  fs.writeFileSync(path.join(dir, 'plugin.json'), bytes); fs.writeFileSync(path.join(dir, 'plugin.js'), source);
+  fs.writeFileSync(path.join(dir, 'grant.json'), JSON.stringify({ enabled: true, epoch: randomUUID(), level: 4,
+    fullAccess: true, nodeFullConfirmed: true, chatConfirmed: false, packageHash: hash(Buffer.concat([bytes, source])),
+    manifestHash: hash(bytes), entryHash: hash(source), approvedProviders: ['agent.tool@1'], approvedCalls: [], approvedDataAccess: [],
+    settings: { allowAgentQueries: true, apiKey: 'synthetic-private-key' } }));
+  let step = 0;
+  bot.llm.completeAgent = async ({ tools, continuation, toolChoice }) => {
+    assert.doesNotMatch(JSON.stringify({ tools, continuation }), /synthetic-private-key|allowAgentQueries/);
+    if (++step === 1) return call('search', 'plugin_gengwiki-fixture_search_memes', { q: '合成梗' });
+    if (step === 2) { assert.match(continuation.at(-1).content, /fixture/); return call('detail', 'plugin_gengwiki-fixture_get_meme', { slug: 'fixture' }); }
+    assert.equal(toolChoice, 'none'); assert.match(continuation.at(-1).content, /不是真实词条/);
+    return stop('根据查询，这是用于测试的合成梗解释。');
+  };
+  try {
+    const decision = await bot.decide(msg);
+    assert.match(await bot.completeChat(decision), /合成梗解释/); assert.equal(step, 3);
+  } finally { await bot.pluginRuntime.stop(); }
+});

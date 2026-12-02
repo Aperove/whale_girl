@@ -6,16 +6,19 @@ function listAgentPluginTools(bot) {
   const runtime = bot?.pluginRuntime;
   const consent = id => {
     const config = bot?.config?.agentTools;
-    return bot?.pluginRuntime === runtime && config?.enabled === true
-      && Array.isArray(config?.plugins) && config.plugins.includes(id);
+    if (bot?.pluginRuntime !== runtime || config?.enabled !== true) return false;
+    const flow = runtime.read(id);
+    if (flow?.level === 4) return flow.settings?.[policy.nodeConsentSetting] === true
+      && config.webSearch === true && bot.config.websearch?.enabled !== false;
+    return Array.isArray(config?.plugins) && config.plugins.includes(id);
   };
   const config = bot?.config?.agentTools;
-  if (config?.enabled !== true || !Array.isArray(config?.plugins) || !config.plugins.length || typeof runtime?.installed !== 'function'
+  if (config?.enabled !== true || typeof runtime?.installed !== 'function'
     || typeof runtime.invoke !== 'function') return [];
 
   const tools = [];
   for (const flow of runtime.installed()) {
-    if (!consent(flow.id) || flow.level !== policy.level || !flow.provides?.[policy.capability] || !flow.agentTools) continue;
+    if (!consent(flow.id) || !policy.levels.includes(flow.level) || !flow.provides?.[policy.capability] || !flow.agentTools) continue;
     // Keep approval identity, not plugin code/settings or mutable model-facing metadata.
     const { id, packageHash, epoch, authRevision } = flow;
     const approval = { id, packageHash, epoch, authRevision };

@@ -112,14 +112,14 @@ function validateAgentToolManifest(manifest) {
   const tools = manifest.agentTools;
   const provider = manifest.provides?.[agentPolicy.capability];
   if (!declared || !own(manifest, 'agentTools') || !isObject(tools)
-    || manifest.level !== agentPolicy.level || manifest.runtime !== 'wasm-restricted'
+    || !agentPolicy.levels.includes(manifest.level) || manifest.runtime !== registry.levels[manifest.level]?.runtime
     || manifest.compat !== undefined || manifest.dataAccess !== undefined
     || !Array.isArray(manifest.calls) || manifest.calls.length !== 0
     || provider?.mode !== 'tool' || provider.scope !== 'agent') throw bad();
   const rows = Object.entries(tools);
   if (!rows.length || rows.length > agentPolicy.maxPerPlugin) throw bad();
   for (const [key, tool] of rows) {
-    if (!agentKey.test(key) || !isObject(tool) || Object.keys(tool).length !== 2
+    if (!agentKey.test(key) || `plugin_${manifest.id}_${key}`.length > 64 || !isObject(tool) || Object.keys(tool).length !== 2
       || !own(tool, 'description') || !own(tool, 'parameters')
       || typeof tool.description !== 'string' || !tool.description.trim()
       || Buffer.byteLength(tool.description) > agentPolicy.maxDescriptionBytes || annotationError('description', tool.description)) throw bad();

@@ -84,7 +84,8 @@ namespace WhaleLauncher
                         || !sizeValue.TryGetInt64(out var size) || size <= 0 || size > PackageLimit) continue;
                     if (path != $"packages/{info.Id}-{info.Version}.zip") continue;
                     if (download != MarketRoot + path || !Regex.IsMatch(sha ?? "", @"\A[a-fA-F0-9]{64}\z")) continue;
-                    info = info with { Download = download, Sha256 = sha, DiscussionIssue = Number(item, "DiscussionIssue"), Display = ParseDisplay(item) };
+                    info = info with { Download = download, Sha256 = sha, DiscussionIssue = Number(item, "DiscussionIssue"), Display = ParseDisplay(item),
+                        IsOfficial = OfficialPlugins.Catalog(info, manifest, Text(item, "manifestSha256"), sha) };
                     if (PluginMarket.ValidCatalog(info)) result.Add(info);
                 }
                 catch (Exception ex) when (ex is InvalidDataException or JsonException or FormatException)
