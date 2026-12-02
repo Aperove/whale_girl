@@ -22,11 +22,11 @@ namespace WhaleLauncher
         /// <summary>卡片之间的固定间隙。</summary>
         internal const double Gap = 12;
 
-        /// <summary>四行卡片（标题 / 作者+版本 / 简介 / 底行动作）的标准高度。</summary>
-        internal const double StandardCardHeight = 156;
+        /// <summary>四行卡片（标题 / 作者+版本+等级 / 两行简介 / 底行动作）的标准高度。</summary>
+        internal const double StandardCardHeight = 174;
 
         /// <summary>简介最多显示的 Unicode 文本元素数，省略号也占一个。</summary>
-        internal const int DescriptionLimit = 20;
+        internal const int DescriptionLimit = 30;
 
         internal readonly record struct CardGrid(int Columns, double CardWidth, double[] ColumnWidths);
 
@@ -61,7 +61,7 @@ namespace WhaleLauncher
             itemCount <= 0 || columns <= 0 ? 0 : (int)Math.Ceiling(itemCount / (double)columns);
 
         /// <summary>
-        /// 卡片标准高度随主题字号缩放。默认字号（11）返回 156；
+        /// 卡片标准高度随主题字号缩放。默认字号（11）返回 174；
         /// 缩放上限 2.5 倍，避免极端主题把卡片拉到占满整页。
         /// </summary>
         internal static double CardHeight(double fontScale)
@@ -84,7 +84,7 @@ namespace WhaleLauncher
 
             // 元素数没到上限，说明整段都能放下。
             if (elements.Count < limit) return text;
-            // 恰好 limit 个元素：不截断，避免给刚好 20 个元素的简介硬加省略号。
+            // 恰好 limit 个元素：不截断，避免给刚好 30 个元素的简介硬加省略号。
             if (!enumerator.MoveNext()) return text;
 
             return string.Concat(elements.GetRange(0, limit - 1)) + "…";

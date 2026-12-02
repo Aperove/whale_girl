@@ -29,6 +29,27 @@ const MAX_TEXT = 16000;
 
 function create(runtime) {
   return {
+    'message.status@1': (input, plugin) => {
+      const owner = capturePluginAuthorization(plugin);
+      // 只查同一安装和授权代次的任务；不存在与不属于调用者统一返回 unknown。
+      const item = (runtime.reminders.items || []).find(row => row.id === input.id && row.kind === 'plugin'
+        && row.pluginId === owner.pluginId && row.pluginHash === owner.pluginHash
+        && row.pluginEpoch === owner.pluginEpoch && row.pluginAuthRevision === owner.pluginAuthRevision);
+      const sticker = !item && runtime.stickerService && runtime.stickerService.jobs
+        ? runtime.stickerService.jobs.get(input.id) : null;
+      const ownedSticker = sticker && sticker.pluginId === owner.pluginId && sticker.pluginHash === owner.pluginHash
+        && sticker.pluginEpoch === owner.pluginEpoch && sticker.pluginAuthRevision === owner.pluginAuthRevision
+        ? sticker : null;
+      const state = item?.status || ownedSticker?.status;
+      const status = ['pending', 'retry', 'retrying'].includes(state) ? 'queued'
+        : state === 'queued' || state === 'reserved' ? 'queued'
+          : state === 'confirmed' ? 'done'
+            : state === 'cancelled' ? 'canceled'
+              : ['sending', 'done', 'failed', 'canceled', 'unconfirmed'].includes(state) ? state : 'unknown';
+      const finishedAt = item?.finishedAt || ownedSticker?.at || 0;
+      return { id: input.id, status, confirmed: status === 'done',
+        ...(Number.isFinite(finishedAt) && finishedAt > 0 ? { finishedAt: Math.max(0, finishedAt) } : {}) };
+    },
     'message.send@1': (input, plugin) => {
       // kind='plugin' 的队列项必须绑定具体插件：没有插件上下文就没有撤销依据。
       if (!plugin) throw error('plugin_required');

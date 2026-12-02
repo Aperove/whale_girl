@@ -37,8 +37,10 @@ namespace WhaleLauncher.Views
         private string _category = "";
         private bool _showInstalled;
         private bool _pluginsEnabled;
+        private bool _featureStateKnown;
         private bool _busy;
         private PluginReadmeView _detailReadme;
+        private PluginInfo _detailInfo;
         private double _listScrollOffset;
         private readonly List<Border> _cards = new();
         private TextBlock _emptyCardMessage;
@@ -84,6 +86,7 @@ namespace WhaleLauncher.Views
             Loaded += OnPageLoaded;
             Unloaded += OnPageUnloaded;
             UpdateSearchChrome();
+            ApplyPluginGate();
         }
 
         private void OnPageLoaded(object sender, RoutedEventArgs e)
@@ -116,12 +119,32 @@ namespace WhaleLauncher.Views
             {
                 var config = await _sup.ReadConfigurationAsync("/api/features");
                 if (token != _visitToken) return;
-                if (config.Ok && config.Prop("features").ValueKind == JsonValueKind.Array)
+                _featureStateKnown = config.Ok && config.Prop("features").ValueKind == JsonValueKind.Array;
+                if (_featureStateKnown)
                     _pluginsEnabled = config.Prop("features").EnumerateArray()
                         .Any(f => f.GetProperty("key").GetString() == "plugins" && f.GetProperty("value").ValueKind == JsonValueKind.True);
+                else
+                    _pluginsEnabled = false;
                 UpdatePluginsToggle();
+                ApplyPluginGate();
+                Render();
+                if (DetailPanel.Visibility == Visibility.Visible && _detailInfo != null)
+                    ShowPluginDetail(_detailInfo);
+                if (!_featureStateKnown)
+                    Status.Text = "内核未启动或插件总开关不可读；安装、更新和启用已暂时禁用。";
             }
-            catch { /* 读取失败不阻塞免责声明门禁 */ }
+            catch
+            {
+                if (token == _visitToken)
+                {
+                    _featureStateKnown = false;
+                    _pluginsEnabled = false;
+                    UpdatePluginsToggle();
+                    ApplyPluginGate();
+                    Render();
+                    Status.Text = "读取插件总开关失败；安装、更新和启用已暂时禁用。";
+                }
+            }
         }
 
         private async Task LoadMarketAsync(int token)
@@ -577,6 +600,7 @@ namespace WhaleLauncher.Views
                 else
                 {
                     _pluginsEnabled = target;
+                    _featureStateKnown = true;
                     Status.Text = _pluginsEnabled ? "总开关已开，仍需逐个确认权限。" : "已关闭插件、人设与主题总开关。";
                 }
             }
@@ -585,6 +609,10 @@ namespace WhaleLauncher.Views
             {
                 PluginsEnabledButton.IsEnabled = true;
                 UpdatePluginsToggle();
+                ApplyPluginGate();
+                Render();
+                if (DetailPanel.Visibility == Visibility.Visible && _detailInfo != null)
+                    ShowPluginDetail(_detailInfo);
             }
         }
 
@@ -596,6 +624,17 @@ namespace WhaleLauncher.Views
             AutomationProperties.SetItemStatus(PluginsEnabledButton, _pluginsEnabled ? "已启用" : "已停用");
         }
 
+        private void ApplyPluginGate()
+        {
+            if (LocalInstallButton == null) return;
+            LocalInstallButton.IsEnabled = _pluginsEnabled;
+            LocalInstallButton.ToolTip = _pluginsEnabled
+                ? null
+                : (_featureStateKnown ? "请先启用插件总开关。" : "内核未启动或总开关不可读，暂不能安装插件。");
+            AutomationProperties.SetHelpText(LocalInstallButton,
+                _pluginsEnabled ? "从本地安装插件" : "插件总开关未启用，不能安装");
+        }
+
         private async void OnRefresh(object sender, RoutedEventArgs e) => await RefreshCatalog();
 
         private Task RefreshCatalog() => WithStatus(async () =>
@@ -603,6 +642,7 @@ namespace WhaleLauncher.Views
             _catalog = await PluginCatalog.CatalogAsync();
             Render();
             SaveCatalogCache(_catalog);
+            PluginCatalog.PruneReadmeCache(_sup.BaseDir, _catalog);
             _ = RefreshMarketDataAsync(_catalog);
             return $"市场收录 {_catalog.Length} 个插件";
         });
@@ -736,7 +776,18 @@ namespace WhaleLauncher.Views
 
         private async void OnLocal(object sender, RoutedEventArgs e)
         {
-            if (_busy) return;
+            if (!_pluginsEnabled)
+            {
+                Status.Text = _featureStateKnown
+                    ? "插件总开关关闭，不能安装或更新插件。"
+                    : "内核未启动或总开关不可读，不能安装或更新插件。";
+                return;
+            }
+            if (_busy)
+            {
+                Status.Text = "上一步操作仍在进行，请稍候。";
+                return;
+            }
             var file = AppFilePicker.Open("选择鲸鲸插件包", ".zip");
             if (file == null) return;
             await WithStatus(async () =>
@@ -779,7 +830,11 @@ namespace WhaleLauncher.Views
 
         private async Task WithStatus(Func<Task<string>> action)
         {
-            if (_busy) return;
+            if (_busy)
+            {
+                Status.Text = "上一步操作仍在进行，请稍候。";
+                return;
+            }
             _busy = true;
             Status.Text = "正在处理…";
             try { Status.Text = await action(); }
@@ -827,7 +882,7 @@ namespace WhaleLauncher.Views
             catch (Exception ex) { Status.Text = "读取插件失败：" + ex.Message; }
         }
 
-        /// <summary>四行卡片：标题、作者+版本、简介（≤20 个文本元素）、底行评论/收藏/安装。</summary>
+        /// <summary>四行卡片：标题、作者+版本+等级、30 字简介、底行评论/收藏/安装。</summary>
         private Border BuildCard(PluginInfo info, IReadOnlyDictionary<string, PluginInfo> local)
         {
             var card = new Border
@@ -858,23 +913,28 @@ namespace WhaleLauncher.Views
             Grid.SetRow(titleRow, 0);
             body.Children.Add(titleRow);
 
+            var authorRow = new Grid { Margin = new Thickness(0, 2, 0, 0) };
+            authorRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            authorRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var author = Small(PluginMarket.SafeText(info.Author, 80) + "  ·  v" + info.Version);
             author.TextWrapping = TextWrapping.NoWrap;
             author.TextTrimming = TextTrimming.CharacterEllipsis;
-            author.Margin = new Thickness(0, 2, 0, 0);
-            // 兼容范围、等级和类型不占第五行，放进作者行的 Tooltip；完整能力披露在详情/授权弹窗。
+            author.Margin = new Thickness(0);
             author.ToolTip = info.CompatibilityLabel + "\n"
                 + (info.IsTheme ? "0 级 · 纯数据主题" : info.IsUnified ? PermissionLabel(info) : info.IsPersona ? "类型：人设预设" : "旧版插件（不可执行）");
-            Grid.SetRow(author, 1);
-            body.Children.Add(author);
+            authorRow.Children.Add(author);
+            var level = LevelBadge(info);
+            Grid.SetColumn(level, 1);
+            authorRow.Children.Add(level);
+            Grid.SetRow(authorRow, 1);
+            body.Children.Add(authorRow);
 
             var descriptionText = PluginMarket.SafeText(info.Description, 600);
             var description = new TextBlock
             {
                 Text = PluginCardLayout.Describe(descriptionText, PluginCardLayout.DescriptionLimit),
                 Style = (Style)FindResource("Small"),
-                TextWrapping = TextWrapping.NoWrap,
-                TextTrimming = TextTrimming.CharacterEllipsis,
+                TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 4, 0, 0),
                 ToolTip = descriptionText,
             };
@@ -930,6 +990,42 @@ namespace WhaleLauncher.Views
             return row;
         }
 
+        private Border LevelBadge(PluginInfo info)
+        {
+            var (label, tooltip, foreground, background) = info switch
+            {
+                { IsPersona: true } => ("纯数据", "人设预设 · 纯数据，不执行代码",
+                    Color.FromRgb(0x86, 0xAD, 0xFF), Color.FromRgb(0x1A, 0x2A, 0x47)),
+                { IsTheme: true } => ("LV.0", PluginMarket.LevelName(0) ?? "LV.0",
+                    Color.FromRgb(0x86, 0xAD, 0xFF), Color.FromRgb(0x1A, 0x2A, 0x47)),
+                { IsUnified: true, Level: 1 } => ("LV.1", PluginMarket.LevelName(1) ?? "LV.1",
+                    Color.FromRgb(0x98, 0xA6, 0xB8), Color.FromRgb(0x1A, 0x24, 0x31)),
+                { IsUnified: true, Level: 2 } => ("LV.2", PluginMarket.LevelName(2) ?? "LV.2",
+                    Color.FromRgb(0x48, 0xE3, 0xA1), Color.FromRgb(0x12, 0x31, 0x26)),
+                { IsUnified: true, Level: 3 } => ("LV.3", PluginMarket.LevelName(3) ?? "LV.3",
+                    Color.FromRgb(0xFF, 0xC2, 0x66), Color.FromRgb(0x3A, 0x2A, 0x12)),
+                { IsUnified: true, Level: 4 } => ("LV.4", PluginMarket.LevelName(4) ?? "LV.4",
+                    Color.FromRgb(0xFF, 0x7B, 0x7B), Color.FromRgb(0x3A, 0x17, 0x1A)),
+                _ => ("未知", "未知插件等级", Color.FromRgb(0x98, 0xA6, 0xB8), Color.FromRgb(0x1A, 0x24, 0x31)),
+            };
+            var text = new TextBlock
+            {
+                Text = label, Foreground = new SolidColorBrush(foreground),
+                FontSize = 10.5, FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            var badge = new Border
+            {
+                Child = text, Background = new SolidColorBrush(background),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(0x90, foreground.R, foreground.G, foreground.B)),
+                BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(5),
+                Padding = new Thickness(6, 1, 6, 1), Margin = new Thickness(6, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center, ToolTip = tooltip,
+            };
+            AutomationProperties.SetName(badge, tooltip);
+            return badge;
+        }
+
         private void AddCardActivity(Panel panel, PluginInfo listing)
         {
             var issue = listing.DiscussionIssue;
@@ -980,7 +1076,7 @@ namespace WhaleLauncher.Views
                     await _market.InstallAsync(info);
                     if (info.IsPersona) _sup.NotifyPersonaChanged();
                     return "已安装 v" + info.Version + "，可在「已安装」管理。";
-                });
+                }, true, _pluginsEnabled, _pluginsEnabled ? null : "请先启用插件总开关。");
             }
             else if (Version.TryParse(info.Version, out var directory) && Version.TryParse(current.Version, out var installed)
                 && directory > installed)
@@ -990,12 +1086,13 @@ namespace WhaleLauncher.Views
                     await _market.InstallAsync(info);
                     if (info.IsPersona) _sup.NotifyPersonaChanged();
                     return "已安装 v" + info.Version + "，可在「已安装」管理。";
-                });
+                }, true, _pluginsEnabled, _pluginsEnabled ? null : "请先启用插件总开关。");
             }
             else panel.Children.Add(Small("已安装"));
         }
 
-        private void AddCardButton(Panel panel, string title, Func<Task<string>> action, bool primary = true)
+        private void AddCardButton(Panel panel, string title, Func<Task<string>> action, bool primary = true,
+            bool enabled = true, string toolTip = null)
         {
             var button = new Button
             {
@@ -1004,8 +1101,10 @@ namespace WhaleLauncher.Views
                 FontSize = 11,
                 Padding = new Thickness(10, 5, 10, 5),
                 Margin = new Thickness(0, 0, 6, 0),
+                IsEnabled = enabled,
+                ToolTip = toolTip,
             };
-            button.Click += async (_, _) => await WithStatus(action);
+            if (enabled) button.Click += async (_, _) => await WithStatus(action);
             panel.Children.Add(button);
         }
 
@@ -1173,6 +1272,7 @@ namespace WhaleLauncher.Views
         /// <summary>页内二级详情：标题、版本、作者、更新时间、简介、动作行和 README；不新建窗口。</summary>
         private async void ShowPluginDetail(PluginInfo info)
         {
+            _detailInfo = info;
             var installed = _market.Installed().FirstOrDefault(item => item.Id == info.Id);
             var enabled = installed != null && (info.IsTheme ? ThemeActive(installed) : _market.Enabled(info.Id));
             var currentVersion = installed == null ? "未安装" : "v" + installed.Version;
@@ -1231,37 +1331,66 @@ namespace WhaleLauncher.Views
             readmeHost.Children.Add(_detailReadme);
             var loading = Small("正在读取图文介绍…");
             readmeHost.Children.Add(loading);
-            try
+            var retry = new Button
             {
-                var asset = await PluginCatalog.FetchReadmeAsync(info);
-                if (!ReferenceEquals(DetailContent.Content, content)) return;
-                if (asset.Bytes == null)
+                Content = "重试 README",
+                Style = (Style)FindResource("Ghost"),
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Margin = new Thickness(0, 6, 0, 0),
+                Visibility = Visibility.Collapsed,
+            };
+            readmeHost.Children.Add(retry);
+            async Task LoadReadmeAsync()
+            {
+                retry.Visibility = Visibility.Collapsed;
+                loading.Visibility = Visibility.Visible;
+                loading.Text = "正在读取图文介绍…";
+                _detailReadme.Visibility = Visibility.Visible;
+                try
                 {
-                    loading.Text = "暂无图文介绍";
-                    _detailReadme.Visibility = Visibility.Collapsed;
-                    return;
-                }
-                await _detailReadme.ShowAsync(new PluginReadmeContent
-                {
-                    Markdown = Encoding.UTF8.GetString(asset.Bytes),
-                    SourceLabel = "README.md（目录）",
-                    LoadImage = async (src, _) =>
+                    var asset = await PluginCatalog.FetchReadmeAsync(info, _sup.BaseDir);
+                    if (!ReferenceEquals(DetailContent.Content, content)) return;
+                    if (asset.Bytes == null)
                     {
-                        var image = await PluginCatalog.FetchImageAsync(info, src);
-                        return image.Bytes == null
-                            ? PluginReadmeResource.Failure(image.Error ?? "图片加载失败")
-                            : new PluginReadmeResource(image.Bytes, null, null);
-                    },
-                    OpenLink = OpenHttpsLink,
-                });
-                loading.Visibility = Visibility.Collapsed;
+                        loading.Text = asset.Code switch
+                        {
+                            "missing" => "作者未提供 README。",
+                            "mismatch" => "README 与目录声明不一致，请等待作者同步目录。",
+                            "timeout" => "README 读取超时，请稍后重试。",
+                            _ => "README 暂时无法读取，请检查网络后重试。",
+                        };
+                        _detailReadme.Visibility = Visibility.Collapsed;
+                        retry.Visibility = Visibility.Visible;
+                        return;
+                    }
+                    await _detailReadme.ShowAsync(new PluginReadmeContent
+                    {
+                        Markdown = new UTF8Encoding(false, true).GetString(asset.Bytes),
+                        SourceLabel = "README.md（目录）",
+                        LoadImage = async (src, _) =>
+                        {
+                            var image = await PluginCatalog.FetchImageAsync(info, src);
+                            return image.Bytes == null
+                                ? PluginReadmeResource.Failure(image.Error ?? "图片加载失败")
+                                : new PluginReadmeResource(image.Bytes, null, null);
+                        },
+                        OpenLink = OpenHttpsLink,
+                    });
+                    loading.Visibility = Visibility.Collapsed;
+                    retry.Visibility = Visibility.Collapsed;
+                }
+                catch (Exception ex)
+                {
+                    if (!ReferenceEquals(DetailContent.Content, content)) return;
+                    loading.Text = "README 渲染失败。";
+                    loading.Visibility = Visibility.Visible;
+                    _detailReadme.Visibility = Visibility.Collapsed;
+                    retry.Visibility = Visibility.Visible;
+                    Status.Text = "图文介绍加载失败：" + PluginMarket.SafeText(ex.Message, 160);
+                }
             }
-            catch (Exception ex)
-            {
-                loading.Text = "暂无图文介绍";
-                if (_detailReadme != null) _detailReadme.Visibility = Visibility.Collapsed;
-                Status.Text = "图文介绍加载失败：" + PluginMarket.SafeText(ex.Message, 160);
-            }
+            retry.Click += async (_, _) => await LoadReadmeAsync();
+            await LoadReadmeAsync();
         }
 
         private void AddDetailActions(Panel actions, PluginInfo info, PluginInfo installed, bool enabled)
@@ -1288,7 +1417,7 @@ namespace WhaleLauncher.Views
                     if (info.IsPersona) _sup.NotifyPersonaChanged();
                     ShowPluginDetail(info);
                     return "已安装 v" + info.Version;
-                });
+                }, true, _pluginsEnabled, _pluginsEnabled ? null : "请先启用插件总开关。");
             }
             else
             {
@@ -1306,7 +1435,8 @@ namespace WhaleLauncher.Views
                 () => installed != null && !enabled && info.IsUnified
                     ? OpenSettingsForEnable(installed)
                     : ToggleDetailPlugin(info, installed, enabled),
-                false, installed != null && compatible);
+                false, installed != null && compatible && (enabled || _pluginsEnabled),
+                installed != null && compatible && !enabled && !_pluginsEnabled ? "请先启用插件总开关。" : null);
 
             AddButton(actions, "卸载", async () =>
                 {
@@ -1346,6 +1476,8 @@ namespace WhaleLauncher.Views
         private async Task<string> ToggleDetailPlugin(PluginInfo info, PluginInfo installed, bool enabled,
             PluginPermissionSelection selected = null)
         {
+            if (!enabled && !_pluginsEnabled)
+                return _featureStateKnown ? "插件总开关关闭，不能启用或运行。" : "总开关状态未知，不能启用或运行。";
             if (info.IsTheme)
             {
                 if (enabled)
@@ -1408,6 +1540,7 @@ namespace WhaleLauncher.Views
 
         private void OnBack(object sender, RoutedEventArgs e)
         {
+            _detailInfo = null;
             CloseDetailReadme();
             DetailContent.Content = null;
             DetailPanel.Visibility = Visibility.Collapsed;
@@ -1511,10 +1644,16 @@ namespace WhaleLauncher.Views
                     Content = enabled ? "更新权限" : "保存权限并启用",
                     Style = (Style)FindResource("Primary"),
                     Margin = new Thickness(0, 0, 8, 0),
+                    IsEnabled = enabled || _pluginsEnabled,
+                    ToolTip = enabled || _pluginsEnabled ? null : "请先启用插件总开关。",
                 };
                 savePermissions.Click += async (_, _) =>
                 {
-                    if (_busy) return;
+                    if (_busy)
+                    {
+                        permissionStatus.Text = "上一步操作仍在进行，请稍候。";
+                        return;
+                    }
                     _busy = true;
                     permissionStatus.Text = "正在保存权限…";
                     try
@@ -1602,6 +1741,7 @@ namespace WhaleLauncher.Views
         /// <summary>唯一的手动运行路径：仍走原来的 /api/plugins/run + tool.run@1，不新增权限或入口。</summary>
         private Func<string, Task<string>> RunUnifiedTool(PluginInfo info) => async inputText =>
         {
+            if (!_pluginsEnabled) throw new InvalidOperationException("请先启用插件总开关");
             if (!_sup.NodeRunning) throw new InvalidOperationException("请先启动鲸鲸内核");
             using var payload = JsonDocument.Parse(inputText);
             var response = await Api.PostJson(_sup.Url, "/api/plugins/run",

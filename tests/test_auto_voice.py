@@ -196,3 +196,14 @@ class LatencyTests(unittest.TestCase):
                 self.assertEqual(len(starts),expected)
 
 if __name__ == '__main__': unittest.main()
+
+class PluginTurnTests(unittest.TestCase):
+    def test_turn_decision_is_local_and_obeys_disable_scope_and_text(self):
+        c = {'Enabled': True, 'Groups': True, 'Probability': 25}
+        self.assertTrue(v.choose(c, '你好', True, lambda: 1, turn={'delivery': 'voice'}))
+        self.assertFalse(v.choose(c, '发条语音', True, lambda: 0, turn={'delivery': 'text'}))
+        self.assertFalse(v.choose(c, '用文字回复', True, lambda: 0, turn={'delivery': 'voice'}))
+        self.assertFalse(v.choose({**c, 'Enabled': False}, '你好', True, lambda: 0, turn={'delivery': 'voice'}))
+        self.assertFalse(v.choose({**c, 'Groups': False}, '你好', True, lambda: 0, turn={'delivery': 'voice'}))
+        self.assertEqual(c['Probability'], 25)
+        self.assertFalse(v.choose(c, '你好', True, lambda: 1))

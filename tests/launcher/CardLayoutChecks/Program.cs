@@ -8,7 +8,7 @@ using WhaleLauncher;
 // 插件卡片网格的纯行为检查（无窗口、无网络、不启动微信）：
 //   1. 阈值上下 / 来回 resize 时列数、卡宽、列宽合计是否严格等于可用宽；
 //   2. 真实 WPF Grid 测量下，卡片实际宽度与右边界不越界，少量条目不被拉成整行；
-//   3. 简介按 Unicode 文本元素截断、省略号计入 20，emoji 组合不被劈开。
+//   3. 简介按 Unicode 文本元素截断、省略号计入 30，emoji 组合不被劈开。
 // 直接编译 launcher/PluginCardLayout.cs，不加载主程序，也不需要管理员权限。
 
 internal static class Program
@@ -167,32 +167,32 @@ internal static class Program
     {
         Check(PluginCardLayout.Describe(null) == "", "null 简介为空");
         Check(PluginCardLayout.Describe("") == "", "空简介为空");
-        var twenty = new string('a', 20);
-        Check(PluginCardLayout.Describe(twenty) == twenty, "20 个 ASCII 不截断");
-        var result = PluginCardLayout.Describe(new string('a', 21));
-        Check(TextElements(result) == 20 && result.EndsWith('…'), "21 个 ASCII 截成 19+…", result);
-        Check(result.StartsWith(new string('a', 19), StringComparison.Ordinal), "截断保留前 19 个", result);
+        var thirty = new string('a', 30);
+        Check(PluginCardLayout.Describe(thirty) == thirty, "30 个 ASCII 不截断");
+        var result = PluginCardLayout.Describe(new string('a', 31));
+        Check(TextElements(result) == 30 && result.EndsWith('…'), "31 个 ASCII 截成 29+…", result);
+        Check(result.StartsWith(new string('a', 29), StringComparison.Ordinal), "截断保留前 29 个", result);
 
         // emoji 组合：一个 ZWJ 家庭算一个 Unicode 文本元素。
         const string family = "👨‍👩‍👧‍👦";
-        var families20 = string.Concat(System.Linq.Enumerable.Repeat(family, 20));
-        Check(PluginCardLayout.Describe(families20) == families20, "20 个 ZWJ 家庭不截断", families20.Length);
-        var families21 = string.Concat(System.Linq.Enumerable.Repeat(family, 21));
-        var familyResult = PluginCardLayout.Describe(families21);
-        Check(TextElements(familyResult) == 20 && familyResult.EndsWith('…'), "21 个 ZWJ 家庭截成 19+…", familyResult);
-        Check(CountOccurrences(familyResult, family) == 19, "ZWJ 家庭没有被劈开", CountOccurrences(familyResult, family));
+        var families30 = string.Concat(System.Linq.Enumerable.Repeat(family, 30));
+        Check(PluginCardLayout.Describe(families30) == families30, "30 个 ZWJ 家庭不截断", families30.Length);
+        var families31 = string.Concat(System.Linq.Enumerable.Repeat(family, 31));
+        var familyResult = PluginCardLayout.Describe(families31);
+        Check(TextElements(familyResult) == 30 && familyResult.EndsWith('…'), "31 个 ZWJ 家庭截成 29+…", familyResult);
+        Check(CountOccurrences(familyResult, family) == 29, "ZWJ 家庭没有被劈开", CountOccurrences(familyResult, family));
 
         // 组合重音、旗帜、变体选择符都按一个文本元素处理。
         var combining = "e" + "\u0301";
-        var combining21 = string.Concat(System.Linq.Enumerable.Repeat(combining, 21));
-        var combiningResult = PluginCardLayout.Describe(combining21);
-        Check(TextElements(combiningResult) == 20 && combiningResult.EndsWith('…'), "组合重音截断", combiningResult);
+        var combining31 = string.Concat(System.Linq.Enumerable.Repeat(combining, 31));
+        var combiningResult = PluginCardLayout.Describe(combining31);
+        Check(TextElements(combiningResult) == 30 && combiningResult.EndsWith('…'), "组合重音截断", combiningResult);
 
-        var flags = string.Concat(System.Linq.Enumerable.Repeat("🇨🇳", 21));
-        Check(TextElements(PluginCardLayout.Describe(flags)) == 20, "旗帜按一个文本元素");
+        var flags = string.Concat(System.Linq.Enumerable.Repeat("🇨🇳", 31));
+        Check(TextElements(PluginCardLayout.Describe(flags)) == 30, "旗帜按一个文本元素");
 
-        var hearts = string.Concat(System.Linq.Enumerable.Repeat("❤️", 21));
-        Check(TextElements(PluginCardLayout.Describe(hearts)) == 20, "变体选择符按一个文本元素");
+        var hearts = string.Concat(System.Linq.Enumerable.Repeat("❤️", 31));
+        Check(TextElements(PluginCardLayout.Describe(hearts)) == 30, "变体选择符按一个文本元素");
 
         // 省略号本身计数：limit=1 时只剩省略号。
         Check(PluginCardLayout.Describe("ab", 1) == "…", "limit=1 只有省略号");
@@ -202,11 +202,11 @@ internal static class Program
 
     private static void CardHeightScaling()
     {
-        CheckClose(PluginCardLayout.CardHeight(1), 156, "默认卡高");
-        CheckClose(PluginCardLayout.CardHeight(0.5), 156, "小于 1 的缩放被夹到默认");
-        CheckClose(PluginCardLayout.CardHeight(double.NaN), 156, "NaN 缩放回默认");
-        CheckClose(PluginCardLayout.CardHeight(2.5), 390, "2.5 倍卡高");
-        CheckClose(PluginCardLayout.CardHeight(4), 390, "超过 2.5 倍被夹住");
+        CheckClose(PluginCardLayout.CardHeight(1), 174, "默认卡高");
+        CheckClose(PluginCardLayout.CardHeight(0.5), 174, "小于 1 的缩放被夹到默认");
+        CheckClose(PluginCardLayout.CardHeight(double.NaN), 174, "NaN 缩放回默认");
+        CheckClose(PluginCardLayout.CardHeight(2.5), 435, "2.5 倍卡高");
+        CheckClose(PluginCardLayout.CardHeight(4), 435, "超过 2.5 倍被夹住");
     }
 
     private static int TextElements(string text)

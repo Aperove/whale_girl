@@ -97,7 +97,7 @@ function compareVersion(left, right) {
   return 0;
 }
 
-const descriptorKeys = rule => ['mode', 'scope', ...(rule.intervalSeconds ? ['intervalSeconds'] : [])];
+const descriptorKeys = rule => ['mode', 'scope', ...(rule.intervalSeconds ? ['intervalSeconds'] : []), ...(rule.priority ? ['priority'] : [])];
 
 function validateProviderInterval(rule, descriptor) {
   const value = descriptor.intervalSeconds;
@@ -195,6 +195,8 @@ function validateManifestShape(manifest) {
     const rule = registry.providers[name];
     if (!own(registry.providers, name) || !level.providers.includes(name) || !isObject(descriptor) || Object.keys(descriptor).some(key => !descriptorKeys(rule).includes(key))
       || !rule.modes.includes(descriptor.mode) || !rule.scopes.includes(descriptor.scope)) throw fail('manifest_provider_invalid');
+    if (descriptor.priority !== undefined && (descriptor.mode !== 'route' || !Number.isSafeInteger(descriptor.priority)
+      || descriptor.priority < rule.priority?.minimum || descriptor.priority > rule.priority?.maximum)) throw fail('manifest_provider_invalid');
     if (!validateProviderInterval(rule, descriptor)) throw fail('manifest_provider_interval_invalid');
   }
   // compat 的旧 hook 表是注册表登记的唯一映射：声明了映射不到的 provider（如 tool.run@1）

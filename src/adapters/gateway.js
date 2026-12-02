@@ -340,6 +340,7 @@ class Gateway {
       ...(wantsPat ? { pat: true, ...(patId ? { patId } : {}) } : {}),
       ...(sticker ? { sticker } : {}),
       ...(localWechat && result.separateText ? { separateText: true } : {}),
+      ...(localWechat && result.voice ? { voice: result.voice } : {}),
       // 群里要真的 @ 某人时，桥接据此调 at_member
       mention: result.mention || '',
       ...(result.commandType ? { commandType: result.commandType } : {}),
