@@ -504,6 +504,15 @@ namespace WhaleLauncher.Views
             "message.send@1" => "message.send@1（向微信排队发送消息；排队不等于已送达）",
             "message.sendCover@1" => "message.sendCover@1（向微信排队发送语音封面；独立授权，排队不等于已送达）",
             "message.sendImage@1" => "message.sendImage@1（向微信排队发送图片；独立授权，排队不等于已送达）",
+            "message.status@1" => "message.status@1（按插件归属查询发送回执；未确认不算送达）",
+            "process.start@1" => "process.start@1（启动宿主受管后台进程；停用、撤权或超时会终止）",
+            "process.status@1" => "process.status@1（查询本插件受管进程状态）",
+            "process.cancel@1" => "process.cancel@1（取消本插件受管进程）",
+            "voice.settings@1" => "voice.settings@1（只读本轮语音配置与预设，不读取密钥）",
+            "care.context@1" => "care.context@1（只读官方主动搭话目标、时段、频率和主人策略）",
+            "relay.start@1" => "relay.start@1（启动宿主受管的本机 API 转发监听）",
+            "relay.status@1" => "relay.status@1（查询本插件受管转发状态）",
+            "relay.stop@1" => "relay.stop@1（停止本插件受管转发）",
             _ => call + "（未识别的宿主能力；按外部副作用处理，默认不授权）",
         };
 

@@ -111,6 +111,13 @@ function create(runtime) {
       if (!input || typeof input !== 'object' || Array.isArray(input)) throw error('invalid_host_capability_input');
       const chatId = text(input.chatId, 120).trim();
       if (!chatId) throw error('invalid_host_capability_input');
+      const localFile = text(input.file, 400).trim();
+      if (localFile) {
+        const authorization = capturePluginAuthorization(plugin);
+        const item = runtime.stickerService.enqueueFile(localFile, chatId, text(input.name, 80),
+          { ...authorization, pluginCall: 'message.sendImage@1' });
+        return { id: String(item.id ?? '').slice(0, 80), status: 'queued', confirmed: false };
+      }
       let image;
       try {
         image = await remoteImage.fetchImage(input.url, { fetchImpl: runtime.fetchImpl || globalThis.fetch });
@@ -120,12 +127,12 @@ function create(runtime) {
       }
       const root = stickers.stickerDir(runtime.config, runtime.config.root);
       stickers.safeDirectory(path.join(root, '梗Wiki'));
-      const file = remoteImage.saveImage(root, image);
+      const cachedFile = remoteImage.saveImage(root, image);
       const authorization = {
         ...capturePluginAuthorization(plugin),
         pluginCall: 'message.sendImage@1',
       };
-      const item = runtime.stickerService.enqueueImage(file, text(input.name, 80) || chatId, authorization);
+      const item = runtime.stickerService.enqueueImage(cachedFile, text(input.name, 80) || chatId, authorization);
       return { id: String(item.id ?? '').slice(0, 80), status: 'queued', confirmed: false };
     },
   };
