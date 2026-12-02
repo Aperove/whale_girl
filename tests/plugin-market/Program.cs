@@ -105,6 +105,28 @@ try
     Check(scheduled.Info.Provides["task.tick@1"].IntervalSeconds == 30, "读取合法的定时周期");
     Reject(() => PluginMarket.ReadPackage(Pack(ScheduledManifest("""{"mode":"schedule","scope":"all"}"""), "plugin.js", scheduledEntry)), "定时周期必填");
     Reject(() => PluginMarket.ReadPackage(Pack(ScheduledManifest("""{"mode":"schedule","scope":"all","intervalSeconds":86401}"""), "plugin.js", scheduledEntry)), "拒绝越界周期");
+
+    byte[] RouteManifest(string descriptor) => Encoding.UTF8.GetBytes("""
+        {"format":"whale-plugin/1","level":4,"id":"route-demo","name":"路由","author":"测试","version":"1.0.0",
+         "minAppVersion":"4.3.0","description":"测试","runtime":"node-full","entry":"plugin.js",
+         "provides":{"chat.generate@1":__DESCRIPTOR__},"calls":[]}
+        """.Replace("__DESCRIPTOR__", descriptor));
+    var route = PluginMarket.ReadPackage(Pack(RouteManifest("""{"mode":"route","scope":"all","priority":200}"""), "plugin.js", script));
+    Check(route.Info.Provides["chat.generate@1"].Mode == "route", "读取 route provider");
+    Reject(() => PluginMarket.ReadPackage(Pack(RouteManifest("""{"mode":"route","scope":"all","priority":1001}"""), "plugin.js", script)), "拒绝越界 route priority");
+    Reject(() => PluginMarket.ReadPackage(Pack(RouteManifest("""{"mode":"replace","scope":"all","priority":1}"""), "plugin.js", script)), "非 route 不允许 priority");
+
+    var agentNode = Encoding.UTF8.GetBytes("""
+        {"format":"whale-plugin/1","level":4,"id":"agent-node-demo","name":"Agent","author":"测试","version":"1.0.0",
+         "minAppVersion":"4.3.0","description":"测试","runtime":"node-full","entry":"plugin.js",
+         "provides":{"agent.tool@1":{"mode":"tool","scope":"agent"}},
+         "calls":["status.read@1"],
+         "settingsSchema":{"type":"object","properties":{"allowAgentQueries":{"type":"boolean"}},"additionalProperties":false},
+         "agentTools":{"lookup":{"description":"Lookup","parameters":{"type":"object","properties":{"q":{"type":"string","maxLength":20}},
+           "required":["q"],"additionalProperties":false}}}}
+        """);
+    var agentPackage = PluginMarket.ReadPackage(Pack(agentNode, "plugin.js", script));
+    Check(agentPackage.Info.Calls.SequenceEqual(["status.read@1"]), "4 级 Agent 工具允许声明已开放 calls");
     Reject(() => PluginMarket.ReadPackage(Pack(manifest, "../plugin.js", script)), "禁止 ZIP 路径穿越");
     Reject(() => PluginMarket.ReadPackage(Pack(manifest, "plugin.js", [0xff, 0xfe])), "入口必须是 UTF-8");
     Check(PluginMarket.DocumentUrl("context-notes", tutorial: false) ==

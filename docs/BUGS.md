@@ -7,6 +7,7 @@
 
 | # | 现象 | 根因 | 修复 | 版本 | 回归测试 |
 | --- | --- | --- | --- | --- | --- |
+| 141 | 更新市场后，启动器里的插件比市场目录少 | 启动器清单校验未接受 `route` provider 的 `priority`，也错误禁止 4 级 Agent 工具声明已开放 `calls`，解析时静默丢弃条目 | 按共享注册表校验 route priority 范围，并按 `agentTools.levelPolicies` 放行 4 级 Agent calls；重新发布 EXE | 4.3.0 | `tests/plugin-market/Program.cs` |
 | 140 | 旧版明确“交还宿主”的生成插件迁移为 `route` 后，普通聊天会变成空回复或再次调用付费模型 | `chat.generate@1` 只支持 replace，插件只能模拟原模型；多个 fallback 还会重复调用内置生成 | 新增严格 pass 路由契约，所有路由放行时只调用一次本轮原生生成；异常不再自动二次计费，调用方取消也不进入 fallback | 4.3.0 | `tests/plugin-route-parity.test.js` |
 | 139 | 翻唱插件开始渲染后子进程随即消失，状态却显示调用成功 | 每个插件 worker 是短生命周期，普通 detached 子进程会随 Windows worker 进程树回收 | 新增宿主受管后台进程能力：宿主持有子进程、限制并发/超时/环境，支持查询、取消、撤权和停机清理 | 4.3.0 | `tests/plugin-process-manager.test.js` |
 | 138 | 插件把 `queued` 当已送达，翻唱或主动消息发送失败后不再重试 | 协议只有排队结果，没有按插件归属查询终态的能力 | 新增 `message.status@1`，只允许同一安装、授权代次查询；`confirmed` 仅在宿主收到确认终态时为真，未确认/未知不会自动重发 | 4.3.0 | `tests/feature-capabilities-message.test.js`、`tests/test_auto_voice.py` |
