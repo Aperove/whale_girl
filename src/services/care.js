@@ -340,6 +340,7 @@ module.exports = {
   careWhitelist,
   defaultWhitelist,
   careTargets,
+  carePermissions,
   careDecide,
   isMasterTarget,
   CARE_TEMPLATES,

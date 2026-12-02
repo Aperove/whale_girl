@@ -720,6 +720,7 @@ class Bot {
       }, decision.key);
       const result = await this.capabilities.invoke('chat.before_send@1', input,
         { key: decision.key, signal, chatId: String(decision.msg?.chatId || '').slice(0, 120) });
+      if (result?.voice && decision.msg?.platform === 'wechat') decision.voice = structuredClone(result.voice);
       return typeof result?.text === 'string' ? this.sanitizePluginReplyText(result.text) : text;
     } catch (err) {
       if (signal?.aborted) throw err;
@@ -803,9 +804,10 @@ class Bot {
       // 就是这样覆盖 canned 的，配额/授权回归依赖它（插件返回空时要能回滚草稿）。
       if (decision.action === 'reply' && !decision.mock && this.capabilities.hasProviders('chat.generate@1')) {
         let builtinExecuted = false;
-        const { platform, chatType, chatId, senderId, text } = this.providerMessage(decision.msg);
+        const message = this.providerMessage(decision.msg);
         const generated = await this.capabilities.invoke('chat.generate@1', {
-          message: { platform, chatType, chatId, senderId, text }, system: String(decision.system || ''),
+          message, system: String(decision.system || ''),
+          webText: String(decision.msg?.webText || '').slice(0, 32000),
           turns: (Array.isArray(decision.turns) ? decision.turns : []).slice(-100).map(({ role, content }) => ({ role, content })),
         }, { key: decision.key, signal, builtin: async () => {
           builtinExecuted = true;
@@ -1420,7 +1422,7 @@ class Bot {
     const msg = this.normalize(rawMsg);
     const decision = { key: this.sessionKey(msg), msg };
     return this.applyBeforeSend(decision, text, { signal })
-      .then(clean => this._finishTakeoverReplyCore(rawMsg, { ...output, reply: clean }, { signal }));
+      .then(clean => this._finishTakeoverReplyCore(rawMsg, { ...output, reply: clean, ...(decision.voice ? { voice: decision.voice } : {}) }, { signal }));
   }
 
   _finishTakeoverReplyCore(rawMsg, output = {}, { signal } = {}) {
@@ -1453,7 +1455,7 @@ class Bot {
         if (signal?.aborted) return { cancelled: true, action: 'ignore', reason: 'cancelled' };
         return { action: 'ignore', reason: decision.reason === 'plugin' ? 'empty_reply' : decision.reason };
       }
-      const result = { action: 'reply', reply: decision.finalText || text, bubbles, reason: 'plugin' };
+      const result = { action: 'reply', reply: decision.finalText || text, bubbles, reason: 'plugin', ...(output.voice ? { voice: output.voice } : {}) };
       if (output.mention) result.mention = String(output.mention);
       if (decision.separateText) result.separateText = true;
       if (decision.stickerCategory) result.stickerCategory = decision.stickerCategory;
@@ -1735,7 +1737,7 @@ class Bot {
     // 拍一拍没有正文也算有效结果：交回 pat/patId，让网关去执行那一下。
     const pat = decision.pat ? { pat: true, ...(decision.patId ? { patId: decision.patId } : {}) } : {};
     if (!bubbles.length) return { text: '', bubbles, reason: decision.reason, ...pat };
-    return { text: decision.finalText || clean, bubbles, reason: decision.reason, ...pat };
+    return { text: decision.finalText || clean, bubbles, reason: decision.reason, ...pat, ...(decision.voice ? { voice: decision.voice } : {}) };
   }
 
   finalize(decision, text, options) {
@@ -2077,6 +2079,7 @@ class Bot {
       action: 'reply',
       reply: finalText,
       bubbles,
+      ...(finished.voice ? { voice: finished.voice } : {}),
       mention: decision.msg && decision.msg.chatType === 'group' ? mention : '',
       reason: decision.reason,
       mock: decision.mock,

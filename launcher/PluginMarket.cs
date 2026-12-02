@@ -28,7 +28,7 @@ namespace WhaleLauncher
     internal sealed record PluginDisplayDonation(string Afdian);
     internal sealed record PluginDisplayInfo(PluginDisplayAsset Readme, PluginDisplayImage[] Images,
         PluginDisplayDonation Donation, string UpdatedAt);
-    internal sealed record PluginAssetResult(byte[] Bytes, string Error);
+    internal sealed record PluginAssetResult(byte[] Bytes, string Error, string Code = null);
 
     internal sealed record PluginInfo(string Id, string Name, string Author, string Version, string MinAppVersion,
         string Description, string ResultLabel, int Api, string Download = null, string Sha256 = null, string Kind = "tool",

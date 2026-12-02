@@ -7,7 +7,7 @@
                 <Button x:Name="DocumentsToggle" DockPanel.Dock="Right" Content="文档（必看） ▾"
                         Style="{StaticResource Ghost}" Click="OnToggleDocuments" Margin="8,0,0,0"
                         AutomationProperties.Name="文档（必看）" AutomationProperties.HelpText="展开文档菜单" />
-                <Button DockPanel.Dock="Right" Content="从本地安装…" Style="{StaticResource Ghost}"
+                <Button x:Name="LocalInstallButton" DockPanel.Dock="Right" Content="从本地安装…" Style="{StaticResource Ghost}"
                         Click="OnLocal" Margin="8,0,0,0" />
                 <Button DockPanel.Dock="Right" Content="刷新" Style="{StaticResource Ghost}"
                         Click="OnRefresh" Margin="8,0,0,0" />

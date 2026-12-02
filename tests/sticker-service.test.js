@@ -59,6 +59,26 @@ test('上传拒绝伪装/超限/路径穿越/未知情绪；无有效批次不�
   assert.throws(() => upload(cfg, root), { statusCode: 404 });
 });
 
+test('插件图片复制到宿主附件区，按同一目标和内容去重并可查询真实回执', (t) => {
+  const { root, cfg } = fixture(t);
+  const source = path.join(root, 'source.gif');
+  fs.writeFileSync(source, GIF);
+  const service = new StickerService(cfg);
+  service.pluginAllowed = () => true;
+  const attribution = {
+    pluginId: 'xmding', pluginHash: 'hash', pluginEpoch: 'epoch',
+    pluginAuthRevision: 'auth', pluginCall: 'message.sendImage@1',
+  };
+  const first = service.enqueueFile(source, 'wxid_fixture', '文件传输助手', attribution);
+  const second = service.enqueueFile(source, 'wxid_fixture', '文件传输助手', attribution);
+  assert.equal(second.id, first.id);
+  assert.match(path.basename(first.path), /^[a-f0-9]{64}\.gif$/);
+  assert.deepEqual(fs.readFileSync(first.path), GIF);
+  assert.equal(service.claim(first.id).status, 'sending');
+  assert.equal(service.ack(first.id, 'confirmed').status, 'confirmed');
+  assert.equal(service.jobs.get(first.id).pluginId, 'xmding');
+});
+
 test('旧通用仅归入开心，炸毛和傲娇不借图', (t) => {
   const { root, cfg } = fixture(t);
   upload(cfg, root, 'angry');

@@ -59,7 +59,7 @@ public sealed class AutoVoiceSettings
 
 public static class AutoVoiceWorker
 {
-    public sealed record Job(string Text, long Hwnd, string Mode = "tts", string Sha256 = "", long Size = 0);
+    public sealed record Job(string Text, long Hwnd, string Mode = "tts", string Sha256 = "", long Size = 0, string Instructions = null);
     public sealed record Go(string Chat);
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hwnd, int command);
@@ -110,7 +110,7 @@ public static class AutoVoiceWorker
                 SpeechProviders.Get(settings.Provider);
                 var key=BreezeSpeech.LoadKey(SpeechProviders.KeyFile(root,settings.Provider));
                 double seconds=double.IsFinite(settings.SynthTimeoutSec)?Math.Clamp(settings.SynthTimeoutSec,5,90):85;
-                await SpeechProviders.Generate(settings.Provider,key,settings.Model,settings.Voice,job.Text,settings.Instructions,audio,cancel.Token,metrics,TimeSpan.FromSeconds(seconds));
+                await SpeechProviders.Generate(settings.Provider,key,settings.Model,settings.Voice,job.Text,job.Instructions is { Length: <= 8000 } ? job.Instructions : settings.Instructions,audio,cancel.Token,metrics,TimeSpan.FromSeconds(seconds));
                 audioLease=CoverAudio.OpenReadLocked(audio);
             }
             File.WriteAllText(path+".ready","ready");

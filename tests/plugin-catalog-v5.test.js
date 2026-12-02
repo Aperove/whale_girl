@@ -150,8 +150,21 @@ Check(withDiscussion.Single().DiscussionIssue == 46, "v5 评论编号保留");
 var bare = info with { Display = null };
 var readmeResult = await PluginCatalog.FetchReadmeAsync(bare);
 Check(readmeResult.Bytes == null && readmeResult.Error != null, "无 README 返回结构化错误");
+Check(readmeResult.Code == "missing", "无 README 标记 missing");
 var imageResult = await PluginCatalog.FetchImageAsync(info, "https://evil.example/a.png");
 Check(imageResult.Bytes == null && imageResult.Error != null, "未声明图片拒绝");
+
+var cacheRoot = Path.Combine(Path.GetTempPath(), "whale-readme-cache-" + Guid.NewGuid().ToString("N"));
+var cachedText = Encoding.UTF8.GetBytes("# Cached README\n\n有效缓存");
+var cachedSha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(cachedText)).ToLowerInvariant();
+var cacheDir = Path.Combine(cacheRoot, "data", "plugins", "readme-cache");
+Directory.CreateDirectory(cacheDir);
+File.WriteAllBytes(Path.Combine(cacheDir, cachedSha + ".md"), cachedText);
+var cachedInfo = info with { Display = new PluginDisplayInfo(
+    new PluginDisplayAsset("plugins/demo/README.md", cachedSha, cachedText.Length), null, null, null) };
+var cached = await PluginCatalog.FetchReadmeAsync(cachedInfo, cacheRoot);
+Check(cached.Code == "cache" && cached.Bytes != null, "README 按 SHA-256 命中缓存");
+Check(Encoding.UTF8.GetString(cached.Bytes!) == Encoding.UTF8.GetString(cachedText), "缓存正文保持原字节");
 
 Console.WriteLine("ALL OK");
 `;

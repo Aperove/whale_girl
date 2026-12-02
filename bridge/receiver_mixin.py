@@ -1009,6 +1009,8 @@ class ReceiverMixin:
                 if flow:
                     flow.record('voice', 'configuration', 'ready' if voice_state == 'VOICE_ENABLED' else 'skipped', voice_state)
                 voice_options = {'diagnostic': flow.record} if flow else {}
+                if isinstance(data.get('voice'), dict):
+                    voice_options['turn'] = data['voice']
                 if G.voice_reply.choose(voice_config, content, is_group, G.random.random, log=G.log, **voice_options):
                     spoken = '\n'.join((line.strip() for line in bubbles if line.strip()))
                     if self.send_voice_reply(spoken, target, username, **voice_options):

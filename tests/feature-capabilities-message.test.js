@@ -148,3 +148,47 @@ test('message.sendImage@1 拒绝非梗 Wiki URL、重定向和非图片', async 
   }, { plugin }), { code: 'invalid_image' });
 });
 
+test('message.status 回执只属于同一安装和授权代次，排队与未确认均不算送达',async()=>{
+ const p={...plugin('owner'),calls:['message.status@1','message.send@1']};
+ const d=new UnifiedCapabilityDispatcher({plugins:{isApproved:()=>true}});const item={id:'owned',kind:'plugin',pluginId:p.id,pluginHash:p.packageHash,pluginEpoch:p.epoch,pluginAuthRevision:p.authRevision,status:'pending',finishedAt:0,text:'不公开的正文',error:'private path'};
+ const handlers=createFeatureCapabilities({reminders:{items:[item]}});for(const [n,h] of Object.entries(handlers))d.defineHost(n,h);
+ for(const [state,status,confirmed] of [['pending','queued',false],['retry','queued',false],['sending','sending',false],['unconfirmed','unconfirmed',false],['failed','failed',false],['canceled','canceled',false],['done','done',true]]){item.status=state;assert.deepEqual(await d.invokeHost('message.status@1',{id:'owned'},{plugin:p}),{id:'owned',status,confirmed});}
+ for(const other of [{...p,id:'other'},{...p,packageHash:'new'},{...p,epoch:'new'},{...p,authRevision:'new'}])assert.deepEqual(await d.invokeHost('message.status@1',{id:'owned'},{plugin:other}),{id:'owned',status:'unknown',confirmed:false});
+});
+
+test('message.sendImage 复用受管附件队列，状态查询仍按插件归属隔离', async () => {
+  const calls = [];
+  const job = { id: 'image-1', status: 'queued', at: 0, pluginId: 'imager', pluginHash: 'hash-imager',
+    pluginEpoch: 'epoch-imager', pluginAuthRevision: 'auth-imager' };
+  const stickerService = {
+    jobs: new Map([[job.id, job]]),
+    enqueueImage(file, chatId, attribution) {
+      calls.push({ file, chatId, attribution });
+      return job;
+    },
+  };
+  const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'whale-send-image-status-'));
+  const dispatcher = new UnifiedCapabilityDispatcher({ plugins: { isApproved: () => true } });
+  const handlers = createFeatureCapabilities({
+    config: { root, sticker: { dir: 'data/stickers' } },
+    fetchImpl: async () => new Response(Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZQmcAAAAASUVORK5CYII=',
+      'base64',
+    ), { headers: { 'content-type': 'image/png' } }),
+    reminders: { items: [] },
+    stickerService,
+  });
+  for (const [name, handler] of Object.entries(handlers)) dispatcher.defineHost(name, handler);
+  const p = { id: 'imager', packageHash: 'hash-imager', epoch: 'epoch-imager',
+    authRevision: 'auth-imager', calls: ['message.sendImage@1', 'message.status@1'] };
+  assert.deepEqual(await dispatcher.invokeHost('message.sendImage@1',
+    { chatId: 'wxid_a', name: '阿海', url: 'https://api.gengwiki.com/v1/stickers/123e4567-e89b-42d3-a456-426614174000/image' },
+    { plugin: p }),
+  { id: 'image-1', status: 'queued', confirmed: false });
+  assert.equal(calls[0].attribution.pluginCall, 'message.sendImage@1');
+  assert.deepEqual(await dispatcher.invokeHost('message.status@1', { id: 'image-1' }, { plugin: p }),
+    { id: 'image-1', status: 'queued', confirmed: false });
+  job.status = 'confirmed';
+  assert.deepEqual(await dispatcher.invokeHost('message.status@1', { id: 'image-1' }, { plugin: p }),
+    { id: 'image-1', status: 'done', confirmed: true });
+});

@@ -102,3 +102,13 @@ test('memory.write@1 拒绝空正文与非对象输入，且不落任何东西',
     { code: 'invalid_host_capability_input' });
   assert.equal(store.messages(KEY, 50).length, before);
 });
+
+
+test('recent identity is bounded and explicitly requested; default projection stays unchanged',async t=>{
+  const {dispatcher}=fixture(t);
+  const basic=await dispatcher.invokeHost('memory.recent@1',CHAT);
+  assert.equal(basic.messages[0].uid,undefined);assert.equal(basic.messages[0].name,undefined);
+  const identity=await dispatcher.invokeHost('memory.recent@1',{...CHAT,includeIdentity:true});
+  assert.equal(identity.messages[0].uid,'wxid_a');assert.equal(identity.messages[0].name,'小海');
+  assert.equal(identity.messages[1].uid,'');assert.equal(identity.messages[1].name,'');
+});

@@ -113,7 +113,17 @@
         "persona.write@1",
         "settings.write@1",
         "memory.recall@1",
-        "memory.write@1"
+        "memory.write@1",
+        "process.start@1",
+        "process.status@1",
+        "process.cancel@1",
+        "voice.settings@1",
+        "message.status@1",
+        "message.sendImage@1",
+        "care.context@1",
+        "relay.start@1",
+        "relay.status@1",
+        "relay.stop@1"
       ],
       "maxEntryBytes": 8388608,
       "dataAccess": [
@@ -243,15 +253,20 @@
       "sideEffect": "manual"
     },
     "agent.tool@1": {
-      "modes": ["tool"],
-      "scopes": ["agent"],
+      "modes": [
+        "tool"
+      ],
+      "scopes": [
+        "agent"
+      ],
       "inputSchema": "agent.tool.input@1",
       "outputSchema": "agent.tool.output@1",
       "sideEffect": "none"
     },
     "chat.generate@1": {
       "modes": [
-        "replace"
+        "replace",
+        "route"
       ],
       "scopes": [
         "all"
@@ -264,7 +279,12 @@
         "system-prompt",
         "conversation-history",
         "memory-context"
-      ]
+      ],
+      "priority": {
+        "minimum": -1000,
+        "maximum": 1000
+      },
+      "passSchema": "provider.pass@1"
     },
     "chat.reply@1": {
       "modes": [
@@ -297,14 +317,20 @@
     "chat.search@1": {
       "modes": [
         "replace",
-        "enhance"
+        "enhance",
+        "route"
       ],
       "scopes": [
         "all"
       ],
       "inputSchema": "chat.search.input@1",
       "outputSchema": "chat.search.output@1",
-      "sideEffect": "network-read"
+      "sideEffect": "network-read",
+      "priority": {
+        "minimum": -1000,
+        "maximum": 1000
+      },
+      "passSchema": "provider.pass@1"
     },
     "task.tick@1": {
       "modes": [
@@ -532,6 +558,13 @@
       "outputSchema": "json",
       "sideEffect": "none",
       "requiresConsent": false,
+      "enabled": true
+    },
+    "care.context@1": {
+      "inputSchema": "json",
+      "outputSchema": "json",
+      "sideEffect": "read-contacts",
+      "requiresConsent": true,
       "enabled": true
     },
     "contacts.search@1": {
@@ -799,12 +832,84 @@
       "sideEffect": "local-write",
       "requiresConsent": false,
       "enabled": true
+    },
+    "process.start@1": {
+      "inputSchema": "process.start.input@1",
+      "outputSchema": "process.task.output@1",
+      "sideEffect": "local-process",
+      "requiresConsent": true,
+      "enabled": true
+    },
+    "process.status@1": {
+      "inputSchema": "process.task.input@1",
+      "outputSchema": "process.task.output@1",
+      "sideEffect": "read-process",
+      "requiresConsent": true,
+      "enabled": true
+    },
+    "process.cancel@1": {
+      "inputSchema": "process.task.input@1",
+      "outputSchema": "process.task.output@1",
+      "sideEffect": "local-process",
+      "requiresConsent": true,
+      "enabled": true
+    },
+    "voice.settings@1": {
+      "inputSchema": "voice.settings.input@1",
+      "outputSchema": "json",
+      "sideEffect": "none",
+      "requiresConsent": true,
+      "enabled": true
+    },
+    "message.status@1": {
+      "inputSchema": "message.status.input@1",
+      "outputSchema": "message.status.output@1",
+      "sideEffect": "read-state",
+      "requiresConsent": true,
+      "enabled": true
+    },
+    "relay.start@1": {
+      "inputSchema": "relay.start.input@1",
+      "outputSchema": "relay.status.output@1",
+      "sideEffect": "local-listener",
+      "requiresConsent": true,
+      "enabled": true
+    },
+    "relay.status@1": {
+      "inputSchema": "relay.empty.input@1",
+      "outputSchema": "relay.status.output@1",
+      "sideEffect": "read-network",
+      "requiresConsent": true,
+      "enabled": true
+    },
+    "relay.stop@1": {
+      "inputSchema": "relay.empty.input@1",
+      "outputSchema": "relay.status.output@1",
+      "sideEffect": "local-listener",
+      "requiresConsent": true,
+      "enabled": true
     }
   },
   "schemas": {
+    "provider.pass@1": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "const": "pass"
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "additionalProperties": false
+    },
     "agent.tool.input@1": {
       "type": "object",
-      "required": ["tool", "args"],
+      "required": [
+        "tool",
+        "args"
+      ],
       "additionalProperties": false,
       "properties": {
         "tool": { "type": "string", "maxLength": 24 },
@@ -813,10 +918,14 @@
     },
     "agent.tool.output@1": {
       "type": "object",
-      "required": ["text"],
+      "required": [
+        "text"
+      ],
       "additionalProperties": false,
       "properties": {
-        "text": { "type": "string" }
+        "text": {
+          "type": "string"
+        }
       }
     },
     "json": {
@@ -1117,6 +1226,15 @@
             },
             "replyToBot": {
               "type": "boolean"
+            },
+            "mentionedNames": {
+              "type": "array",
+              "maxItems": 4,
+              "description": "本次消息里被提到的群成员名字（最多 4 个，只有名字不含 id）；旧接话插件的「在叫别人」判定依赖它。",
+              "items": {
+                "type": "string",
+                "maxLength": 40
+              }
             }
           },
           "required": [
@@ -1155,6 +1273,10 @@
             ],
             "additionalProperties": false
           }
+        },
+        "webText": {
+          "type": "string",
+          "maxLength": 32000
         }
       },
       "required": [
@@ -1552,6 +1674,10 @@
                   "null"
                 ],
                 "maxLength": 64
+              },
+              "provider": {
+                "type": "string",
+                "maxLength": 40
               }
             },
             "required": [
@@ -1570,6 +1696,89 @@
             "empty",
             "failed"
           ]
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "dateFilter": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "attempts": {
+          "type": "array",
+          "maxItems": 40,
+          "items": {
+            "type": "object",
+            "properties": {
+              "provider": {
+                "type": "string",
+                "maxLength": 40
+              },
+              "status": {
+                "type": "string",
+                "maxLength": 40
+              },
+              "code": {
+                "type": "string",
+                "maxLength": 80
+              },
+              "elapsedMs": {
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "provider",
+              "status"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "requested": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "query": {
+              "type": "string",
+              "maxLength": 2000
+            },
+            "freshness": {
+              "type": "string",
+              "maxLength": 20
+            },
+            "dateRange": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "properties": {
+                "start": {
+                  "type": "string",
+                  "minLength": 10,
+                  "maxLength": 10
+                },
+                "end": {
+                  "type": "string",
+                  "minLength": 10,
+                  "maxLength": 10
+                }
+              },
+              "required": [
+                "start",
+                "end"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "query",
+            "freshness",
+            "dateRange"
+          ],
+          "additionalProperties": false
         }
       },
       "required": [
@@ -1623,6 +1832,26 @@
           "type": "integer",
           "minimum": 500,
           "maximum": 30000
+        },
+        "dateRange": {
+          "type": "object",
+          "properties": {
+            "start": {
+              "type": "string",
+              "minLength": 10,
+              "maxLength": 10
+            },
+            "end": {
+              "type": "string",
+              "minLength": 10,
+              "maxLength": 10
+            }
+          },
+          "required": [
+            "start",
+            "end"
+          ],
+          "additionalProperties": false
         }
       },
       "required": [
@@ -1823,6 +2052,11 @@
           "minLength": 1,
           "maxLength": 2048
         },
+        "file": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
         "name": {
           "type": "string",
           "maxLength": 80
@@ -1836,8 +2070,7 @@
         }
       },
       "required": [
-        "chatId",
-        "url"
+        "chatId"
       ],
       "additionalProperties": false
     },
@@ -2256,6 +2489,26 @@
         "state": {
           "type": "object",
           "description": "可选；插件与同一会话的跨调用状态，最多 8 KiB；输出完整替换，省略表示不修改。"
+        },
+        "voice": {
+          "type": "object",
+          "properties": {
+            "delivery": {
+              "type": "string",
+              "enum": [
+                "voice",
+                "text"
+              ]
+            },
+            "instructions": {
+              "type": "string",
+              "maxLength": 8000
+            }
+          },
+          "required": [
+            "delivery"
+          ],
+          "additionalProperties": false
         }
       },
       "required": [
@@ -2447,6 +2700,222 @@
       "required": [
         "message",
         "localWechat"
+      ],
+      "additionalProperties": false
+    },
+    "process.start.input@1": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "requestKey": {
+          "type": "string",
+          "maxLength": 120,
+          "minLength": 1
+        },
+        "command": {
+          "type": "string",
+          "maxLength": 4096,
+          "minLength": 1
+        },
+        "args": {
+          "type": "array",
+          "maxItems": 128,
+          "items": {
+            "type": "string",
+            "maxLength": 8192
+          }
+        },
+        "cwd": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "env": {
+          "type": "object"
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 86400000
+        },
+        "logFile": {
+          "type": "string",
+          "maxLength": 4096
+        }
+      },
+      "required": [
+        "requestKey",
+        "command",
+        "args"
+      ]
+    },
+    "process.task.input@1": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "taskId": {
+          "type": "string",
+          "maxLength": 80,
+          "minLength": 1
+        }
+      },
+      "required": [
+        "taskId"
+      ]
+    },
+    "process.task.output@1": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "taskId": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "starting",
+            "running",
+            "stopping",
+            "completed",
+            "failed",
+            "cancelled"
+          ]
+        },
+        "pid": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "startedAt": {
+          "type": "number"
+        },
+        "finishedAt": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "exitCode": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 80
+        }
+      },
+      "required": [
+        "taskId",
+        "status",
+        "pid",
+        "startedAt",
+        "finishedAt",
+        "exitCode",
+        "reason"
+      ]
+    },
+    "voice.settings.input@1": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "message.status.input@1": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "message.status.output@1": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "status": {
+              "type": "string",
+          "enum": [
+            "queued",
+            "sending",
+            "done",
+            "failed",
+            "canceled",
+            "unconfirmed",
+            "unknown"
+          ]
+        },
+        "confirmed": {
+          "type": "boolean"
+        },
+        "finishedAt": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "id",
+        "status",
+        "confirmed"
+      ],
+      "additionalProperties": false
+    },
+    "relay.start.input@1": {
+      "type": "object",
+      "properties": {
+        "bind": {
+          "type": "string",
+          "enum": [
+            "127.0.0.1",
+            "0.0.0.0",
+            "::1"
+          ]
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        }
+      },
+      "required": [
+        "bind",
+        "port"
+      ],
+      "additionalProperties": false
+    },
+    "relay.empty.input@1": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "relay.status.output@1": {
+      "type": "object",
+      "properties": {
+        "listening": {
+          "type": "boolean"
+        },
+        "bind": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        }
+      },
+      "required": [
+        "listening",
+        "bind",
+        "port"
       ],
       "additionalProperties": false
     }

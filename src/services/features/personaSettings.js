@@ -38,8 +38,22 @@ function create(runtime) {
   return {
     'persona.read@1': () => {
       const persona = runtime.config.persona || {};
-      return { name: text(persona.name, 80), ownerName: text(persona.ownerName, 80),
-        tone: text(persona.tone, 200), style: text(persona.style, 200) };
+      const strings = (value, max, limit = 20) => (Array.isArray(value) ? value : [])
+        .map(item => text(item, max)).filter(Boolean).slice(0, limit);
+      return {
+        name: text(persona.name, 80), ownerName: text(persona.ownerName, 80),
+        aliases: strings(persona.aliases, 80),
+        age: Number.isFinite(Number(persona.age)) ? Math.max(0, Math.min(200, Number(persona.age))) : null,
+        job: text(persona.job, 200), appearance: text(persona.appearance, 2000),
+        personality: text(persona.personality, 2000), background: text(persona.background, 4000),
+        tone: text(persona.tone, 200), style: text(persona.style, 200),
+        customPrompt: text(persona.customPrompt || persona.text, 8000),
+        interests: strings(persona.interests || persona.hobbies || persona.interest || persona.hobby, 80),
+        master: {
+          wxids: strings(persona.master?.wxids, 120),
+          names: strings(persona.master?.names, 80),
+        },
+      };
     },
 
     // 返回 applyPersonaPatch 的原样结果：{ok,persona,tokenCheck,warnings,llm} 或 {ok:false,error}。

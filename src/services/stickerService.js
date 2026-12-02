@@ -1,6 +1,7 @@
 'use strict';
 
 const crypto = require('node:crypto');
+const fs = require('node:fs');
 const path = require('node:path');
 const stickers = require('../adapters/stickers');
 const { installPresets } = require('../adapters/stickerPresets');
@@ -318,6 +319,28 @@ class StickerService {
       && (j.chat === chat || j.chatUsername === chat));
     if (existing) return { ...existing, deduplicated: true };
     return this.add({ emotion: stickers.extraKey('梗Wiki'), path: file }, chat, '', '', 'queued', attribution);
+  }
+
+  enqueueFile(source, chat, chatName = '', attribution = null) {
+    this.requireEnabled();
+    const original = path.resolve(String(source || ''));
+    const ext = path.extname(original).toLowerCase();
+    if (!['.png', '.jpg', '.jpeg', '.gif', '.webp'].includes(ext)) throw fail('只支持 PNG/JPG/GIF/WEBP 图片');
+    let stat;
+    try { stat = fs.statSync(original); } catch { throw fail('图片文件不存在或无法读取'); }
+    if (!stat.isFile() || stat.size < 1 || stat.size > 4 * 1024 * 1024) {
+      throw fail('图片必须是 1 字节到 4 MB 的普通文件');
+    }
+    const hash = crypto.createHash('sha256').update(fs.readFileSync(original)).digest('hex');
+    const directory = path.join(stickers.stickerDir(this.config, this.config.root), '.plugin-outbox');
+    fs.mkdirSync(directory, { recursive: true });
+    const target = path.join(directory, hash + ext);
+    if (!fs.existsSync(target)) fs.copyFileSync(original, target);
+    const owner = attribution && attribution.pluginId ? attribution.pluginId : '';
+    const existing = [...this.jobs.values()].find(job => ACTIVE.has(job.status)
+      && (job.pluginId || '') === owner && job.path === target && job.chat === chat);
+    if (existing) return { ...existing, deduplicated: true };
+    return this.add({ emotion: stickers.extraKey('plugin-image'), path: target }, chat, chatName, '', 'queued', attribution);
   }
   pending() {
     this.requireEnabled();
