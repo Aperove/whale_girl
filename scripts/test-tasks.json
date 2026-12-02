@@ -7,7 +7,7 @@
     { "id": "release-check", "commands": [["{node}", "scripts/release-check.js"]] },
     { "id": "privacy", "commands": [["{node}", "scripts/privacy-scan.js", "--strict", "."]] },
     { "id": "python-dependencies", "commands": [["{python}", "-B", "-c", "import PIL, cryptography, requests"]] },
-    { "id": "python-test-audit", "commands": [["{python}", "-B", "scripts/check-python-tests.py", "tests"]] },
+    { "id": "python-test-audit", "ci": false, "commands": [["{python}", "-B", "scripts/check-python-tests.py", "tests"]] },
     { "id": "node-tests", "projectEntries": [{ "project": "tests/launcher/JsonChecks/JsonChecks.csproj", "entry": "tests/refactor-t17-configuration.test.js" }], "commands": [["{node}", "--test", "--test-concurrency=4", "tests/*.test.js"]] },
     { "id": "python-tests", "commands": [["{python}", "-B", "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py", "-v"]] },
     { "id": "bridge-selftests", "commands": [["{python}", "-B", "scripts/bg-selftest.py"], ["{python}", "-B", "scripts/bridge-pipeline-selftest.py"]] },

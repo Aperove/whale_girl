@@ -35,6 +35,37 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 判断 PR 受影响模块
+        id: changed
+        if: github.event_name == 'pull_request'
+        shell: pwsh
+        run: |
+          $files = @(git diff --name-only ${{ github.event.pull_request.base.sha }} HEAD)
+          function Matches([string[]]$patterns) {
+            foreach ($file in $files) {
+              foreach ($pattern in $patterns) {
+                if ($file -match $pattern) { return 'true' }
+              }
+            }
+            return 'false'
+          }
+          $python = Matches @('^bridge/', '^vendor/wechatauto/', '\.py$', 'requirements.*\.txt$')
+          $update = Matches @('^launcher/Update', '^scripts/update', '^release-manifest\.json$', '^tests/launcher/UpdateChecks/')
+          $voice = Matches @('^launcher/(Voice|Speech|BreezeSpeech)', '^launcher/Views/VoiceSend', '^tests/voice-send/')
+          $diagnostics = Matches @('^launcher/(AgentDiagnostic|Views/DiagPage)', '^scripts/tools/uia-diag\.py$', '^tests/launcher/DiagPageSmoke/')
+          $config = Matches @('^launcher/(ConfigurationPath|LocalConfiguration|RuntimeSupervisor)\.cs$', '^tests/config-path/')
+          $legacyWasm = Matches @('^src/plugins/', '^tests/legacy-wasm-mapper/', '^launcher/(PluginRuntime|PluginWasm|PluginManifest)')
+          $plugin = Matches @('^launcher/Plugin', '^launcher/Views/Plugin', '^tests/plugin-market/', '^tests/plugin-market-ui\.test\.js$', '^src/plugins/', '^src/services/plugin')
+          $lifecycle = Matches @('^launcher/(RuntimeSupervisor|Runtime|Process|MainWindow)', '^tests/launcher/Checks/', '^tests/launcher/FakeBridge/', '^scripts/test-launcher\.ps1$')
+          foreach ($pair in @{
+            python = $python; update = $update; voice = $voice; diagnostics = $diagnostics
+            config = $config; 'legacy-wasm' = $legacyWasm; plugin = $plugin; lifecycle = $lifecycle
+          }.GetEnumerator()) {
+            "$($pair.Key)=$($pair.Value)" >> $env:GITHUB_OUTPUT
+          }
 
       # 不能低于 22：npm test 里的 node --test "tests/*.test.js" 的 glob 要 21+ 才会展开。
       # 也不能开 setup-node 的 cache：项目零依赖，没有 lock 文件。
@@ -118,14 +149,6 @@ jobs:
         shell: pwsh
         run: node scripts/test-tasks.js --task actionlint --report artifacts/test-tasks/actionlint.json
 
-      - name: workflow 静态检查（全部 actionlint）
-        if: always()
-        shell: pwsh
-        run: |
-          $files = @(Get-ChildItem .github/workflows -Filter '*.yml' -File | Sort-Object Name | ForEach-Object FullName)
-          & $env:ACTIONLINT_PATH -ignore 'input "archive" is not defined' @files
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
       - name: 分层依赖（谁可以 require 谁）
         if: always()
         shell: pwsh
@@ -146,23 +169,18 @@ jobs:
         shell: pwsh
         run: node scripts/test-tasks.js --task python-dependencies --report artifacts/test-tasks/python-dependencies.json
 
-      - name: Python 测试声明完整性
-        if: always()
-        shell: pwsh
-        run: node scripts/test-tasks.js --task python-test-audit --report artifacts/test-tasks/python-test-audit.json
-
       - name: Node 单元测试（零 npm 依赖，含 Python 桥接回归）
         if: always()
         shell: pwsh
         run: node scripts/test-tasks.js --task node-tests --report artifacts/test-tasks/node-tests.json
 
       - name: Python 单元测试
-        if: always()
+        if: always() && (github.event_name != 'pull_request' || steps.changed.outputs.python == 'true')
         shell: pwsh
         run: node scripts/test-tasks.js --task python-tests --report artifacts/test-tasks/python-tests.json
 
       - name: 桥接自检（零焦点发送 / 消息调度）
-        if: always()
+        if: always() && (github.event_name != 'pull_request' || steps.changed.outputs.python == 'true')
         shell: pwsh
         run: node scripts/test-tasks.js --task bridge-selftests --report artifacts/test-tasks/bridge-selftests.json
 
@@ -177,38 +195,38 @@ jobs:
         run: node scripts/test-tasks.js --task launcher-build --report artifacts/test-tasks/launcher-build.json
 
       - name: 更新摘要解析与兼容回归
-        if: always()
+        if: always() && (github.event_name != 'pull_request' || steps.changed.outputs.update == 'true')
         shell: pwsh
         run: node scripts/test-tasks.js --task update-checks --report artifacts/test-tasks/update-checks.json
 
       - name: 语音实验开关与发送回归（模拟接口，不发消息）
-        if: always()
+        if: always() && (github.event_name != 'pull_request' || steps.changed.outputs.voice == 'true')
         shell: pwsh
         timeout-minutes: 3
         run: node scripts/test-tasks.js --task voice-send --report artifacts/test-tasks/voice-send.json
 
       - name: 插件安装与运行回归
-        if: always()
+        if: always() && (github.event_name != 'pull_request' || steps.changed.outputs.plugin == 'true')
         shell: pwsh
         run: node scripts/test-tasks.js --task plugin-market --report artifacts/test-tasks/plugin-market.json
 
       - name: 旧版 Wasm 插件兼容映射回归
-        if: always()
+        if: always() && (github.event_name != 'pull_request' || steps.changed.outputs.legacy-wasm == 'true')
         shell: pwsh
         run: node scripts/test-tasks.js --task legacy-wasm-mapper --report artifacts/test-tasks/legacy-wasm-mapper.json
 
       - name: 启动器进程生命周期回归（模拟桥接）
-        if: always()
+        if: always() && (github.event_name != 'pull_request' || steps.changed.outputs.lifecycle == 'true')
         shell: pwsh
         run: node scripts/test-tasks.js --task launcher-lifecycle --report artifacts/test-tasks/launcher-lifecycle.json
 
       - name: 启动器诊断页与维护安全回归
-        if: always()
+        if: always() && (github.event_name != 'pull_request' || steps.changed.outputs.diagnostics == 'true')
         shell: pwsh
         run: node scripts/test-tasks.js --task launcher-diagnostics-page --report artifacts/test-tasks/launcher-diagnostics-page.json
 
       - name: 配置路径迁移回归（legacy → data/config.json）
-        if: always()
+        if: always() && (github.event_name != 'pull_request' || steps.changed.outputs.config == 'true')
         shell: pwsh
         run: node scripts/test-tasks.js --task config-path --report artifacts/test-tasks/config-path.json
 

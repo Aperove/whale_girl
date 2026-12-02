@@ -153,6 +153,25 @@ test('市场首页不再有开发者分类与免责声明横幅，分类与已�
   assert.doesNotMatch(xaml, /默认关闭。1–3 级使用受限 Wasm/);
 });
 
+test('市场筛选和搜索固定在顶部，滚动区域只包含插件卡片', () => {
+  const xaml = read('launcher/Views/PluginMarketPage.xaml');
+  const page = read('launcher/Views/PluginMarketPage.xaml.cs');
+  const start = xaml.indexOf('<ScrollViewer x:Name="MarketScroll"');
+  const end = xaml.indexOf('</ScrollViewer>', start);
+  const scroll = xaml.slice(start, end);
+  const toolbar = xaml.indexOf('<Grid x:Name="MarketToolbar" DockPanel.Dock="Top">');
+
+  assert.ok(start >= 0 && end > start, '缺 MarketScroll');
+  assert.ok(toolbar >= 0 && toolbar < start, '筛选和搜索工具栏必须在 MarketScroll 之前');
+  assert.match(scroll, /<Grid x:Name="Cards"><\/Grid>/);
+
+  assert.match(xaml, /x:Name="SearchIcon"/);
+  assert.match(xaml, /x:Name="SearchPlaceholder"[^>]*Text="搜索名称、作者或简介"/);
+  assert.match(xaml, /x:Name="SearchClear"[\s\S]{0,360}?Click="OnClearSearch"/);
+  assert.match(page, /private void OnClearSearch/);
+  assert.match(page, /private void UpdateSearchChrome\(\)/);
+});
+
 test('首次进入插件页必须读完免责声明，确认状态按正文摘要落盘', () => {
   const xaml = read('launcher/Views/PluginMarketPage.xaml');
   const page = read('launcher/Views/PluginMarketPage.xaml.cs');
@@ -160,8 +179,10 @@ test('首次进入插件页必须读完免责声明，确认状态按正文摘�
   // 门禁是页内覆盖层：加载即锁页，读完并保存成功才解锁。
   assert.match(xaml, /<Grid x:Name="GateHost"[^>]*Panel\.ZIndex="200"[^>]*Visibility="Collapsed"/);
   assert.match(page, /ShowDisclaimerGate\(text, hash, token\)/);
-  assert.match(page, /BlockContent\(\);[\s\S]*?InitializePageAsync\(token\)/);
+  assert.match(page, /if \(HasCachedDisclaimerAcknowledgement\(hash\)\) UnblockContent\(\);\s*else BlockContent\(\);/);
+  assert.match(page, /private void ShowDisclaimerGate[\s\S]{0,260}?BlockContent\(\);/);
   assert.match(page, /TryReadDisclaimerAck\(check, out var acknowledged, out var storedHash\)/);
+  assert.match(page, /ConfigurationPath\.Resolve\(_sup\.BaseDir\)/);
   assert.match(page, /plugins\.disclaimer\.acknowledged/);
   assert.match(page, /plugins\.disclaimer\.documentHash/);
   // 停留时长与滚到底都在门禁里判定，且没有关闭/Esc 逃逸路径。

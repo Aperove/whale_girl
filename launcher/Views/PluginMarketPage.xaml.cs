@@ -83,6 +83,7 @@ namespace WhaleLauncher.Views
             MarketScroll.ScrollChanged += OnMarketScrollChanged;
             Loaded += OnPageLoaded;
             Unloaded += OnPageUnloaded;
+            UpdateSearchChrome();
         }
 
         private void OnPageLoaded(object sender, RoutedEventArgs e)
@@ -90,7 +91,9 @@ namespace WhaleLauncher.Views
             // 缓存页重入也会走 Loaded：每次进入都重新读取确认状态，不靠内存记忆。
             var token = ++_visitToken;
             DisposeGate();
-            BlockContent();
+            var (_, hash) = LoadDisclaimer();
+            if (HasCachedDisclaimerAcknowledgement(hash)) UnblockContent();
+            else BlockContent();
             _ = InitializePageAsync(token);
         }
 
@@ -176,7 +179,38 @@ namespace WhaleLauncher.Views
             acknowledged = false;
             hash = "";
             if (!config.Ok || config.Root.ValueKind != JsonValueKind.Object) return false;
-            if (!config.Root.TryGetProperty("config", out var root) || root.ValueKind != JsonValueKind.Object) return true;
+            var root = config.Root;
+            if (root.TryGetProperty("config", out var wrapped))
+            {
+                if (wrapped.ValueKind != JsonValueKind.Object) return true;
+                root = wrapped;
+            }
+            return TryReadDisclaimerAck(root, out acknowledged, out hash);
+        }
+
+        private bool HasCachedDisclaimerAcknowledgement(string expectedHash)
+        {
+            try
+            {
+                var path = ConfigurationPath.Resolve(_sup.BaseDir);
+                if (!File.Exists(path)) return false;
+                using var document = JsonDocument.Parse(File.ReadAllText(path).TrimStart('\uFEFF'));
+                return document.RootElement.ValueKind == JsonValueKind.Object
+                    && TryReadDisclaimerAck(document.RootElement, out var acknowledged, out var storedHash)
+                    && acknowledged
+                    && string.Equals(storedHash, expectedHash, StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static bool TryReadDisclaimerAck(JsonElement root, out bool acknowledged, out string hash)
+        {
+            acknowledged = false;
+            hash = "";
+            if (root.ValueKind != JsonValueKind.Object) return false;
             if (!root.TryGetProperty("plugins", out var plugins) || plugins.ValueKind != JsonValueKind.Object) return true;
             if (!plugins.TryGetProperty("disclaimer", out var disclaimer) || disclaimer.ValueKind != JsonValueKind.Object) return true;
             acknowledged = disclaimer.TryGetProperty("acknowledged", out var flag) && flag.ValueKind == JsonValueKind.True;
@@ -205,6 +239,8 @@ namespace WhaleLauncher.Views
         private void ShowDisclaimerGate(string text, string hash, int token)
         {
             if (_gate != null) return;
+            // 缓存文件可能过期或还没写入；复核发现未确认时再补上门禁。
+            BlockContent();
             var gate = new PluginDisclaimerGate(text, () => SaveAcknowledgementAsync(hash, token));
             gate.Accepted += () => OnDisclaimerAccepted(gate, token);
             _gate = gate;
@@ -629,7 +665,26 @@ namespace WhaleLauncher.Views
                 or OperationCanceledException or InvalidOperationException or KeyNotFoundException) { return null; }
         }
 
-        private void OnSearch(object sender, TextChangedEventArgs e) => Render();
+        private void OnSearch(object sender, TextChangedEventArgs e)
+        {
+            UpdateSearchChrome();
+            Render();
+        }
+
+        private void OnClearSearch(object sender, RoutedEventArgs e)
+        {
+            Search.Clear();
+            Search.Focus();
+        }
+
+        private void UpdateSearchChrome()
+        {
+            if (SearchPlaceholder == null || SearchClear == null) return;
+            var empty = string.IsNullOrWhiteSpace(Search.Text);
+            SearchPlaceholder.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
+            SearchClear.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
+        }
+
         private void OnDiscover(object sender, RoutedEventArgs e) { _showInstalled = false; Render(); }
         private void OnInstalled(object sender, RoutedEventArgs e) { _showInstalled = true; Render(); }
 

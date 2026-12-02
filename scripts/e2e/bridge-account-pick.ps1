@@ -88,15 +88,4 @@ if ($after -ne $script:PickAccount) { throw "配置没写进去：期望 $($scri
 if ($txt -ne $script:PickAccount) { throw "输入框没同步：$txt" }
 if (-not ($status -like '*已切到*')) { throw "状态行没提示切换：$status" }
 
-# 再验「不固定（按最近活跃）」
-$auto = Find-ById $page 'BtnAutoAccount'
-$auto.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-Start-Sleep -Seconds 3
-$autoVal = (Get-Content (Join-Path $RootDir 'config.json') -Raw | ConvertFrom-Json).wechat.account
-"点「不固定」后 wechat.account='$autoVal'"
-if ($autoVal -ne '') { throw "「不固定」没清空账号：$autoVal" }
-$hint2 = (Find-ById $page 'AccountHint').Current.Name
-"提示行(不固定)=$hint2"
-if (-not ($hint2 -like '*按最近活跃*')) { throw "提示行没更新：$hint2" }
-
 'OK 全部通过'

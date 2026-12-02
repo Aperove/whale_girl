@@ -41,13 +41,6 @@ test('当前在用的那张卡高亮且点不动，其余卡提示可切换', ()
   assert.match(code, /点此切换|点一下切到/, '卡片上要写清楚能点');
 });
 
-test('有「不固定（按最近活跃）」入口，写空账号', () => {
-  assert.match(xaml, /x:Name="BtnAutoAccount"/, '缺「不固定」按钮');
-  assert.match(xaml, /Click="OnUseAutoAccount"/, '「不固定」没接事件');
-  assert.match(code, /private async void OnUseAutoAccount/, '缺 OnUseAutoAccount');
-  assert.match(code, /PickAccountAsync\("",/, '「不固定」应该写空串');
-});
-
 test('切账号走 /api/wechat/account 校验，失败提示后端原因', () => {
   const start = code.indexOf('private async Task PickAccountAsync');
   assert.ok(start > 0, '缺 PickAccountAsync');
@@ -119,7 +112,7 @@ test('后端：列表里带 active / wanted，界面靠它决定哪张卡高亮'
   }
 });
 
-test('后端：点「不固定」写空串，config 里账号被清掉', async () => {
+test('后端：POST 空账号，config 里账号被清掉', async () => {
   const dbDir = makeFakeWechatDir();
   const app = await boot(dbDir);
   try {

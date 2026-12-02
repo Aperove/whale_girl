@@ -13,34 +13,48 @@
                         Click="OnRefresh" Margin="8,0,0,0" />
                 <TextBlock Text="插件市场" Style="{StaticResource H1}" VerticalAlignment="Center" />
             </DockPanel>
+            <Grid x:Name="MarketToolbar" DockPanel.Dock="Top">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="Discover" Content="发现" Style="{StaticResource Primary}" Click="OnDiscover" MinWidth="80" />
+                    <Button x:Name="Installed" Content="已安装" Style="{StaticResource Ghost}" Click="OnInstalled" Margin="8,0,0,0" MinWidth="80" />
+                    <Button x:Name="PluginsEnabledButton" Content="启用插件、人设与主题"
+                            Style="{StaticResource Ghost}" Click="OnPluginsEnabled" Margin="8,0,0,0"
+                            AutomationProperties.Name="启用插件、人设与主题" />
+                    <TextBlock Text="分类" Style="{StaticResource Label}" VerticalAlignment="Center" Margin="16,0,10,0" />
+                </StackPanel>
+                <WrapPanel x:Name="Categories" Grid.Column="1" VerticalAlignment="Center">
+                    <Button Content="全部" Tag="" Style="{StaticResource Primary}" Click="OnCategory" Padding="12,6" Margin="0,0,6,4" />
+                    <Button Content="人格预设" Tag="persona" Style="{StaticResource Ghost}" Click="OnCategory" Padding="12,6" Margin="0,0,6,4" />
+                    <Button Content="消息插件" Tag="message" Style="{StaticResource Ghost}" Click="OnCategory" Padding="12,6" Margin="0,0,6,4" />
+                    <Button Content="功能工具" Tag="tool" Style="{StaticResource Ghost}" Click="OnCategory" Padding="12,6" Margin="0,0,6,4" />
+                </WrapPanel>
+                <Grid Grid.Column="2" Width="250" Margin="10,0,0,0" VerticalAlignment="Center">
+                    <TextBox x:Name="Search" MinHeight="34" Padding="34,4,34,4"
+                             AutomationProperties.Name="搜索插件" ToolTip="按插件名称、作者或简介搜索" TextChanged="OnSearch" />
+                    <Path x:Name="SearchIcon" Data="M8,2 A6,6 0 1 0 8,14 A6,6 0 1 0 8,2 M12.3,12.3 L17,17"
+                          Width="15" Height="15" Margin="10,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center"
+                          Stroke="{DynamicResource Muted}" StrokeThickness="1.6"
+                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" IsHitTestVisible="False" />
+                    <TextBlock x:Name="SearchPlaceholder" Text="搜索名称、作者或简介"
+                               Foreground="{DynamicResource Muted}" FontSize="{DynamicResource FontSizeField}"
+                               Margin="34,0,34,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                               IsHitTestVisible="False" />
+                    <Button x:Name="SearchClear" Content="×" Style="{StaticResource TopBtn}" Width="24" Height="24"
+                            Padding="0" FontSize="15" HorizontalAlignment="Right" VerticalAlignment="Center"
+                            Margin="0,0,4,0" Click="OnClearSearch" Visibility="Collapsed"
+                            AutomationProperties.Name="清除搜索" ToolTip="清除搜索" />
+                </Grid>
+            </Grid>
+            <TextBlock x:Name="LegacyUpgradeStatus" DockPanel.Dock="Top" Style="{StaticResource Small}" Margin="0,6,0,8" TextWrapping="Wrap" Visibility="Collapsed" />
+            <TextBlock x:Name="Status" DockPanel.Dock="Top" Style="{StaticResource Small}" Margin="0,6,0,8" TextWrapping="Wrap" />
             <ScrollViewer x:Name="MarketScroll" VerticalScrollBarVisibility="Auto"
                           HorizontalScrollBarVisibility="Disabled">
                 <StackPanel>
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                            <Button x:Name="Discover" Content="发现" Style="{StaticResource Primary}" Click="OnDiscover" MinWidth="80" />
-                            <Button x:Name="Installed" Content="已安装" Style="{StaticResource Ghost}" Click="OnInstalled" Margin="8,0,0,0" MinWidth="80" />
-                            <Button x:Name="PluginsEnabledButton" Content="启用插件、人设与主题"
-                                    Style="{StaticResource Ghost}" Click="OnPluginsEnabled" Margin="8,0,0,0"
-                                    AutomationProperties.Name="启用插件、人设与主题" />
-                            <TextBlock Text="分类" Style="{StaticResource Label}" VerticalAlignment="Center" Margin="16,0,10,0" />
-                        </StackPanel>
-                        <WrapPanel x:Name="Categories" Grid.Column="1" VerticalAlignment="Center">
-                            <Button Content="全部" Tag="" Style="{StaticResource Primary}" Click="OnCategory" Padding="12,6" Margin="0,0,6,4" />
-                            <Button Content="人格预设" Tag="persona" Style="{StaticResource Ghost}" Click="OnCategory" Padding="12,6" Margin="0,0,6,4" />
-                            <Button Content="消息插件" Tag="message" Style="{StaticResource Ghost}" Click="OnCategory" Padding="12,6" Margin="0,0,6,4" />
-                            <Button Content="功能工具" Tag="tool" Style="{StaticResource Ghost}" Click="OnCategory" Padding="12,6" Margin="0,0,6,4" />
-                        </WrapPanel>
-                        <TextBox x:Name="Search" Grid.Column="2" Width="208" Margin="10,0,0,0" VerticalAlignment="Center"
-                                 AutomationProperties.Name="搜索插件" ToolTip="按插件名称、作者或简介搜索" TextChanged="OnSearch" />
-                    </Grid>
-                    <TextBlock x:Name="LegacyUpgradeStatus" Style="{StaticResource Small}" Margin="0,6,0,8" TextWrapping="Wrap" Visibility="Collapsed" />
-                    <TextBlock x:Name="Status" Style="{StaticResource Small}" Margin="0,6,0,8" TextWrapping="Wrap" />
                     <!-- 列定义由 PluginCardLayout 按实际可用宽度动态生成：
                          这里写死列会退化成固定三列，只给卡片留 Margin 又会让列宽溢出。 -->
                     <Grid x:Name="Cards"></Grid>

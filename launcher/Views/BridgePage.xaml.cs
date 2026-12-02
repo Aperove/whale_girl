@@ -378,12 +378,6 @@ namespace WhaleLauncher.Views
             await PickAccountAsync(card.Account, string.IsNullOrEmpty(card.Nick) ? card.Account : card.Nick);
         }
 
-        private async void OnUseAutoAccount(object sender, RoutedEventArgs e)
-        {
-            if (_loading) return;
-            await PickAccountAsync("", "自动（按最近活跃）");
-        }
-
         private async Task PickAccountAsync(string account, string label)
         {
             try

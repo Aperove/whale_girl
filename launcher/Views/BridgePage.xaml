@@ -62,21 +62,11 @@
 
         <!-- 上半：微信设置（固定高度，不再滚动，内容一屏放完） -->
         <StackPanel x:Name="SectionSettings" Grid.Row="1">
-                <Grid Margin="0,0,0,5">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock Text="账号" Style="{StaticResource Label}" VerticalAlignment="Center" />
-                        <TextBlock x:Name="AccountHint" Text="点一下卡片就切到这个号" Style="{StaticResource Small}"
-                                   VerticalAlignment="Center" Margin="10,0,0,0" />
-                    </StackPanel>
-                    <Button x:Name="BtnAutoAccount" Grid.Column="1" Content="不固定（按最近活跃）"
-                            Style="{StaticResource Ghost}" Padding="10,3" FontSize="{DynamicResource FontSizeSmall}"
-                            VerticalAlignment="Center" Click="OnUseAutoAccount"
-                            ToolTip="清空 wechat.account，发送前按最近活跃的号自动认" />
-                </Grid>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,5">
+                    <TextBlock Text="账号" Style="{StaticResource Label}" VerticalAlignment="Center" />
+                    <TextBlock x:Name="AccountHint" Text="点一下卡片就切到这个号" Style="{StaticResource Small}"
+                               VerticalAlignment="Center" Margin="10,0,0,0" />
+                </StackPanel>
                 <ItemsControl x:Name="Accounts">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
