@@ -1,0 +1,561 @@
+{
+  "baselineVersion": "4.3.0",
+  "registry": {
+    "format": "whale-plugin/1",
+    "manifest": {
+      "required": [
+        "author",
+        "calls",
+        "description",
+        "entry",
+        "format",
+        "id",
+        "level",
+        "minAppVersion",
+        "name",
+        "provides",
+        "runtime",
+        "version"
+      ],
+      "allowed": [
+        "agentTools",
+        "appCompatibility",
+        "appEpoch",
+        "author",
+        "calls",
+        "compat",
+        "dataAccess",
+        "description",
+        "entry",
+        "executionTimeoutMs",
+        "format",
+        "id",
+        "level",
+        "maxAppVersion",
+        "minAppVersion",
+        "name",
+        "provides",
+        "runtime",
+        "settingsSchema",
+        "version"
+      ],
+      "idPattern": "^[a-z][a-z0-9-]{0,47}$",
+      "maxIdLength": 48,
+      "maxNameLength": 80,
+      "maxAuthorLength": 80,
+      "maxDescriptionLength": 600,
+      "compat": {
+        "values": [
+          "api3"
+        ],
+        "levels": [
+          3
+        ],
+        "runtime": "wasm-restricted",
+        "hooks": {
+          "chat.before_send@1": "chat.before_send",
+          "chat.pre_reply@1": "chat.pre_reply",
+          "chat.prompt@1": "chat.prompt",
+          "chat.received@1": "chat.received",
+          "chat.reply@1": "chat.reply"
+        }
+      }
+    },
+    "levels": {
+      "0": {
+        "runtime": "theme-data",
+        "entry": "theme.json",
+        "providers": [],
+        "calls": [],
+        "dataAccess": [],
+        "maxEntryBytes": 65536
+      },
+      "1": {
+        "runtime": "wasm-restricted",
+        "entry": "plugin.wasm",
+        "providers": [
+          "tool.run@1"
+        ],
+        "calls": [],
+        "dataAccess": [],
+        "maxEntryBytes": 524288
+      },
+      "2": {
+        "runtime": "wasm-restricted",
+        "entry": "plugin.wasm",
+        "providers": [
+          "agent.tool@1",
+          "tool.run@1"
+        ],
+        "calls": [],
+        "dataAccess": [],
+        "maxEntryBytes": 524288
+      },
+      "3": {
+        "runtime": "wasm-restricted",
+        "entry": "plugin.wasm",
+        "providers": [
+          "chat.before_send@1",
+          "chat.pre_reply@1",
+          "chat.prompt@1",
+          "chat.received@1",
+          "chat.reply@1",
+          "tool.run@1"
+        ],
+        "calls": [],
+        "dataAccess": [
+          "chat.history",
+          "model.prompt"
+        ],
+        "maxEntryBytes": 524288
+      },
+      "4": {
+        "runtime": "node-full",
+        "entry": "plugin.js",
+        "providers": [
+          "agent.tool@1",
+          "app.start@1",
+          "app.stop@1",
+          "chat.before_send@1",
+          "chat.dispatched@1",
+          "chat.generate@1",
+          "chat.handle@1",
+          "chat.pre_reply@1",
+          "chat.prompt@1",
+          "chat.received@1",
+          "chat.reply@1",
+          "chat.search@1",
+          "task.tick@1",
+          "tool.run@1"
+        ],
+        "calls": [
+          "bridge.status@1",
+          "care.decide@1",
+          "contacts.get@1",
+          "contacts.list@1",
+          "contacts.search@1",
+          "diary.generate@1",
+          "diary.read@1",
+          "diary.status@1",
+          "digest.generate@1",
+          "digest.status@1",
+          "features.control@1",
+          "features.read@1",
+          "memory.recall@1",
+          "memory.recent@1",
+          "memory.write@1",
+          "message.send@1",
+          "message.sendCover@1",
+          "message.sendImage@1",
+          "message.submit@1",
+          "model.complete@1",
+          "moments.action@1",
+          "moments.latest@1",
+          "moments.publish@1",
+          "moments.request@1",
+          "moments.result@1",
+          "moments.settings@1",
+          "moments.snapshot@1",
+          "persona.read@1",
+          "persona.write@1",
+          "plugins.status@1",
+          "reminders.cancel@1",
+          "reminders.create@1",
+          "reminders.list@1",
+          "reminders.rules@1",
+          "search.query@1",
+          "settings.read@1",
+          "settings.write@1",
+          "status.read@1",
+          "stickers.enqueue@1",
+          "stickers.status@1",
+          "wechat.status@1"
+        ],
+        "dataAccess": [
+          "chat.history",
+          "model.prompt"
+        ],
+        "maxEntryBytes": 8388608
+      }
+    },
+    "providers": {
+      "agent.tool@1": {
+        "modes": [
+          "tool"
+        ],
+        "scopes": [
+          "agent"
+        ],
+        "dataAccess": [],
+        "intervalSeconds": null
+      },
+      "app.start@1": {
+        "modes": [
+          "observe"
+        ],
+        "scopes": [
+          "all"
+        ],
+        "dataAccess": [],
+        "intervalSeconds": null
+      },
+      "app.stop@1": {
+        "modes": [
+          "observe"
+        ],
+        "scopes": [
+          "all"
+        ],
+        "dataAccess": [],
+        "intervalSeconds": null
+      },
+      "chat.before_send@1": {
+        "modes": [
+          "enhance"
+        ],
+        "scopes": [
+          "all"
+        ],
+        "dataAccess": [
+          "current-message",
+          "draft-reply"
+        ],
+        "intervalSeconds": null
+      },
+      "chat.dispatched@1": {
+        "modes": [
+          "observe"
+        ],
+        "scopes": [
+          "all"
+        ],
+        "dataAccess": [],
+        "intervalSeconds": null
+      },
+      "chat.generate@1": {
+        "modes": [
+          "replace"
+        ],
+        "scopes": [
+          "all"
+        ],
+        "dataAccess": [
+          "conversation-history",
+          "current-message",
+          "memory-context",
+          "system-prompt"
+        ],
+        "intervalSeconds": null
+      },
+      "chat.handle@1": {
+        "modes": [
+          "replace"
+        ],
+        "scopes": [
+          "all"
+        ],
+        "dataAccess": [],
+        "intervalSeconds": null
+      },
+      "chat.pre_reply@1": {
+        "modes": [
+          "gate"
+        ],
+        "scopes": [
+          "all"
+        ],
+        "dataAccess": [
+          "current-message"
+        ],
+        "intervalSeconds": null
+      },
+      "chat.prompt@1": {
+        "modes": [
+          "enhance"
+        ],
+        "scopes": [
+          "all"
+        ],
+        "dataAccess": [
+          "conversation-history",
+          "current-message",
+          "system-prompt"
+        ],
+        "intervalSeconds": null
+      },
+      "chat.received@1": {
+        "modes": [
+          "observe"
+        ],
+        "scopes": [
+          "all"
+        ],
+        "dataAccess": [
+          "current-message"
+        ],
+        "intervalSeconds": null
+      },
+      "chat.reply@1": {
+        "modes": [
+          "enhance",
+          "observe",
+          "replace"
+        ],
+        "scopes": [
+          "all"
+        ],
+        "dataAccess": [
+          "current-message",
+          "draft-reply"
+        ],
+        "intervalSeconds": null
+      },
+      "chat.search@1": {
+        "modes": [
+          "enhance",
+          "replace"
+        ],
+        "scopes": [
+          "all"
+        ],
+        "dataAccess": [],
+        "intervalSeconds": null
+      },
+      "task.tick@1": {
+        "modes": [
+          "schedule"
+        ],
+        "scopes": [
+          "all"
+        ],
+        "dataAccess": [],
+        "intervalSeconds": {
+          "min": 1,
+          "max": 86400
+        }
+      },
+      "tool.run@1": {
+        "modes": [
+          "tool"
+        ],
+        "scopes": [
+          "manual"
+        ],
+        "dataAccess": [],
+        "intervalSeconds": null
+      }
+    },
+    "calls": {
+      "bridge.status@1": {
+        "enabled": true
+      },
+      "care.decide@1": {
+        "enabled": true
+      },
+      "contacts.get@1": {
+        "enabled": true
+      },
+      "contacts.list@1": {
+        "enabled": true
+      },
+      "contacts.search@1": {
+        "enabled": true
+      },
+      "contacts.sync@1": {
+        "enabled": true
+      },
+      "diary.generate@1": {
+        "enabled": true
+      },
+      "diary.read@1": {
+        "enabled": true
+      },
+      "diary.status@1": {
+        "enabled": true
+      },
+      "digest.generate@1": {
+        "enabled": true
+      },
+      "digest.status@1": {
+        "enabled": true
+      },
+      "features.control@1": {
+        "enabled": true
+      },
+      "features.read@1": {
+        "enabled": true
+      },
+      "memory.recall@1": {
+        "enabled": true
+      },
+      "memory.recent@1": {
+        "enabled": true
+      },
+      "memory.write@1": {
+        "enabled": true
+      },
+      "message.send@1": {
+        "enabled": true
+      },
+      "message.sendCover@1": {
+        "enabled": true
+      },
+      "message.sendImage@1": {
+        "enabled": true
+      },
+      "message.submit@1": {
+        "enabled": false
+      },
+      "model.complete@1": {
+        "enabled": true
+      },
+      "moments.action@1": {
+        "enabled": true
+      },
+      "moments.claim@1": {
+        "enabled": true
+      },
+      "moments.complete@1": {
+        "enabled": true
+      },
+      "moments.latest@1": {
+        "enabled": true
+      },
+      "moments.publish@1": {
+        "enabled": true
+      },
+      "moments.request@1": {
+        "enabled": true
+      },
+      "moments.result@1": {
+        "enabled": true
+      },
+      "moments.settings@1": {
+        "enabled": true
+      },
+      "moments.snapshot@1": {
+        "enabled": true
+      },
+      "pat.ack@1": {
+        "enabled": true
+      },
+      "persona.read@1": {
+        "enabled": true
+      },
+      "persona.write@1": {
+        "enabled": true
+      },
+      "plugins.status@1": {
+        "enabled": true
+      },
+      "reminders.ack@1": {
+        "enabled": true
+      },
+      "reminders.cancel@1": {
+        "enabled": true
+      },
+      "reminders.create@1": {
+        "enabled": true
+      },
+      "reminders.due@1": {
+        "enabled": true
+      },
+      "reminders.enqueue@1": {
+        "enabled": true
+      },
+      "reminders.list@1": {
+        "enabled": true
+      },
+      "reminders.pendingFor@1": {
+        "enabled": true
+      },
+      "reminders.permission@1": {
+        "enabled": true
+      },
+      "reminders.rules@1": {
+        "enabled": true
+      },
+      "search.query@1": {
+        "enabled": true
+      },
+      "settings.read@1": {
+        "enabled": true
+      },
+      "settings.write@1": {
+        "enabled": true
+      },
+      "status.read@1": {
+        "enabled": true
+      },
+      "stickers.ack@1": {
+        "enabled": true
+      },
+      "stickers.cancel@1": {
+        "enabled": true
+      },
+      "stickers.claim@1": {
+        "enabled": true
+      },
+      "stickers.enqueue@1": {
+        "enabled": true
+      },
+      "stickers.gate@1": {
+        "enabled": true
+      },
+      "stickers.pending@1": {
+        "enabled": true
+      },
+      "stickers.status@1": {
+        "enabled": true
+      },
+      "wechat.status@1": {
+        "enabled": true
+      }
+    },
+    "settingsSchema": {
+      "allowedTypes": [
+        "array",
+        "boolean",
+        "integer",
+        "number",
+        "object",
+        "string"
+      ],
+      "supportedKeywords": [
+        "additionalProperties",
+        "description",
+        "enum",
+        "format",
+        "items",
+        "maxItems",
+        "maxLength",
+        "maximum",
+        "minItems",
+        "minLength",
+        "minimum",
+        "properties",
+        "required",
+        "step",
+        "title",
+        "type"
+      ],
+      "formats": [
+        "color",
+        "directory",
+        "file",
+        "multiline",
+        "notice",
+        "ranges",
+        "secret",
+        "text",
+        "time"
+      ]
+    },
+    "files": {
+      "manifest": "plugin.json",
+      "entry": "plugin.js",
+      "grant": "grant.json",
+      "dataDirectory": "data"
+    }
+  }
+}

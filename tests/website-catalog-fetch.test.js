@@ -55,8 +55,36 @@ test('官网读取真实 v5 嵌套目录并通过现有页面与下载安全校�
   assert.throws(() => buildSite({ root: path.resolve(__dirname, '..'), output, data: { ...data, plugins: [{ ...data.plugins[0], Download: bad.package.download }] } }), /下载地址无效/);
 });
 
-test('仅 v5 目录不存在时允许人设独立发布', async t => {
-  mockFetch(t, { v5Status: 404 });
+test('插件声明的兼容上界一路带到官网，不再只显示下界', async t => {
+  const bounded = entry();
+  bounded.manifest.maxAppVersion = '4.3.9';
+  bounded.manifest.appCompatibility = [
+    { appEpoch: 1, minAppVersion: '4.1.5', maxAppVersion: '4.3.9' },
+    { appEpoch: 2, minAppVersion: '1.0.0' },
+  ];
+  mockFetch(t, { v5: [bounded] });
+  const data = await fetchData();
+  assert.equal(data.plugins[0].MaxAppVersion, '4.3.9');
+  assert.equal(data.plugins[0].AppCompatibility.length, 2);
+  const output = fs.mkdtempSync(path.join(os.tmpdir(), 'whale-catalog-'));
+  t.after(() => fs.rmSync(output, { recursive: true, force: true }));
+  buildSite({ root: path.resolve(__dirname, '..'), output, data });
+  const detail = fs.readFileSync(path.join(output, 'plugins/example-tool/index.html'), 'utf8');
+  assert.match(detail, /最高声明版本是 4\.3\.9/);
+  assert.match(detail, /4\.3\.0 – 4\.3\.9/);
+  const card = fs.readFileSync(path.join(output, 'plugins/index.html'), 'utf8');
+  assert.match(card, /兼容客户端/);
+  assert.match(card, /4\.3\.0 – 4\.3\.9/);
+
+  // 上界小于下界属于坏数据，宁可让构建失败，也不能在页面上显示成一个不存在的区间。
+  const wrongOrder = entry();
+  wrongOrder.manifest.maxAppVersion = '4.2.0';
+  mockFetch(t, { v5: [wrongOrder] });
+  const broken = await fetchData();
+  assert.throws(() => buildSite({ root: path.resolve(__dirname, '..'), output, data: broken }), /兼容区间无效/);
+});
+
+test('仅 v5 目录不存在时允许人设独立发布', async t => {  mockFetch(t, { v5Status: 404 });
   assert.deepEqual((await fetchData()).plugins, []);
 });
 
