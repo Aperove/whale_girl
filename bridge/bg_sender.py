@@ -1295,9 +1295,7 @@ def open_chat(sender, aliases, timeout=6.0, log=None):
     只点列表行、不碰搜索框：4.1.15+ 搜索入口是收起的，展开要额外点一次；
     而机器人回消息时，那个会话本来就在列表最上面。
 
-    **只接受完全相同的行名**。以前会按「包含/成员名集合」挑最像的一行，
-    「群A」和「群A2」互相包含时就会点错，把发给 A 的消息发到 B。找不到
-    精确行就返回 False，交给会搜索的前台通道。
+    只接受精确行名。已绑定群 ID 时允许完整成员名顺序不同，按共享的身份核对判断。
 
     会话列表只有最近 9~12 个会话，更早的找不到 —— 这时返回 False，
     调用方退回前台通道（那边会自己搜索）。
@@ -1308,40 +1306,36 @@ def open_chat(sender, aliases, timeout=6.0, log=None):
     aliases = [norm_chat_name(a) for a in (aliases or []) if str(a or "").strip()]
     if not aliases:
         return False
+    try:
+        from send_attempt import operation_for_call
+    except ImportError:
+        from .send_attempt import operation_for_call
+    operation = operation_for_call()
+    bound_group = operation.target_username.lower().endswith('@chatroom')
+
+    def matches(title):
+        if bound_group:
+            return _chat_is_target(title, aliases)[0]
+        return title in aliases
 
     info = read_ui(sender.hwnd)
-    cur = info["chat"]
-    if cur and any(name_score(a, cur) == 0 for a in aliases):
-        return True
-    if not info["rows"]:
+    if not matches(info["chat"]) and not info["rows"]:
         # 通讯录 / 收藏 / 发现 / 朋友圈没有会话列表；先点「微信」栏回聊天页。
         info = _ensure_chat_page(sender, info, log=log,
                                  force=bool(info.get("edit") is not None))
-        cur = info["chat"]
-        if cur and any(name_score(a, cur) == 0 for a in aliases):
-            return True
-    if not info["rows"]:
-        return False
 
-    scored = []
-    for nm, ctrl in info["rows"]:
-        # 模糊匹配（score 1/2）不再用于点击：宁可让前台通道去搜索，也不点错人。
-        if not any(name_score(a, nm) == 0 for a in aliases):
-            continue
-        best = None
-        for a in aliases:
-            if name_score(a, nm) != 0:
-                continue
-            cand = (0, abs(len(nm) - len(a)), nm, ctrl)
-            if best is None or cand[:2] < best[:2]:
-                best = cand
-        if best is not None:
-            scored.append(best)
-    if not scored:
+    candidates = [(name, control) for name, control in info["rows"] if matches(name)]
+    if bound_group and len(candidates) > 1:
+        # 界面发现两个同名候选后，换前台搜索也不能证实是哪一个群。
+        operation.record('identity_mismatch', 'ambiguous_group_rows')
+        log("后台通道：有多个同名群聊候选，无法确认目标")
+        return False
+    if matches(info["chat"]):
+        return True
+    if not candidates:
         log("后台通道：会话列表里没有目标 %r 的精确行，交给前台通道搜索" % ([safe_name(x) for x in aliases],))
         return False
-    scored.sort(key=lambda x: (x[0], x[1]))
-    _sc, _d, nm, ctrl = scored[0]
+    nm, ctrl = candidates[0]
     try:
         r = ctrl.BoundingRectangle
         if (r.right - r.left) < MIN_ROW_W:
@@ -1357,7 +1351,7 @@ def open_chat(sender, aliases, timeout=6.0, log=None):
         time.sleep(TIMING["pollSwitch"])
         info = read_ui(sender.hwnd)
         cur = info["chat"]
-        if cur and name_score(nm, cur) == 0:
+        if cur and (matches(cur) if bound_group else cur == nm):
             log("后台通道：已切到会话 %r" % (safe_name(nm),))
             return True
         # 点完之后控件树可能被微信重建（实测会从 150 掉到 81、输入框暂时消失），
@@ -1503,7 +1497,8 @@ def _send_once(text, chat=None, hwnd=0, log=None, char_gap=0.04,
             # 先切会话，再看输入框：微信可能停在朋友圈 / 通讯录，
             # 这时 edit 不存在，但会话列表行还在，点一下就能回到聊天页。
             if chat and not open_chat(sender, chat, log=log):
-                return False, "chat_not_found"
+                reason = "chat_mismatch" if operation.result.status == 'identity_mismatch' else "chat_not_found"
+                return False, reason
 
             info = read_ui(hwnd)                   # 切过会话要重读（按钮位置会变）
             if info["edit"] is None:

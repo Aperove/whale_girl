@@ -65,6 +65,92 @@ class ReceivedMediaTests(unittest.TestCase):
         self.assertEqual(len(post.call_args_list), 1)
         self.assertTrue(all(call.kwargs['shard'] == 'shard2' for call in download.call_args_list))
 
+    def test_white_mid_cache_uses_thumbnail_for_the_same_message(self):
+        white = self.root / 'peer_4.jpg'
+        Image.new('RGB', (1116, 922), 'white').save(white)
+        download = Mock(side_effect=[str(white), str(self.image)])
+        env, post, sleeps = self.env(download)
+        env['IMAGE_FETCH_MODE'] = 'clear'
+        env['image_ui_fallback'] = Mock()
+        msg = {'username': 'peer', 'local_id': 4, 'shard': 'shard2'}
+        self.assertEqual(nested('describe_image', env)(msg), '蓝色图片')
+        self.assertEqual(download.call_args_list, [
+            call('peer', 4, tier='full', shard='shard2'),
+            call('peer', 4, tier='thumb', shard='shard2'),
+        ])
+        self.assertEqual(sleeps, [])
+        env['image_ui_fallback'].assert_not_called()
+        post.assert_called_once()
+        payload = base64.b64decode(post.call_args.kwargs['json']['image'])
+        with Image.open(io.BytesIO(payload)) as decoded:
+            self.assertEqual(decoded.size, (40, 30))
+            self.assertGreater(decoded.getpixel((20, 15))[2], 240)
+
+    def test_white_original_cache_tries_mid_before_thumbnail(self):
+        white = self.root / 'peer_4_h.jpg'
+        Image.new('RGB', (100, 100), 'white').save(white)
+        download = Mock(side_effect=[str(white), str(self.image)])
+        env, post, _sleeps = self.env(download)
+        self.assertEqual(nested('describe_image', env)({'username': 'peer', 'local_id': 4}), '蓝色图片')
+        self.assertEqual([req.kwargs['tier'] for req in download.call_args_list], ['full', 'mid'])
+        post.assert_called_once()
+
+    def test_white_cache_can_use_window_in_experimental_mode(self):
+        white = self.root / 'peer_4.jpg'
+        Image.new('RGB', (1116, 922), 'white').save(white)
+        events = Mock()
+        events.download.side_effect = [str(white), None]
+        events.capture.return_value = self.image.read_bytes()
+        env, post, _sleeps = self.env(events.download)
+        env['IMAGE_FETCH_MODE'] = 'window'
+        env['image_ui_fallback'] = events.capture
+        msg = {'username': 'peer', 'local_id': 4}
+        self.assertEqual(nested('describe_image', env)(msg), '蓝色图片')
+        self.assertEqual(events.mock_calls, [
+            call.download('peer', 4, tier='full', shard=None),
+            call.download('peer', 4, tier='thumb', shard=None),
+            call.capture(msg),
+        ])
+        post.assert_called_once()
+
+    def test_white_cache_and_white_window_are_reported_as_fetch_failure(self):
+        white = self.root / 'peer_4.jpg'
+        Image.new('RGB', (1116, 922), 'white').save(white)
+        env, post, _sleeps = self.env(Mock(side_effect=[str(white), None]))
+        env['IMAGE_FETCH_MODE'] = 'window'
+        env['image_ui_fallback'] = Mock(return_value=white.read_bytes())
+        msg = {'username': 'peer', 'local_id': 4}
+        self.assertEqual(nested('describe_image', env)(msg), '')
+        self.assertEqual(msg['_media_fail'], '本地图片缓存只读到纯白画面，微信窗口截图也只读到纯白画面')
+        env['image_ui_fallback'].assert_called_once()
+        post.assert_not_called()
+
+    def test_white_thumbnail_from_best_is_not_retried(self):
+        white = self.root / 'peer_4_thumb.jpg'
+        Image.new('RGB', (100, 100), 'white').save(white)
+        download = Mock(side_effect=[None, None, None, None, str(white)])
+        env, post, _sleeps = self.env(download)
+        msg = {'username': 'peer', 'local_id': 4}
+        self.assertEqual(nested('describe_image', env)(msg), '')
+        self.assertEqual(msg['_media_fail'], '本地图片缓存只读到纯白画面')
+        self.assertEqual([req.kwargs['tier'] for req in download.call_args_list],
+                         ['full', 'full', 'full', 'full', 'best'])
+        post.assert_not_called()
+
+    def test_white_background_with_fine_detail_still_uses_vision(self):
+        image = Image.new('RGB', (200, 200), 'white')
+        image.putpixel((100, 100), (56, 56, 56))
+        image.save(self.image)
+        env, post, _sleeps = self.env(Mock(return_value=str(self.image)))
+        self.assertEqual(nested('describe_image', env)({'username': 'peer', 'local_id': 4}), '蓝色图片')
+        post.assert_called_once()
+
+    def test_transparent_white_pixels_do_not_count_as_an_opaque_white_image(self):
+        Image.new('RGBA', (30, 30), (255, 255, 255, 0)).save(self.image)
+        env, post, _sleeps = self.env(Mock(return_value=str(self.image)))
+        self.assertEqual(nested('describe_image', env)({'username': 'peer', 'local_id': 4}), '蓝色图片')
+        post.assert_called_once()
+
     def test_image_retries_full_before_using_thumbnail(self):
         full = self.root / 'full.png'
         Image.new('RGB', (640, 360), 'blue').save(full)

@@ -181,6 +181,12 @@ class BridgeUserFlows(unittest.TestCase):
     def test_long_png_segments_are_labelled_as_jpeg(self):
         class Image:
             size = (1000, 3000)
+            mode = 'RGB'
+            info = {}
+            def __enter__(self): return self
+            def __exit__(self, *args): pass
+            def getextrema(self): return ((0, 255),) * 3
+            def getbands(self): return ('R', 'G', 'B')
             def load(self): pass
             def crop(self, box): return self
             def convert(self, mode): return self

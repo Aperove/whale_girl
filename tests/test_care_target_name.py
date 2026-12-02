@@ -11,7 +11,7 @@ import ast
 import re
 import unittest
 
-from bridge_ast import find_assignment, load_function
+from bridge_ast import find_assignment, load_chat_name_helpers, load_function
 
 
 def env_with(names=None, me='wxid_self_test'):
@@ -25,11 +25,7 @@ def env_with(names=None, me='wxid_self_test'):
     for const in ('_RAW_CHAT_ID_RE', '_ACCOUNT_HASH_RE'):
         path, node = find_assignment(const)
         env[const] = eval(compile(ast.Expression(node), path, 'eval'), env)
-    env['is_raw_chat_id'] = load_function('is_raw_chat_id', env)
-    env['same_account'] = load_function('same_account', env)
-    env['ui_chat_name'] = load_function('ui_chat_name', env)
-    env['is_self_chat'] = load_function('is_self_chat', env)
-    return env
+    return load_chat_name_helpers(env)
 
 
 class RawChatId(unittest.TestCase):
