@@ -99,9 +99,11 @@ class UnifiedCapabilityDispatcher {
     return this.providers(name, scope).length > 0;
   }
 
-  validateOutput(capability, output) {
+  validateOutput(capability, output, allowPass = true) {
     const contract = this.contracts.get(capability);
-    validate(contract.outputSchema, output, 'invalid_capability_output');
+    const schema = allowPass && contract.spec.passSchema && output?.action === 'pass'
+      ? contract.spec.passSchema : contract.outputSchema;
+    validate(schema, output, 'invalid_capability_output');
     if (capability === 'chat.handle@1' && output.action === 'reply'
       && (typeof output.reply !== 'string' || !output.reply.trim())) throw failure('invalid_capability_output');
     return output;
@@ -155,7 +157,11 @@ class UnifiedCapabilityDispatcher {
       const run = (plugin, value) => this.plugins.invoke(plugin, name, value, {
         signal, deadline, chatId,
         // 运行时在保存 state 前调用：完整 provider output（含 state）校验通过才落库。
-        validateOutput: candidate => this.validateOutput(name, candidate),
+        validateOutput: candidate => {
+          if (name === 'chat.before_send@1' && candidate?.voice !== undefined
+            && (plugin.level !== 4 || !plugin.calls?.includes('voice.settings@1'))) throw failure('voice_settings_not_granted');
+          return this.validateOutput(name, candidate);
+        },
       });
 
       // gate：按插件 id 顺序逐个询问，pass 继续，首个 skip/wake 生效。
@@ -178,16 +184,34 @@ class UnifiedCapabilityDispatcher {
         if (signal?.aborted) throw failure('capability_aborted');
       }
 
+      // route 只在明确命中时认领；异常不自动重试计费调用，空文本也不是放行。
+      // 独占 replace 仍保持冲突检查，避免悄悄改变已有接管插件的所有权。
+      const routes = providers.filter(row => row.provides[name].mode === 'route')
+        .sort((a, b) => (b.provides[name].priority || 0) - (a.provides[name].priority || 0)
+          || a.id.localeCompare(b.id));
+      let routed;
+      for (const plugin of routes) {
+        const candidate = await run(plugin, structuredClone(input));
+        this.validateOutput(name, candidate);
+        if (signal?.aborted) throw failure('capability_aborted');
+        if (candidate.action !== 'pass') { routed = candidate; break; }
+      }
       const directProvider = direct[0];
       let output;
-      if (directProvider) {
+      if (routed !== undefined) {
+        output = routed;
+      } else if (directProvider) {
         output = await run(directProvider, structuredClone(input));
       } else if (owners.length) {
         output = await run(owners[0], structuredClone(input));
       } else {
         output = await (builtin || contract.builtin)(structuredClone(input), { signal, deadline });
       }
-      this.validateOutput(name, output);
+      if (owners.length && routed === undefined && !directProvider && output?.action === 'pass' && contract.spec.passSchema) {
+        output = await (builtin || contract.builtin)(structuredClone(input), { signal, deadline });
+      }
+      // 放行标记仅供路由控制，绝不能作为最终结果或增强器的 previous。
+      this.validateOutput(name, output, false);
       if (signal?.aborted) throw failure('capability_aborted');
 
       for (const plugin of providers.filter(row => row.provides[name].mode === 'enhance')) {
@@ -195,10 +219,13 @@ class UnifiedCapabilityDispatcher {
           const base = output;
           const prior = name === 'chat.search@1' ? { previous: structuredClone(base) } : { output: structuredClone(base) };
           const candidate = await run(plugin, { ...structuredClone(input), ...prior });
-          this.validateOutput(name, candidate);
+          validate(contract.outputSchema, candidate, 'invalid_capability_output');
           // 未授权插件看不到上一层的 system/history，它返回的同名字段也不能覆盖：
           // 保住前一层已授权的值，未授权增强者对这些字段等同于 no-op（不是清空）。
           output = reconcileDataAccessOutput(name, plugin.dataAccess, base, candidate);
+          if (name === 'chat.before_send@1' && candidate.voice === undefined && base.voice !== undefined) {
+            output = { ...output, voice: structuredClone(base.voice) };
+          }
         } catch (error) {
           // enhance 是可选的增量步骤：只有宿主可见副作用的能力才必须把失败向上抛。
           // none（回复改写）与 network-read（联网补充资料）失败时退回上一个输出，

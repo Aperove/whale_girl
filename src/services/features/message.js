@@ -29,6 +29,27 @@ const MAX_TEXT = 16000;
 
 function create(runtime) {
   return {
+    'message.status@1': (input, plugin) => {
+      const owner = capturePluginAuthorization(plugin);
+      // 只查同一安装和授权代次的任务；不存在与不属于调用者统一返回 unknown。
+      const item = (runtime.reminders.items || []).find(row => row.id === input.id && row.kind === 'plugin'
+        && row.pluginId === owner.pluginId && row.pluginHash === owner.pluginHash
+        && row.pluginEpoch === owner.pluginEpoch && row.pluginAuthRevision === owner.pluginAuthRevision);
+      const sticker = !item && runtime.stickerService && runtime.stickerService.jobs
+        ? runtime.stickerService.jobs.get(input.id) : null;
+      const ownedSticker = sticker && sticker.pluginId === owner.pluginId && sticker.pluginHash === owner.pluginHash
+        && sticker.pluginEpoch === owner.pluginEpoch && sticker.pluginAuthRevision === owner.pluginAuthRevision
+        ? sticker : null;
+      const state = item?.status || ownedSticker?.status;
+      const status = ['pending', 'retry', 'retrying'].includes(state) ? 'queued'
+        : state === 'queued' || state === 'reserved' ? 'queued'
+          : state === 'confirmed' ? 'done'
+            : state === 'cancelled' ? 'canceled'
+              : ['sending', 'done', 'failed', 'canceled', 'unconfirmed'].includes(state) ? state : 'unknown';
+      const finishedAt = item?.finishedAt || ownedSticker?.at || 0;
+      return { id: input.id, status, confirmed: status === 'done',
+        ...(Number.isFinite(finishedAt) && finishedAt > 0 ? { finishedAt: Math.max(0, finishedAt) } : {}) };
+    },
     'message.send@1': (input, plugin) => {
       // kind='plugin' 的队列项必须绑定具体插件：没有插件上下文就没有撤销依据。
       if (!plugin) throw error('plugin_required');
@@ -90,6 +111,13 @@ function create(runtime) {
       if (!input || typeof input !== 'object' || Array.isArray(input)) throw error('invalid_host_capability_input');
       const chatId = text(input.chatId, 120).trim();
       if (!chatId) throw error('invalid_host_capability_input');
+      const localFile = text(input.file, 400).trim();
+      if (localFile) {
+        const authorization = capturePluginAuthorization(plugin);
+        const item = runtime.stickerService.enqueueFile(localFile, chatId, text(input.name, 80),
+          { ...authorization, pluginCall: 'message.sendImage@1' });
+        return { id: String(item.id ?? '').slice(0, 80), status: 'queued', confirmed: false };
+      }
       let image;
       try {
         image = await remoteImage.fetchImage(input.url, { fetchImpl: runtime.fetchImpl || globalThis.fetch });
@@ -99,12 +127,12 @@ function create(runtime) {
       }
       const root = stickers.stickerDir(runtime.config, runtime.config.root);
       stickers.safeDirectory(path.join(root, '梗Wiki'));
-      const file = remoteImage.saveImage(root, image);
+      const cachedFile = remoteImage.saveImage(root, image);
       const authorization = {
         ...capturePluginAuthorization(plugin),
         pluginCall: 'message.sendImage@1',
       };
-      const item = runtime.stickerService.enqueueImage(file, text(input.name, 80) || chatId, authorization);
+      const item = runtime.stickerService.enqueueImage(cachedFile, text(input.name, 80) || chatId, authorization);
       return { id: String(item.id ?? '').slice(0, 80), status: 'queued', confirmed: false };
     },
   };

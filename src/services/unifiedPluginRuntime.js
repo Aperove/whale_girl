@@ -5,6 +5,7 @@ const path = require('node:path');
 const { createHash, randomUUID } = require('node:crypto');
 const { spawn, execFile } = require('node:child_process');
 const registry = require('./pluginProtocolRegistry.json');
+const { PluginProcessManager, pluginEnvironment } = require('./pluginProcessManager');
 const { validateSettings, validate } = require('./capabilitySchema');
 const { parseStrict, validateAgentToolManifest, validateProviderInterval, declaresChatData, CHAT_DATA_PROVIDERS } = require('./pluginProtocol');
 
@@ -175,8 +176,10 @@ function acceptedProviders(manifest) {
     const row = manifest.provides[name];
     const rule = registry.providers[name];
     if (!registry.levels[manifest.level].providers.includes(name)
-      || !object(row) || Object.keys(row).some(key => !['mode', 'scope', 'intervalSeconds'].includes(key))
+      || !object(row) || Object.keys(row).some(key => !['mode', 'scope', 'intervalSeconds', ...(rule.priority ? ['priority'] : [])].includes(key))
       || !rule.modes.includes(row.mode) || !rule.scopes.includes(row.scope)) return null;
+    if (row.priority !== undefined && (row.mode !== 'route' || !Number.isSafeInteger(row.priority)
+      || row.priority < rule.priority?.minimum || row.priority > rule.priority?.maximum)) return null;
     if (!validateProviderInterval(rule, row)) return null;
   }
   return manifest.provides;
@@ -215,6 +218,7 @@ class UnifiedPluginRuntime {
     // 内层 Map 的插入顺序就是 LRU 顺序。包摘要进外层键，更新同 id 不继承旧 state。
     this.states = new Map();
     this.closed = false;
+    this.processes = new PluginProcessManager(this);
   }
 
   get active() { return this.workers.size; }
@@ -460,7 +464,7 @@ class UnifiedPluginRuntime {
       ...(job.flow.level === 4 ? [] : ['--wasm-max-mem-pages=64', '--wasm-max-table-size=8192']),
       path.join(__dirname, job.flow.level === 4 ? 'unifiedPluginWorker.js' : 'unifiedWasmWorker.js')], {
       cwd: pluginData, detached: process.platform !== 'win32', windowsHide: true,
-      env: { SystemRoot: process.env.SystemRoot || '', PATH: process.env.PATH || '', TEMP: process.env.TEMP || '',
+      env: job.flow.level === 4 ? pluginEnvironment() : { SystemRoot: process.env.SystemRoot || '', PATH: process.env.PATH || '', TEMP: process.env.TEMP || '',
         TMP: process.env.TMP || '', LANG: 'C.UTF-8' },
       stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
     });
@@ -580,6 +584,7 @@ class UnifiedPluginRuntime {
   }
 
   reconcile() {
+    this.processes.reconcile();
     for (const job of [...this.waiting, ...this.workers.values()]) {
       if (job.done) continue;
       try { this.check(job); } catch (failure) { this.finish(job, failure); }
@@ -604,6 +609,7 @@ class UnifiedPluginRuntime {
       clearInterval(this.timer);
       for (const job of [...this.waiting, ...this.workers.values()]) this.finish(job, error('plugin_runtime_stopped'));
     }
+    await this.processes.stop();
     await Promise.allSettled([...this.workers.values()].map(job => job.exited));
   }
 }

@@ -29,7 +29,9 @@ function create(runtime) {
       ready();
       const rows = runtime.store.messages(keyOf(chatId, input.chatType),
         Math.max(1, Math.min(50, Number(input.limit) || 12)));
-      return { messages: rows.map(messageProjection) };
+      return { messages: rows.map(row => ({ ...messageProjection(row),
+        ...(input.includeIdentity === true ? { uid: text(row.uid, 120), name: text(row.name, 80) } : {}),
+      })) };
     },
 
     /**

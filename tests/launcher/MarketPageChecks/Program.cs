@@ -17,7 +17,7 @@ using WhaleLauncher;
 // 真实插件市场页的布局回归（STA、进程内加载启动器源码，不显示主窗口、不联网、不启动微信）：
 //   - 四行卡片结构与标准高度；
 //   - 按实际可用宽度分列（阈值上下、来回 resize、滚动条出现、零/少量条目）；
-//   - 简介按 Unicode 文本元素截断且省略号计入 20；
+//   - 简介按 Unicode 文本元素截断且省略号计入 30；
 //   - 点卡片能进详情、点卡片里的按钮不会顺带进详情；
 //   - 从详情返回时恢复列表滚动位置。
 // PluginMarketPage / PluginInfo 是 internal，用反射构造；没有新增产品可见接口。
@@ -50,6 +50,7 @@ internal static class Program
             FourRowStructure();
             OfficialBadgePreservesLayout();
             CardShowsRequestedSummaryActions();
+            PluginsDisabledBlocksInstall();
             ResponsiveColumns();
             ResponsiveColumnsByLayoutEvents();
             ResizeRoundTrip();
@@ -117,16 +118,20 @@ internal static class Program
             Check(body.RowDefinitions.Count == 5, "卡片 4 行内容 + 1 个弹性占位", body.RowDefinitions.Count);
 
             var title = body.Children.OfType<TextBlock>().Single(t => Grid.GetRow(t) == 0);
-            var author = body.Children.OfType<TextBlock>().Single(t => Grid.GetRow(t) == 1);
+            var authorRow = body.Children.OfType<Grid>().Single(t => Grid.GetRow(t) == 1);
+            var author = authorRow.Children.OfType<TextBlock>().Single();
             var description = body.Children.OfType<TextBlock>().Single(t => Grid.GetRow(t) == 2);
             Check(title.TextWrapping == TextWrapping.NoWrap && title.TextTrimming == TextTrimming.CharacterEllipsis,
                 "标题单行截断");
             Check(author.Text.Contains("·  v1.0.0", StringComparison.Ordinal), "作者行包含版本", author.Text);
             Check(author.TextWrapping == TextWrapping.NoWrap && author.TextTrimming == TextTrimming.CharacterEllipsis,
                 "作者+版本单行截断");
-            Check(description.TextWrapping == TextWrapping.NoWrap && description.TextTrimming == TextTrimming.CharacterEllipsis,
-                "简介单行截断");
-            Check(TextElements(description.Text) <= 20, "简介不超过 20 个文本元素", description.Text);
+            var levelBadge = authorRow.Children.OfType<Border>().Single();
+            Check((levelBadge.Child as TextBlock)?.Text?.StartsWith("LV.", StringComparison.Ordinal) == true,
+                "版本后显示 LV.X 等级徽标", (levelBadge.Child as TextBlock)?.Text);
+            Check(description.TextWrapping == TextWrapping.Wrap && description.TextTrimming == TextTrimming.None,
+                "简介允许两行完整显示");
+            Check(TextElements(description.Text) <= 30, "简介不超过 30 个文本元素", description.Text);
 
             var actions = body.Children.OfType<Grid>().Single(g => Grid.GetRow(g) == 4);
             Check(actions.Children.OfType<StackPanel>().Count() == 2, "底行有活动区和主操作区",
@@ -140,7 +145,7 @@ internal static class Program
         Check(heights.Count == 1, "所有卡片标准高度一致", string.Join(",", heights));
         var actualHeights = cards.Select(c => c.ActualHeight).Distinct().ToList();
         Check(actualHeights.Count == 1, "布局后卡片实际高度一致", string.Join(",", actualHeights));
-        Check(cards[0].Height >= 150 && cards[0].Height <= 170, "默认卡高接近 156", cards[0].Height);
+        Check(cards[0].Height >= 170 && cards[0].Height <= 178, "默认卡高接近 174", cards[0].Height);
     }
 
     private static void OfficialBadgePreservesLayout()
@@ -184,6 +189,20 @@ internal static class Program
         Check(labels.Any(label => label.Contains("收藏", StringComparison.Ordinal)), "卡片恢复收藏按钮",
             string.Join("|", labels));
         Check(labels.Contains("安装"), "卡片保留安装按钮", string.Join("|", labels));
+    }
+
+    private static void PluginsDisabledBlocksInstall()
+    {
+        BuildPage();
+        SetCatalog(1);
+        Layout(1044, 800);
+        var local = (Button)_pageElement.FindName("LocalInstallButton");
+        Check(local != null && local.IsEnabled == false, "总开关未知时禁用本地安装");
+        var install = Descendants(CardBorders().Single()).OfType<Button>()
+            .SingleOrDefault(button => Equals(button.Content, "安装"));
+        Check(install != null && install.IsEnabled == false, "总开关未知时禁用卡片安装");
+        Check(install?.ToolTip?.ToString().Contains("总开关", StringComparison.Ordinal) == true,
+            "禁用安装按钮说明原因", install?.ToolTip);
     }
 
     private static void CatalogCacheRoundTrip()
@@ -292,15 +311,15 @@ internal static class Program
     private static void EmojiDescription()
     {
         const string family = "👨‍👩‍👧‍👦";
-        var full = string.Concat(Enumerable.Repeat(family, 21)) + "tail";
+        var full = string.Concat(Enumerable.Repeat(family, 31)) + "tail";
         SetCatalog(1, full);
         Layout(1044, 1200);
         var card = CardBorders().Single();
         var body = (Grid)card.Child;
         var description = body.Children.OfType<TextBlock>().Single(t => Grid.GetRow(t) == 2);
-        Check(TextElements(description.Text) == 20, "emoji 简介截到 20 个文本元素", description.Text);
+        Check(TextElements(description.Text) == 30, "emoji 简介截到 30 个文本元素", description.Text);
         Check(description.Text.EndsWith('…'), "emoji 简介带省略号");
-        Check(CountOccurrences(description.Text, family) == 19, "emoji 家庭不被劈开",
+        Check(CountOccurrences(description.Text, family) == 29, "emoji 家庭不被劈开",
             CountOccurrences(description.Text, family));
         Check(Equals(description.ToolTip, full), "Tooltip 保留完整简介", description.ToolTip);
     }
@@ -377,6 +396,8 @@ internal static class Program
     private static void DetailPermissionChoicesDriveEnableAndSettings()
     {
         BuildPage();
+        SetBooleanField("_pluginsEnabled", true);
+        SetBooleanField("_featureStateKnown", true);
         var id = "permission-demo";
         var zip = Path.Combine(_baseDir, id + ".zip");
         using (var output = File.Create(zip))

@@ -24,9 +24,12 @@ const personaSettings = require('./personaSettings');
 const memory = require('./memory');
 const message = require('./message');
 const pat = require('./pat');
+const processes = require('./processes');
+const voice = require('./voice');
+const relay = require('./relay');
 
 // 顺序固定，便于排查；同名能力重复登记时 dispatcher 会抛 invalid_capability_contract。
-const MODULES = [core, reminders, stickers, diary, digest, moments, contacts, personaSettings, memory, message, pat];
+const MODULES = [core, reminders, stickers, diary, digest, moments, contacts, personaSettings, memory, message, pat, processes, voice, relay];
 
 function createFeatureCapabilities(runtime, dependencies = {}) {
   const handlers = {};

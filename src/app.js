@@ -34,6 +34,7 @@ const { DiaryService } = require('./services/diary');
 const { DigestService } = require('./services/digest');
 const locationProbe = require('./services/location');
 const { PluginHost } = require('./services/pluginHost');
+const { PluginRelayManager } = require('./services/pluginRelayManager');
 const { createFeatureCapabilities } = require('./services/features');
 const { createDurableStore } = require('./services/durableStore');
 const { createStreamingChat } = require('./services/streamingChat');
@@ -270,6 +271,7 @@ function createRuntime({ root = path.resolve(__dirname, '..'), env = process.env
   runtime.pluginHost = new PluginHost(runtime);
   // 插件 Worker 只能经 host.call 回到宿主；宿主按 registry 校验声明、作用域和启用状态。
   runtime.plugins.hostCall = (name, input, flow, options) => runtime.pluginHost.call(name, input, flow, options);
+  runtime.relayManager = new PluginRelayManager(runtime);
 
   // 全聊天接管前先把宿主安全闸跑完：管理员魔咒、禁言/白名单、重复消息都留在宿主手里。
   // 这些情况不走插件，直接回退内置流程，避免替换者绕过身份与发送保护。
@@ -480,6 +482,7 @@ function createRuntime({ root = path.resolve(__dirname, '..'), env = process.env
   runtime.plugins.stop = async (...args) => {
     // 先 await 生命周期 stop（只发一次），再真正终止 worker，保证插件在停机前收到回调。
     await stopPluginLifecycles();
+    await runtime.relayManager.stopAll().catch(() => {});
     return stopPlugins(...args);
   };
 

@@ -246,3 +246,23 @@ test('原生搜索模型遇到普通网页问题时交给原生工具，不跑�
   assert.equal(value.reason, 'native_search_available');
   assert.equal(f.calls.length, 0);
 });
+
+for(const [freshness,from,before] of [['today','2026-12-02','2026-12-03'],['yesterday','2026-12-01','2026-12-02'],['week','2026-11-26','2026-12-03'],['month','2026-11-02','2026-12-03'],['year','2025-12-02','2026-12-03']]) test('插件日期查询按配置时区执行：'+freshness,async()=>{
+ const f=fixture(); const value=await f.run('日期查询',{force:true,freshness,now:new Date('2026-12-01T18:00:00Z'),timeZone:'Asia/Shanghai'});
+ assert.match(f.calls[0].args[0],new RegExp('after:'+from+' before:'+before));
+ assert.equal(value.items[0].publishedAt,null); assert.equal(value.requested.freshness,freshness);
+});
+test('显式日期包含结束日；API 日期无匹配时继续本地；未知发布日期不冒充已知',async(t)=>{
+ const f=fixture(); const seen=[];
+ t.mock.method(apiSearch,'apiSearch',async input=>{seen.push(input.query);return result([{title:'过期',url:'https://example.test/old',snippet:'合成',publishedAt:'2026-11-27T00:00:00Z'}]);});
+ f.deps.providers.searchResult=async(q)=>{seen.push(q);return result([
+ {title:'开始',url:'https://example.test/a',publishedAt:'2026-11-30T16:00:00Z'},
+ {title:'结束',url:'https://example.test/b',publishedAt:'2026-12-02T15:59:59Z'},
+ {title:'越界',url:'https://example.test/c',publishedAt:'2026-12-02T16:00:00Z'},
+ {title:'未知',url:'https://example.test/d',publishedAt:null}]);};
+ const value=await f.run('日期范围',{force:true,freshness:'today',dateRange:{start:'2026-12-01',end:'2026-12-02'},now:new Date('2026-12-02T17:00:00Z'),timeZone:'Asia/Shanghai',config:{timeoutMs:1000,api:{enabled:true,providers:['deepseek']}}});
+ assert.deepEqual(value.items.map(x=>x.title),['开始','结束','未知']); assert.equal(seen.length,2);
+ for(const q of seen)assert.match(q,/after:2026-12-01 before:2026-12-03/);
+ assert.deepEqual(value.requested.dateRange,{start:'2026-12-01',end:'2026-12-02'});
+ await assert.rejects(f.run('invalid',{dateRange:{start:'2026-02-30',end:'2026-12-02'}}),{code:'invalid_date_range'});
+});

@@ -64,7 +64,7 @@ def read_settings(root):
 def settings(root):
     return read_settings(root)[0]
 
-def choose(config, incoming, is_group, rng, log=None, diagnostic=None):
+def choose(config, incoming, is_group, rng, log=None, diagnostic=None, turn=None):
     def decision(value, reason):
         # 配置不可读和主动关闭已在调用处记录，避免把两者再统一记成关闭。
         if diagnostic is not None and reason != 'disabled':
@@ -81,6 +81,9 @@ def choose(config, incoming, is_group, rng, log=None, diagnostic=None):
         return decision(False, 'chat_type_disabled')
     if re.search(r"(?:不要|别|不用|不想|取消|关闭).{0,12}语音|语音.{0,8}(?:不要|取消|关闭)|(?:用|只要|只用).{0,3}(?:文字|文本)|(?:文字|文本)回复", str(incoming or "")):
         return decision(False, 'user_requested_text')
+    # 本轮插件决定只在原开关、聊天范围及用户文字要求通过后生效。
+    if isinstance(turn, dict) and turn.get('delivery') in ('voice', 'text'):
+        return decision(turn['delivery'] == 'voice', 'plugin_turn')
     if requested(incoming):
         return decision(True, 'explicit_voice_request')
     try:
@@ -92,7 +95,7 @@ def choose(config, incoming, is_group, rng, log=None, diagnostic=None):
     selected = rng() < chance / 100
     return decision(selected, 'probability_hit' if selected else 'probability_miss')
 
-def deliver(root, text, hwnd, prepare, log, allow_foreground=None, cancelled=None, outcome=None, send_lock=None, diagnostic=None):
+def deliver(root, text, hwnd, prepare, log, allow_foreground=None, cancelled=None, outcome=None, send_lock=None, diagnostic=None, turn=None):
     """Synthesize first; only touch WeChat once the worker reports ready.
 
     Return True once recording may have begun, including uncertain results. This
@@ -130,7 +133,10 @@ def deliver(root, text, hwnd, prepare, log, allow_foreground=None, cancelled=Non
     slots = ExitStack()
     try:
         with open(path, "x", encoding="utf-8") as f:
-            json.dump({"Text": text, "Hwnd": int(hwnd)}, f, ensure_ascii=False)
+            job = {"Text": text, "Hwnd": int(hwnd)}
+            if isinstance(turn, dict) and isinstance(turn.get('instructions'), str):
+                job['Instructions'] = turn['instructions'][:8000]
+            json.dump(job, f, ensure_ascii=False)
         process = subprocess.Popen([os.path.join(root, "WhaleLauncher.exe"), "--voice-reply-job", path],
                                    cwd=root, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         limit = synth_timeout(settings(root))

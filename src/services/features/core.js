@@ -49,12 +49,37 @@ function create(runtime, { search = searchService.search } = {}) {
       });
       return {
         due: Boolean(result.due), reason: text(result.reason, 80), target: result.target || null,
+        targets: list(result.targets, 200).map(item => ({
+          wxid: text(item?.wxid, 120), name: text(item?.name, 80),
+          isGroup: item?.isGroup === true, kind: ['master', 'other', 'group'].includes(item?.kind) ? item.kind : 'other',
+        })).filter(item => item.wxid),
         windows: list(result.windows, 20).map(item => text(item, 40)),
         gapMinutes: Number.isFinite(result.gapMinutes) ? result.gapMinutes : null,
         waitMinutes: Number.isFinite(result.waitMinutes) ? result.waitMinutes : null,
         sentToday: Number(result.sentToday) || 0,
         maxPerDay: Number(result.maxPerDay) || 0,
         now: text(result.now, 40),
+      };
+    },
+
+    // 旧版 care 插件直接读 config.care；这里只投影排期和发送目标所需的字段。
+    'care.context@1': () => {
+      const care = careService.normalizeCare(runtime.config);
+      const contacts = runtime.contacts || null;
+      return {
+        enabled: care.enabled,
+        windows: care.windows.map(item => text(item.raw, 40)),
+        everyMinutes: care.everyMinutes,
+        jitterMinutes: care.jitterMinutes,
+        maxPerDay: care.maxPerDay,
+        quietAfterMinutes: care.quietAfterMinutes,
+        timezone: time.resolveTimeZone(runtime.config),
+        permissions: careService.carePermissions(runtime.config),
+        whitelist: careService.careWhitelist(runtime.config).map(item => text(item, 120)).filter(Boolean),
+        targets: careService.careTargets(runtime.config, { contacts }).map(item => ({
+          wxid: text(item.wxid, 120), name: text(item.name, 80),
+          isGroup: item.isGroup === true, kind: ['master', 'other', 'group'].includes(item.kind) ? item.kind : 'other',
+        })).filter(item => item.wxid),
       };
     },
 
@@ -89,7 +114,7 @@ function create(runtime, { search = searchService.search } = {}) {
       // 剩余不足 1ms 时保留小数：不能 ceil 成 1ms 再把时间借回来。
       const timeoutMs = bounded ? Math.min(budget, deadline - started) : budget;
       const result = await search({
-        text: input.query, force: true, llm: runtime.llm,
+        text: input.query, freshness: input.freshness, dateRange: input.dateRange, force: true, llm: runtime.llm,
         config: { ...(runtime.config.websearch || {}), enabled: true, timeoutMs },
         dataDir: runtime.config.paths?.dataDir || 'data',
         now: new Date(), timeZone: time.resolveTimeZone(runtime.config), signal,
@@ -97,9 +122,19 @@ function create(runtime, { search = searchService.search } = {}) {
       return {
         text: text(result?.text, 32000),
         status: ['ok', 'empty', 'failed'].includes(result?.status) ? result.status : 'failed',
+        ...(typeof result?.reason === 'string' ? { reason: text(result.reason, 80) } : {}),
+        ...(typeof result?.dateFilter === 'string' ? { dateFilter: text(result.dateFilter, 80) } : {}),
+        ...(result?.requested ? { requested: { query: text(result.requested.query, 2000),
+          freshness: text(result.requested.freshness, 20), dateRange: result.requested.dateRange || null } } : {}),
+        ...(Array.isArray(result?.attempts) ? { attempts: list(result.attempts, 40).filter(row => row && typeof row === 'object').map(row => ({
+          provider: text(row.provider, 40), status: text(row.status, 40),
+          ...(typeof row.code === 'string' ? { code: text(row.code, 80) } : {}),
+          ...(Number.isFinite(row.elapsedMs) ? { elapsedMs: Math.max(0, row.elapsedMs) } : {}),
+        })) } : {}),
         items: list(result?.items, 30).map(item => ({
           title: text(item.title, 500), url: text(item.url, 4096), snippet: text(item.snippet || item.text, 12000),
           publishedAt: item.publishedAt || null, fetchedAt: item.fetchedAt || null,
+          ...(typeof item.provider === 'string' ? { provider: text(item.provider, 40) } : {}),
         })),
       };
     },

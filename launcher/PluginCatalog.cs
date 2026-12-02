@@ -135,10 +135,18 @@ namespace WhaleLauncher
         }
 
         internal static async Task<PluginAssetResult> FetchReadmeAsync(PluginInfo info)
+            => await FetchReadmeAsync(info, null);
+
+        internal static async Task<PluginAssetResult> FetchReadmeAsync(PluginInfo info, string baseDir)
         {
             var asset = info?.Display?.Readme;
-            if (asset == null) return new(null, "该插件没有展示用 README");
-            return await FetchAssetAsync(asset.Path, asset.Sha256, asset.Bytes, 64 * 1024);
+            if (asset == null) return new(null, "该插件没有展示用 README", "missing");
+            var cached = ReadReadmeCache(baseDir, asset);
+            if (cached != null) return cached;
+            var fetched = await FetchAssetAsync(asset.Path, asset.Sha256, asset.Bytes, 64 * 1024);
+            if (fetched.Bytes != null && !string.IsNullOrWhiteSpace(baseDir))
+                WriteReadmeCache(baseDir, asset.Sha256, fetched.Bytes);
+            return fetched;
         }
 
         internal static async Task<PluginAssetResult> FetchImageAsync(PluginInfo info, string source)
@@ -173,21 +181,112 @@ namespace WhaleLauncher
             return path;
         }
 
-        private static async Task<PluginAssetResult> FetchAssetAsync(string path, string sha256, int bytes, int limit)
+        private static PluginAssetResult ReadReadmeCache(string baseDir, PluginDisplayAsset asset)
         {
+            if (string.IsNullOrWhiteSpace(baseDir)) return null;
+            var file = ReadmeCacheFile(baseDir, asset.Sha256);
+            if (!File.Exists(file)) return null;
             try
             {
-                var raw = await DownloadAsync(MarketRoot + path, limit);
-                if (raw.Length != bytes) return new(null, "文件大小与目录声明不一致");
-                if (!Convert.ToHexString(SHA256.HashData(raw)).Equals(sha256, StringComparison.OrdinalIgnoreCase))
-                    return new(null, "文件校验失败");
-                return new(raw, null);
+                var raw = File.ReadAllBytes(file);
+                if (raw.Length != asset.Bytes
+                    || !Convert.ToHexString(SHA256.HashData(raw)).Equals(asset.Sha256, StringComparison.OrdinalIgnoreCase)
+                    || !ValidUtf8(raw))
+                    throw new InvalidDataException("cache_invalid");
+                return new PluginAssetResult(raw, null, "cache");
             }
-            catch (Exception ex) when (ex is HttpRequestException or InvalidDataException
-                or OperationCanceledException or IOException)
+            catch
             {
-                return new(null, "读取失败：" + ex.Message);
+                try { File.Delete(file); } catch { }
+                return null;
             }
+        }
+
+        private static void WriteReadmeCache(string baseDir, string sha256, byte[] bytes)
+        {
+            if (string.IsNullOrWhiteSpace(baseDir) || !Regex.IsMatch(sha256 ?? "", @"\A[a-fA-F0-9]{64}\z")) return;
+            try
+            {
+                var file = ReadmeCacheFile(baseDir, sha256);
+                var directory = Path.GetDirectoryName(file);
+                Directory.CreateDirectory(directory);
+                var temp = file + ".tmp";
+                File.WriteAllBytes(temp, bytes);
+                File.Move(temp, file, true);
+            }
+            catch { /* 缓存失败不影响本次已校验正文 */ }
+        }
+
+        internal static void PruneReadmeCache(string baseDir, IEnumerable<PluginInfo> catalog)
+        {
+            if (string.IsNullOrWhiteSpace(baseDir)) return;
+            try
+            {
+                var keep = new HashSet<string>(catalog.Where(item => item?.Display?.Readme != null)
+                    .Select(item => item.Display.Readme.Sha256), StringComparer.OrdinalIgnoreCase);
+                var directory = Path.Combine(baseDir, "data", "plugins", "readme-cache");
+                if (!Directory.Exists(directory)) return;
+                var cutoff = DateTime.UtcNow.AddDays(-7);
+                foreach (var file in Directory.EnumerateFiles(directory, "*.md"))
+                {
+                    var name = Path.GetFileNameWithoutExtension(file);
+                    if (keep.Contains(name) || File.GetLastWriteTimeUtc(file) >= cutoff) continue;
+                    try { File.Delete(file); } catch { }
+                }
+            }
+            catch { /* 清理失败不影响目录刷新 */ }
+        }
+
+        private static string ReadmeCacheFile(string baseDir, string sha256) =>
+            Path.Combine(baseDir, "data", "plugins", "readme-cache", sha256.ToLowerInvariant() + ".md");
+
+        private static bool ValidUtf8(byte[] raw)
+        {
+            try { _ = new UTF8Encoding(false, true).GetString(raw); return true; }
+            catch (DecoderFallbackException) { return false; }
+        }
+
+        private static async Task<PluginAssetResult> FetchAssetAsync(string path, string sha256, int bytes, int limit)
+        {
+            using var total = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+            var tasks = DownloadCandidates(MarketRoot + path)
+                .Select(url => FetchAssetCandidateAsync(url, sha256, bytes, limit, total.Token))
+                .ToList();
+            if (tasks.Count == 0) return new(null, "没有可用下载地址", "network");
+            var sawTimeout = false;
+            var sawMismatch = false;
+            var sawMissing = false;
+            try
+            {
+                while (tasks.Count > 0)
+                {
+                    var done = await Task.WhenAny(tasks);
+                    tasks.Remove(done);
+                    try { return new PluginAssetResult(await done, null, "network"); }
+                    catch (OperationCanceledException) { sawTimeout = true; }
+                    catch (DownloadMissingException) { sawMissing = true; }
+                    catch (InvalidDataException) { sawMismatch = true; }
+                    catch { }
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                sawTimeout = true;
+            }
+            if (sawMissing) return new(null, "作者未提供该文件", "missing");
+            if (sawMismatch) return new(null, "README 与目录声明不一致，请等待作者同步目录", "mismatch");
+            if (sawTimeout) return new(null, "读取超时，请稍后重试", "timeout");
+            return new(null, "网络不可用，暂时无法读取", "network");
+        }
+
+        private static async Task<byte[]> FetchAssetCandidateAsync(string url, string sha256, int bytes,
+            int limit, CancellationToken cancellationToken)
+        {
+            var raw = await DownloadOnce(url, limit, cancellationToken: cancellationToken);
+            if (raw.Length != bytes) throw new InvalidDataException("文件大小与目录声明不一致");
+            if (!Convert.ToHexString(SHA256.HashData(raw)).Equals(sha256, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("文件校验失败");
+            return raw;
         }
 
         private static string Text(JsonElement value, string key) =>
@@ -285,10 +384,12 @@ namespace WhaleLauncher
             }
         }
 
-        private static async Task<byte[]> DownloadOnce(string url, int limit, bool feedback = false, bool stopOnNotFound = false)
+        private static async Task<byte[]> DownloadOnce(string url, int limit, bool feedback = false, bool stopOnNotFound = false,
+            CancellationToken cancellationToken = default)
         {
             if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) throw new InvalidDataException("下载地址无效");
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(feedback ? 5 : 20));
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(feedback ? 5 : 20));
             for (var hop = 0; hop < 5; hop++)
             {
                 var allowedHost = uri.Host is "raw.githubusercontent.com" or "github.com" or "release-assets.githubusercontent.com"
