@@ -12,11 +12,58 @@ class GroupSendResolutionTests(unittest.TestCase):
         env = env_with()
         env.update(db=SimpleNamespace(get_nickname=Mock(return_value=contact_name),
                                       group_id_to_name=Mock(return_value=group_name),
+                                      get_groups=Mock(return_value=[]),
+                                      search_contact=Mock(return_value=[]),
                                       get_group_members=Mock(return_value=[])),
                    name_cache={}, alias_cache={}, sessions={}, me='self-test')
         load_function('display_name', env)
         load_function('aliases_for', env)
         return env
+
+    @staticmethod
+    def group(username='12345@chatroom', members=('小林', '小雨'), name=''):
+        roster = [{'username': 'self-test', 'nick_name': '鲸鲸'}]
+        roster.extend({'username': f'fixture-peer-{index}', 'nick_name': nickname}
+                      for index, nickname in enumerate(members))
+        return {'username': username, 'name': name or username, 'members': roster}
+
+    def test_default_group_resolves_to_full_member_title(self):
+        env = self.environment()
+        group = self.group()
+        env['db'].get_groups.return_value = [group]
+        self.assertEqual(env['ui_chat_name'](group['username'], group['username']), '小林、小雨')
+        self.assertNotIn(group['username'], env['name_cache'])
+
+    def test_default_group_does_not_use_a_single_member_or_an_incomplete_title(self):
+        env = self.environment()
+        for members in (('小林',), ('小林', '', '小雨')):
+            with self.subTest(members=members):
+                group = self.group(members=members)
+                env['db'].get_groups.return_value = [group]
+                self.assertEqual(env['ui_chat_name'](group['username']), '')
+
+    def test_verified_default_title_does_not_pick_up_a_partial_alias(self):
+        env = self.environment(group_name='12345@chatroom')
+        group = self.group(members=('小林', '小雨', '小文'))
+        env['db'].get_groups.return_value = [group]
+        env['db'].get_group_members.return_value = group['members'][:-1]
+        title = env['ui_chat_name'](group['username'])
+        self.assertEqual(env['aliases_for'](group['username'], title), ['小林、小雨、小文'])
+        env['db'].get_group_members.assert_not_called()
+
+    def test_default_group_rejects_groups_with_the_same_displayed_member_names(self):
+        env = self.environment()
+        first = self.group()
+        second = self.group('67890@chatroom', ('小雨', '小林'))
+        env['db'].get_groups.return_value = [first, second]
+        self.assertEqual(env['ui_chat_name'](first['username']), '')
+
+    def test_default_group_rejects_a_contact_with_the_same_display_name(self):
+        env = self.environment()
+        group = self.group()
+        env['db'].get_groups.return_value = [group]
+        env['db'].search_contact.return_value = [{'username': 'fixture-peer', 'remark': '小林、小雨'}]
+        self.assertEqual(env['ui_chat_name'](group['username']), '')
 
     def test_group_with_only_local_remark_is_a_searchable_target(self):
         env = self.environment(contact_name='本地群备注', group_name='12345@chatroom')

@@ -138,7 +138,7 @@ def load_class(name, env):
 
 # send_text / care_watch 共用的「会话名归一」小工具。单函数抽取不会带上它们，
 # 需要执行的测试调 load_chat_name_helpers(env) 装一下。
-_CHAT_NAME_HELPERS = ('is_raw_chat_id', 'same_account', 'ui_chat_name', 'is_self_chat')
+_CHAT_NAME_HELPERS = ('is_raw_chat_id', 'same_account', '_default_group_title', 'ui_chat_name', 'is_self_chat')
 _CHAT_NAME_CONSTS = ('_RAW_CHAT_ID_RE', '_ACCOUNT_HASH_RE')
 
 

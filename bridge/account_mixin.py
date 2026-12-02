@@ -89,7 +89,49 @@ class AccountMixin:
             nm = ''
         if nm and nm != uname and not is_raw_chat_id(nm):
             return nm
-        return ''
+        return self._default_group_title(uname) if uname.lower().endswith('@chatroom') else ''
+
+    def _default_group_title(self, username):
+        """用目标群完整的成员名生成会话标题，碰到歧义时交给用户添加群备注。"""
+        from send_state import _CHAT_NAME_SPLIT_RE, _chat_identity_level
+
+        def member_title(room):
+            names = []
+            for member in room.get('members') or []:
+                if member.get('username') == self.me:
+                    continue
+                name = str(member.get('remark') or '').strip() or str(member.get('nick_name') or '').strip()
+                if not name or is_raw_chat_id(name) or _CHAT_NAME_SPLIT_RE.search(name):
+                    return ''
+                names.append(name)
+            return '、'.join(names) if len(names) >= 2 else ''
+
+        try:
+            groups = self.db.get_groups() or []
+            target = next((room for room in groups if room.get('username') == username), None)
+            if not target or not self.me or not any(
+                    member.get('username') == self.me for member in (target.get('members') or [])):
+                return ''
+            title = member_title(target)
+            if not title:
+                return ''
+            for room in groups:
+                if room.get('username') == username:
+                    continue
+                name = str(room.get('name') or '').strip()
+                competing_title = name if name and not is_raw_chat_id(name) else member_title(room)
+                if _chat_identity_level(title, [competing_title]) is not None:
+                    return ''
+            for contact in self.db.search_contact(title) or []:
+                if contact.get('username') == username:
+                    continue
+                shown = str(contact.get('remark') or '').strip() or str(contact.get('nick_name') or '').strip()
+                if shown == title:
+                    return ''
+            return title
+        except Exception:
+            # 快照还未可读时，不把最后发言人或残缺的成员名拿来打开会话。
+            return ''
 
     def display_name(self, username):
         if username in self.name_cache:
@@ -139,18 +181,20 @@ class AccountMixin:
                 partial = True
             if nm and nm != username:
                 out.append(nm)
-            try:
-                nicks = []
-                for m in self.db.get_group_members(username) or []:
-                    if m.get('username') == self.me:
-                        continue
-                    n = (m.get('remark') or '').strip() or (m.get('nick_name') or '').strip()
-                    if n:
-                        nicks.append(n)
-                if nicks:
-                    out.append('、'.join(nicks))
-            except Exception:
-                partial = True
+            # 有经解析的默认群标题时，不再从可能更新到一半的成员快照加另一个别名。
+            if not out or (nm and nm != username):
+                try:
+                    nicks = []
+                    for m in self.db.get_group_members(username) or []:
+                        if m.get('username') == self.me:
+                            continue
+                        n = (m.get('remark') or '').strip() or (m.get('nick_name') or '').strip()
+                        if n:
+                            nicks.append(n)
+                    if nicks:
+                        out.append('、'.join(nicks))
+                except Exception:
+                    partial = True
         if not out:
             out.append(shown or username)
         # wxid / 群 id 在微信里搜不到；装进候选里只会让 open_chat 白搜一轮。

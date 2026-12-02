@@ -313,20 +313,44 @@ class ReceiverMixin:
             preview_failure = None
             cache_failure = None
             cache_read_error = None
+            cache_white_tier = None
             key_missing = False
             path = None
+
+            def is_white_frame(data):
+                # 一整张白色缓存可能是转码取错画面，不能据此判断用户发的原图。
+                # 查全图像素，保留白底细字、透明图和动画。
+                try:
+                    import io
+                    from PIL import Image
+                except ImportError:
+                    return False
+                try:
+                    with Image.open(io.BytesIO(data)) as image:
+                        if (image.mode not in ('1', 'L', 'RGB', 'RGBA')
+                                or getattr(image, 'is_animated', False) or 'transparency' in image.info):
+                            return False
+                        white = (255, 255)
+                        extrema = image.getextrema()
+                        return extrema == white or extrema == (white,) * len(image.getbands())
+                except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+                    return False
 
             def read_preview():
                 nonlocal preview_failure
                 capture = getattr(self, 'image_ui_fallback', None)
                 data = capture(msg) if callable(capture) else b''
                 preview_failure = msg.pop('_media_fail', None)
+                if data and len(data) <= max_bytes and is_white_frame(data):
+                    preview_failure = '微信窗口截图也只读到纯白画面'
+                    G.log('图片窗口截图只读到纯白画面')
+                    return b''
                 if data:
                     G.log('图片来源：鲸鲸微信窗口截图')
                 return data
 
             def read_cache(tier):
-                nonlocal cache_failure, cache_read_error, key_missing, path
+                nonlocal cache_failure, cache_read_error, cache_white_tier, key_missing, path
                 try:
                     media = self._get_media()
                     candidate = media.download_image(user, int(lid), tier=tier, shard=shard)
@@ -356,6 +380,14 @@ class ReceiverMixin:
                         G.log('这张图是 wxgf/HEVC，本机 ffmpeg 没能转出来（请检查桥接启动时的 ffmpeg 状态）')
                         cache_failure = 'wxgf 转码失败'
                         return b''
+                if data and is_white_frame(data):
+                    if cache_white_tier is None:
+                        # full/best 返回的文件后缀标明实际选中的 WeChat Auto 缓存档。
+                        stem = G.os.path.splitext(G.os.path.basename(candidate))[0]
+                        cache_white_tier = ('thumb' if tier == 'thumb' or stem.endswith('_thumb')
+                                            else 'original' if stem.endswith('_h') else 'mid')
+                    G.log('图片缓存只读到纯白画面（tier=%s），跳过这份副本' % tier)
+                    return b''
                 if data:
                     path = candidate
                     G.log('图片档位：%s → %d KB' % (tier, len(data) // 1024))
@@ -367,13 +399,17 @@ class ReceiverMixin:
             G.log('尝试通过 WeChat Auto 读取本地图片缓存')
             for attempt, pause in enumerate((0.5, 1.0, 2.0, 0), 1):
                 raw = read_cache('full')
-                if raw or key_missing or cache_failure or not pause:
+                if raw or key_missing or cache_failure or cache_white_tier or not pause:
                     break
                 G.log('图片缓存尚未就绪，等待重试（%d/3）' % attempt)
                 G.time.sleep(pause)
-            if not raw:
+            if not raw and not cache_white_tier:
                 # 清晰档无法解码或超过大小上限时，直接找缩略图。
                 raw = read_cache('thumb' if cache_failure else 'best')
+            if not raw and cache_white_tier == 'original':
+                raw = read_cache('mid')
+            if not raw and cache_white_tier in ('original', 'mid'):
+                raw = read_cache('thumb')
             if not raw and allow_window_capture:
                 raw = read_preview()
             if not raw:
@@ -386,7 +422,8 @@ class ReceiverMixin:
                     key_note = '密钥状态未知'
                 G.log_throttled('img-keys:' + key_note,
                                 '图片密钥状态：%s；消息id=%s' % (key_note, lid))
-                reason = cache_read_error or cache_failure or '本地缓存未取到图'
+                reason = ('本地图片缓存只读到纯白画面' if cache_white_tier
+                          else cache_read_error or cache_failure or '本地缓存未取到图')
                 if allow_window_capture:
                     reason += '，' + (preview_failure or '微信窗口截图也未取到图')
                 msg['_media_fail'] = reason
