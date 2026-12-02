@@ -20,7 +20,9 @@ const registry = () => ({
     2: { runtime: 'wasm-restricted', entry: 'plugin.wasm', providers: ['tool.run@1'], calls: [], dataAccess: [], maxEntryBytes: 1024 },
   },
   providers: {
-    'tool.run@1': { modes: ['tool'], scopes: ['manual'], dataAccess: [], intervalSeconds: { min: 10, max: 3600 } },
+    'tool.run@1': { modes: ['tool'], scopes: ['manual'], dataAccess: [], intervalSeconds: { min: 10, max: 3600 },
+      inputSchema: 'tool.run.input@1', outputSchema: 'tool.run.output@1', sideEffect: 'local-read',
+      priority: { minimum: -1000, maximum: 1000 } },
   },
   calls: { 'message.send@1': { enabled: true } },
   settingsSchema: { allowedTypes: ['object', 'string'], supportedKeywords: ['type', 'properties'], formats: ['text'] },
@@ -67,6 +69,24 @@ test('清单规则、等级、call、schema、包内文件名的收紧都算破�
   assert.ok(diff((r) => { r.settingsSchema.formats = ['secret']; }).some((item) => item.name === 'formats'));
   assert.ok(diff((r) => { r.files.grant = 'grant-v2.json'; }).some((item) => item.name === 'grant'));
   assert.ok(diff((r) => { delete r.manifest.compat.hooks['chat.prompt@1']; }).some((item) => item.area === 'compat.hooks'));
+});
+
+test('信封、副作用和路由优先级的语义收紧也算破坏', () => {
+  assert.ok(diff((r) => { r.providers['tool.run@1'].inputSchema = 'tool.run.input@2'; })
+    .some((item) => item.name === 'tool.run@1.inputSchema'));
+  assert.ok(diff((r) => { delete r.providers['tool.run@1'].outputSchema; })
+    .some((item) => item.name === 'tool.run@1.outputSchema'));
+  assert.ok(diff((r) => { r.providers['tool.run@1'].sideEffect = 'network-read'; })
+    .some((item) => item.name === 'tool.run@1.sideEffect'));
+  assert.ok(diff((r) => { r.providers['tool.run@1'].priority.minimum = 0; })
+    .some((item) => item.name === 'tool.run@1.priority.minimum'));
+  assert.ok(diff((r) => { r.providers['tool.run@1'].priority.maximum = 10; })
+    .some((item) => item.name === 'tool.run@1.priority.maximum'));
+  // 新增这些字段本身不算破坏：老插件没声明也不受影响。
+  assert.deepEqual(diff((r) => {
+    r.providers['tool.run@1'].passSchema = 'provider.pass@1';
+    r.providers['tool.run@1'].modes.push('route');
+  }), []);
 });
 
 test('补丁版本里改契约直接失败，升了次版本号才允许重写基线', () => {

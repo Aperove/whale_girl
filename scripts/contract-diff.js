@@ -77,6 +77,13 @@ function surface(registry) {
         scopes: sorted(row.scopes),
         dataAccess: sorted(row.dataAccess),
         intervalSeconds: row.intervalSeconds ? { min: row.intervalSeconds.min, max: row.intervalSeconds.max } : null,
+        // 信封、路由和计费语义都是插件能观察到的：inputSchema 换版本等于入参形状变了，
+        // passSchema / priority 决定插件能不能声明 route，sideEffect 决定它在授权页怎么被说明。
+        inputSchema: row.inputSchema ?? null,
+        outputSchema: row.outputSchema ?? null,
+        passSchema: row.passSchema ?? null,
+        sideEffect: row.sideEffect ?? null,
+        priority: row.priority ? { minimum: row.priority.minimum, maximum: row.priority.maximum } : null,
       }];
     })),
     calls: Object.fromEntries(sorted(Object.keys(registry.calls || {})).map((name) => [name, {
@@ -163,6 +170,24 @@ function diffSurface(before, after) {
         change(found, 'providers', `${name}.intervalSeconds.min`, was.intervalSeconds.min, now.intervalSeconds.min, '最小间隔被抬高');
       }
       shrunk(found, 'providers', `${name}.intervalSeconds.max`, was.intervalSeconds.max, now.intervalSeconds.max);
+    }
+    // 信封和语义字段有值就算契约：改名或删掉等于入参形状变了，旧插件第一次派发就会拿到不同结构。
+    for (const [field, why] of [['inputSchema', '入参信封变化'], ['outputSchema', '返回信封变化'],
+      ['passSchema', '传递信封变化'], ['sideEffect', '副作用分类变化']]) {
+      // 旧基线可能没有这些键，按 null 处理；只有「本来就有值」才算被改坏。
+      const wasField = was[field] ?? null;
+      const nowField = now[field] ?? null;
+      if (wasField !== null && wasField !== nowField) {
+        change(found, 'providers', `${name}.${field}`, wasField, nowField, why);
+      }
+    }
+    if (was.priority && !now.priority) {
+      change(found, 'providers', `${name}.priority`, was.priority, null, '路由优先级被取消');
+    } else if (was.priority && now.priority) {
+      if (now.priority.minimum > was.priority.minimum) {
+        change(found, 'providers', `${name}.priority.minimum`, was.priority.minimum, now.priority.minimum, '优先级下限被抬高');
+      }
+      shrunk(found, 'providers', `${name}.priority.maximum`, was.priority.maximum, now.priority.maximum);
     }
   }
 

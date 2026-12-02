@@ -130,6 +130,7 @@
         ],
         "calls": [
           "bridge.status@1",
+          "care.context@1",
           "care.decide@1",
           "contacts.get@1",
           "contacts.list@1",
@@ -147,6 +148,7 @@
           "message.send@1",
           "message.sendCover@1",
           "message.sendImage@1",
+          "message.status@1",
           "message.submit@1",
           "model.complete@1",
           "moments.action@1",
@@ -159,6 +161,12 @@
           "persona.read@1",
           "persona.write@1",
           "plugins.status@1",
+          "process.cancel@1",
+          "process.start@1",
+          "process.status@1",
+          "relay.start@1",
+          "relay.status@1",
+          "relay.stop@1",
           "reminders.cancel@1",
           "reminders.create@1",
           "reminders.list@1",
@@ -169,6 +177,7 @@
           "status.read@1",
           "stickers.enqueue@1",
           "stickers.status@1",
+          "voice.settings@1",
           "wechat.status@1"
         ],
         "dataAccess": [
@@ -187,7 +196,12 @@
           "agent"
         ],
         "dataAccess": [],
-        "intervalSeconds": null
+        "intervalSeconds": null,
+        "inputSchema": "agent.tool.input@1",
+        "outputSchema": "agent.tool.output@1",
+        "passSchema": null,
+        "sideEffect": "none",
+        "priority": null
       },
       "app.start@1": {
         "modes": [
@@ -197,7 +211,12 @@
           "all"
         ],
         "dataAccess": [],
-        "intervalSeconds": null
+        "intervalSeconds": null,
+        "inputSchema": "app.lifecycle.input@1",
+        "outputSchema": "empty-object",
+        "passSchema": null,
+        "sideEffect": "none",
+        "priority": null
       },
       "app.stop@1": {
         "modes": [
@@ -207,7 +226,12 @@
           "all"
         ],
         "dataAccess": [],
-        "intervalSeconds": null
+        "intervalSeconds": null,
+        "inputSchema": "app.lifecycle.input@1",
+        "outputSchema": "empty-object",
+        "passSchema": null,
+        "sideEffect": "none",
+        "priority": null
       },
       "chat.before_send@1": {
         "modes": [
@@ -220,7 +244,12 @@
           "current-message",
           "draft-reply"
         ],
-        "intervalSeconds": null
+        "intervalSeconds": null,
+        "inputSchema": "chat.before_send.input@1",
+        "outputSchema": "chat.before_send.output@1",
+        "passSchema": null,
+        "sideEffect": "none",
+        "priority": null
       },
       "chat.dispatched@1": {
         "modes": [
@@ -230,11 +259,17 @@
           "all"
         ],
         "dataAccess": [],
-        "intervalSeconds": null
+        "intervalSeconds": null,
+        "inputSchema": "chat.dispatched.input@1",
+        "outputSchema": "empty-object",
+        "passSchema": null,
+        "sideEffect": "none",
+        "priority": null
       },
       "chat.generate@1": {
         "modes": [
-          "replace"
+          "replace",
+          "route"
         ],
         "scopes": [
           "all"
@@ -245,7 +280,15 @@
           "memory-context",
           "system-prompt"
         ],
-        "intervalSeconds": null
+        "intervalSeconds": null,
+        "inputSchema": "chat.generate.input@1",
+        "outputSchema": "chat.generate.output@1",
+        "passSchema": "provider.pass@1",
+        "sideEffect": "billable-model-call",
+        "priority": {
+          "minimum": -1000,
+          "maximum": 1000
+        }
       },
       "chat.handle@1": {
         "modes": [
@@ -255,7 +298,12 @@
           "all"
         ],
         "dataAccess": [],
-        "intervalSeconds": null
+        "intervalSeconds": null,
+        "inputSchema": "chat.handle.input@1",
+        "outputSchema": "chat.handle.output@1",
+        "passSchema": null,
+        "sideEffect": "host-delivered-reply",
+        "priority": null
       },
       "chat.pre_reply@1": {
         "modes": [
@@ -267,7 +315,12 @@
         "dataAccess": [
           "current-message"
         ],
-        "intervalSeconds": null
+        "intervalSeconds": null,
+        "inputSchema": "chat.pre_reply.input@1",
+        "outputSchema": "chat.pre_reply.output@1",
+        "passSchema": null,
+        "sideEffect": "none",
+        "priority": null
       },
       "chat.prompt@1": {
         "modes": [
@@ -281,7 +334,12 @@
           "current-message",
           "system-prompt"
         ],
-        "intervalSeconds": null
+        "intervalSeconds": null,
+        "inputSchema": "chat.prompt.input@1",
+        "outputSchema": "chat.prompt.output@1",
+        "passSchema": null,
+        "sideEffect": "none",
+        "priority": null
       },
       "chat.received@1": {
         "modes": [
@@ -293,7 +351,12 @@
         "dataAccess": [
           "current-message"
         ],
-        "intervalSeconds": null
+        "intervalSeconds": null,
+        "inputSchema": "chat.received.input@1",
+        "outputSchema": "empty-object",
+        "passSchema": null,
+        "sideEffect": "none",
+        "priority": null
       },
       "chat.reply@1": {
         "modes": [
@@ -308,18 +371,32 @@
           "current-message",
           "draft-reply"
         ],
-        "intervalSeconds": null
+        "intervalSeconds": null,
+        "inputSchema": "chat.reply.input@1",
+        "outputSchema": "chat.reply.output@1",
+        "passSchema": null,
+        "sideEffect": "none",
+        "priority": null
       },
       "chat.search@1": {
         "modes": [
           "enhance",
-          "replace"
+          "replace",
+          "route"
         ],
         "scopes": [
           "all"
         ],
         "dataAccess": [],
-        "intervalSeconds": null
+        "intervalSeconds": null,
+        "inputSchema": "chat.search.input@1",
+        "outputSchema": "chat.search.output@1",
+        "passSchema": "provider.pass@1",
+        "sideEffect": "network-read",
+        "priority": {
+          "minimum": -1000,
+          "maximum": 1000
+        }
       },
       "task.tick@1": {
         "modes": [
@@ -332,7 +409,12 @@
         "intervalSeconds": {
           "min": 1,
           "max": 86400
-        }
+        },
+        "inputSchema": "task.tick.input@1",
+        "outputSchema": "json",
+        "passSchema": null,
+        "sideEffect": "declared-host-calls-only",
+        "priority": null
       },
       "tool.run@1": {
         "modes": [
@@ -342,11 +424,19 @@
           "manual"
         ],
         "dataAccess": [],
-        "intervalSeconds": null
+        "intervalSeconds": null,
+        "inputSchema": "json",
+        "outputSchema": "json",
+        "passSchema": null,
+        "sideEffect": "manual",
+        "priority": null
       }
     },
     "calls": {
       "bridge.status@1": {
+        "enabled": true
+      },
+      "care.context@1": {
         "enabled": true
       },
       "care.decide@1": {
@@ -403,6 +493,9 @@
       "message.sendImage@1": {
         "enabled": true
       },
+      "message.status@1": {
+        "enabled": true
+      },
       "message.submit@1": {
         "enabled": false
       },
@@ -446,6 +539,24 @@
         "enabled": true
       },
       "plugins.status@1": {
+        "enabled": true
+      },
+      "process.cancel@1": {
+        "enabled": true
+      },
+      "process.start@1": {
+        "enabled": true
+      },
+      "process.status@1": {
+        "enabled": true
+      },
+      "relay.start@1": {
+        "enabled": true
+      },
+      "relay.status@1": {
+        "enabled": true
+      },
+      "relay.stop@1": {
         "enabled": true
       },
       "reminders.ack@1": {
@@ -506,6 +617,9 @@
         "enabled": true
       },
       "stickers.status@1": {
+        "enabled": true
+      },
+      "voice.settings@1": {
         "enabled": true
       },
       "wechat.status@1": {
