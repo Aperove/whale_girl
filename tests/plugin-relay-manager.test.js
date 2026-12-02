@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
-const { PluginRelayManager } = require('../src/services/pluginRelayManager');
+const { PluginRelayManager, relayTarget } = require('../src/services/pluginRelayManager');
 
 const plugin = {
   id: 'xmding', packageHash: 'hash', epoch: 'epoch', authRevision: 'auth',
@@ -12,6 +12,18 @@ const plugin = {
 function listen(server) {
   return new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve(server.address().port)));
 }
+
+test('受管转发只接受固定环回 origin 和 /api 路径', () => {
+  assert.deepEqual(relayTarget('http://127.0.0.1:8787', '/api/status?x=1'),
+    { hostname: '127.0.0.1', port: '8787', path: '/api/status?x=1' });
+  for (const base of ['http://10.0.0.1:8787', 'https://127.0.0.1:8787', 'http://user@127.0.0.1:8787',
+    'http://127.0.0.1:8787/admin']) {
+    assert.throws(() => relayTarget(base, '/api/status'), /plugin_relay_upstream_invalid/);
+  }
+  for (const requestUrl of ['/status', '//evil.example/api/status', '/api/%5cevil']) {
+    assert.throws(() => relayTarget('http://127.0.0.1:8787', requestUrl), /plugin_relay_path_invalid/);
+  }
+});
 
 test('受管转发绑定端口、校验 bridge token、只转发 /api 并在撤权后关闭', async t => {
   let approved = true;

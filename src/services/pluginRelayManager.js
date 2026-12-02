@@ -5,6 +5,34 @@ const { capturePluginAuthorization, isPluginTaskAuthorized } = require('./plugin
 
 const failure = code => Object.assign(new Error(code), { code });
 const allowedBind = value => value === '127.0.0.1' || value === '0.0.0.0' || value === '::1';
+const loopback = value => value === '127.0.0.1' || value === '::1' || value === 'localhost';
+
+function relayTarget(base, requestUrl) {
+  let baseUrl;
+  let incoming;
+  if (!String(requestUrl).startsWith('/api/') || String(requestUrl).startsWith('//'))
+    throw failure('plugin_relay_path_invalid');
+  try {
+    baseUrl = new URL(base);
+    incoming = new URL(requestUrl, 'http://relay.invalid');
+  } catch {
+    throw failure('plugin_relay_upstream_invalid');
+  }
+  if (baseUrl.protocol !== 'http:' || baseUrl.username || baseUrl.password
+    || !loopback(baseUrl.hostname) || baseUrl.pathname !== '/' || baseUrl.search || baseUrl.hash) {
+    throw failure('plugin_relay_upstream_invalid');
+  }
+  let decodedPath;
+  try { decodedPath = decodeURIComponent(incoming.pathname); }
+  catch { throw failure('plugin_relay_path_invalid'); }
+  if (!decodedPath.startsWith('/api/') || decodedPath.includes('\\') || decodedPath.includes('\0'))
+    throw failure('plugin_relay_path_invalid');
+  return {
+    hostname: baseUrl.hostname,
+    port: baseUrl.port || '80',
+    path: incoming.pathname + incoming.search,
+  };
+}
 
 class PluginRelayManager {
   constructor(runtime) {
@@ -109,7 +137,9 @@ class PluginRelayManager {
     });
     req.on('end', () => {
       const payload = Buffer.concat(body);
-      const upstream = http.request(new URL(url.pathname + url.search, base), {
+      const target = relayTarget(base, url.pathname + url.search);
+      const upstream = http.request({
+        ...target,
         method: req.method,
         timeout: 20000,
         headers: {
@@ -168,4 +198,4 @@ class PluginRelayManager {
   }
 }
 
-module.exports = { PluginRelayManager };
+module.exports = { PluginRelayManager, relayTarget };
