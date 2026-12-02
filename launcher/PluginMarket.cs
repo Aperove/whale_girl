@@ -351,11 +351,21 @@ namespace WhaleLauncher
             foreach (var field in declared.EnumerateObject())
             {
                 if (!Contains(levelPolicy.GetProperty("providers"), field.Name)
-                    || !providers.TryGetProperty(field.Name, out var rule)
-                    || !Fields(field.Value, ["mode", "scope", "intervalSeconds"])) throw failure;
+                    || !providers.TryGetProperty(field.Name, out var rule)) throw failure;
+                var descriptorFields = new List<string> { "mode", "scope" };
+                if (rule.TryGetProperty("intervalSeconds", out _)) descriptorFields.Add("intervalSeconds");
+                if (rule.TryGetProperty("priority", out _)) descriptorFields.Add("priority");
+                if (!Fields(field.Value, descriptorFields)) throw failure;
                 var mode = Text(field.Value, "mode");
                 var scope = Text(field.Value, "scope");
                 if (!Contains(rule.GetProperty("modes"), mode) || !Contains(rule.GetProperty("scopes"), scope)) throw failure;
+                if (field.Value.TryGetProperty("priority", out var priorityValue))
+                {
+                    if (mode != "route" || !rule.TryGetProperty("priority", out var priorityRule)
+                        || priorityValue.ValueKind != JsonValueKind.Number || !priorityValue.TryGetInt32(out var priority)
+                        || priority < priorityRule.GetProperty("minimum").GetInt32()
+                        || priority > priorityRule.GetProperty("maximum").GetInt32()) throw failure;
+                }
                 int? interval = null;
                 var requiresInterval = rule.TryGetProperty("intervalSeconds", out var range);
                 var hasInterval = field.Value.TryGetProperty("intervalSeconds", out var value);
@@ -455,8 +465,24 @@ namespace WhaleLauncher
             var rule = Registry.GetProperty("agentTools");
             var declared = providers.ContainsKey(Text(rule, "capability"));
             if (!manifest.TryGetProperty("agentTools", out var tools)) return !declared;
+            var policy = rule.GetProperty("levelPolicies").TryGetProperty(level.ToString(), out var levelPolicy)
+                ? levelPolicy : default;
             if (!declared || !rule.GetProperty("levels").EnumerateArray().Any(item => item.GetInt32() == level) || tools.ValueKind != JsonValueKind.Object
-                || manifest.TryGetProperty("compat", out _) || manifest.TryGetProperty("dataAccess", out _) || manifest.GetProperty("calls").GetArrayLength() != 0) return false;
+                || manifest.TryGetProperty("compat", out _)) return false;
+            var allowsCalls = policy.ValueKind == JsonValueKind.Object
+                && policy.TryGetProperty("calls", out var callsAllowed) && callsAllowed.ValueKind == JsonValueKind.True;
+            var allowsData = policy.ValueKind == JsonValueKind.Object
+                && policy.TryGetProperty("dataAccess", out var dataAllowed) && dataAllowed.ValueKind == JsonValueKind.True;
+            if (!allowsCalls && manifest.GetProperty("calls").GetArrayLength() != 0) return false;
+            if (!allowsData && manifest.TryGetProperty("dataAccess", out _)) return false;
+            if (level == 4)
+            {
+                var properties = manifest.TryGetProperty("settingsSchema", out var schema)
+                    && schema.TryGetProperty("properties", out var props) ? props : default;
+                if (properties.ValueKind != JsonValueKind.Object
+                    || !properties.TryGetProperty(Text(rule, "nodeConsentSetting"), out var consent)
+                    || Text(consent, "type") != "boolean") return false;
+            }
             var rows = tools.EnumerateObject().ToArray();
             if (rows.Length == 0 || rows.Length > rule.GetProperty("maxPerPlugin").GetInt32()) return false;
             foreach (var row in rows)
