@@ -215,6 +215,9 @@ internal static class Program
         var loaded = (Array)PrivateMethod("LoadCatalogCache", 0).Invoke(_page, null);
         Check(loaded.Length == 2, "插件目录缓存可快速回读", loaded.Length);
         Check(loaded.GetValue(0) is not null, "缓存条目保持有效清单");
+        var stamp = (DateTime)_pageType.GetField("_catalogCacheStampUtc", BindingFlags.Instance | BindingFlags.NonPublic)
+            .GetValue(_page);
+        Check(stamp > DateTime.MinValue, "缓存回读记录更新时间");
     }
 
     private static void ResponsiveColumns()

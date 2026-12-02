@@ -27,6 +27,7 @@ namespace WhaleLauncher.Views
         private const string DisclaimerResource = "WhaleLauncher.PluginDisclaimer.md";
         private const string DisclaimerAckPath = "plugins.disclaimer.acknowledged";
         private const string DisclaimerHashPath = "plugins.disclaimer.documentHash";
+        private static readonly TimeSpan CatalogCacheTtl = TimeSpan.FromMinutes(15);
 
         private readonly PluginMarket _market;
         private readonly RuntimeSupervisor _sup;
@@ -51,6 +52,8 @@ namespace WhaleLauncher.Views
         private readonly List<GateOverride> _gateOverrides = new();
         private int _visitToken;
         private bool _contentBlocked;
+        private DateTime _catalogCacheStampUtc = DateTime.MinValue;
+        private bool _catalogRefreshInFlight;
 
         private sealed record GateOverride(FrameworkElement Element, bool Enabled, Effect Effect);
         private sealed record PluginPermissionSelection(string[] Providers, string[] Calls, string[] DataAccess);
@@ -158,7 +161,16 @@ namespace WhaleLauncher.Views
                     Render();
                 }
             }
-            if (token == _visitToken) await RefreshCatalog();
+            if (token != _visitToken) return;
+            if (_catalog.Length > 0 && HasPluginCatalogEntries(_catalog)
+                && DateTime.UtcNow - _catalogCacheStampUtc <= CatalogCacheTtl)
+            {
+                _ = RefreshMarketDataAsync(_catalog);
+                return;
+            }
+            // 有旧缓存时先展示，再后台更新；只有首次没有任何目录时才让页面等待网络。
+            if (_catalog.Length == 0) await RefreshCatalog();
+            else _ = RefreshCatalog(background: true);
         }
 
         private async Task EnsureDisclaimerAsync(int token)
@@ -646,7 +658,42 @@ namespace WhaleLauncher.Views
 
         private async void OnRefresh(object sender, RoutedEventArgs e) => await RefreshCatalog();
 
-        private Task RefreshCatalog() => WithStatus(async () =>
+        private async Task RefreshCatalog(bool background = false)
+        {
+            if (_catalogRefreshInFlight)
+            {
+                if (!background) Status.Text = "市场正在后台更新，请稍候。";
+                return;
+            }
+            _catalogRefreshInFlight = true;
+            try
+            {
+                if (background)
+                {
+                    try
+                    {
+                        var status = await RefreshCatalogCore();
+                        if (IsLoaded && !_busy) Status.Text = status;
+                    }
+                    catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidDataException
+                        or JsonException or OperationCanceledException or InvalidOperationException or KeyNotFoundException)
+                    {
+                        if (IsLoaded && !_busy && _catalog.Length > 0)
+                            Status.Text = "市场后台更新失败，继续使用本地缓存。";
+                    }
+                }
+                else
+                {
+                    await WithStatus(RefreshCatalogCore);
+                }
+            }
+            finally
+            {
+                _catalogRefreshInFlight = false;
+            }
+        }
+
+        private async Task<string> RefreshCatalogCore()
         {
             _catalog = await PluginCatalog.CatalogAsync();
             Render();
@@ -654,13 +701,13 @@ namespace WhaleLauncher.Views
             PluginCatalog.PruneReadmeCache(_sup.BaseDir, _catalog);
             _ = RefreshMarketDataAsync(_catalog);
             return $"市场收录 {_catalog.Length} 个插件";
-        });
+        }
 
         private async Task RefreshMarketDataAsync(PluginInfo[] catalog)
         {
             var feedbackTask = OptionalMarketData(() => PluginCatalog.FeedbackAsync());
             var favoritesTask = OptionalMarketData(() => _market.FavoritesAsync(catalog.Select(plugin => plugin.Id)));
-            var upgradeTask = _market.UpgradeLegacyAsync();
+            var upgradeTask = _market.UpgradeLegacyAsync(() => Task.FromResult(catalog));
             try
             {
                 var feedback = await feedbackTask;
@@ -688,9 +735,11 @@ namespace WhaleLauncher.Views
             {
                 if (!File.Exists(CatalogCachePath)) return Array.Empty<PluginInfo>();
                 var cached = JsonSerializer.Deserialize<PluginInfo[]>(File.ReadAllBytes(CatalogCachePath));
-                return (cached ?? Array.Empty<PluginInfo>())
+                var valid = (cached ?? Array.Empty<PluginInfo>())
                     .Where(info => info != null && (info.IsPersona ? PluginMarket.Valid(info) : PluginMarket.ValidCatalog(info)))
                     .ToArray();
+                if (valid.Length > 0) _catalogCacheStampUtc = File.GetLastWriteTimeUtc(CatalogCachePath);
+                return valid;
             }
             catch { return Array.Empty<PluginInfo>(); }
         }
@@ -704,9 +753,13 @@ namespace WhaleLauncher.Views
                 var temp = path + ".tmp";
                 File.WriteAllBytes(temp, JsonSerializer.SerializeToUtf8Bytes(catalog));
                 File.Move(temp, path, true);
+                _catalogCacheStampUtc = DateTime.UtcNow;
             }
             catch { /* 缓存失败不影响在线目录 */ }
         }
+
+        private static bool HasPluginCatalogEntries(IEnumerable<PluginInfo> catalog) =>
+            catalog.Any(info => info.IsUnified || info.IsTheme);
 
         private static async Task<T> OptionalMarketData<T>(Func<Task<T>> load) where T : class
         {
