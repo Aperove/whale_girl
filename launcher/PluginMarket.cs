@@ -53,7 +53,7 @@ namespace WhaleLauncher
         internal PluginAppRange[] AppRanges => AppCompatibility
             ?? [new(EffectiveAppEpoch, MinAppVersion, MaxAppVersion)];
         internal string CompatibilityLabel => string.Join("；", AppRanges.Select(range =>
-            (range.AppEpoch == 2 ? "正式版 · " : "旧版 · ")
+            (range.AppEpoch == 2 ? "正式版 · " : "4.x · ")
             + (string.IsNullOrEmpty(range.MaxAppVersion)
                 ? $"鲸鲸 {range.MinAppVersion} 及以上" : $"鲸鲸 {range.MinAppVersion} – {range.MaxAppVersion}")));
     }

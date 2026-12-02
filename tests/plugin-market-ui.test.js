@@ -52,6 +52,14 @@ test('市场卡片保留摘要、评论、收藏和安装，详情把权限放�
     '详情按钮顺序应为安装/更新、设置、停用、卸载、捐赠');
 });
 
+test('市场目录缓存新鲜时先展示，后台再更新', () => {
+  const page = read('launcher/Views/PluginMarketPage.xaml.cs');
+  assert.match(page, /CatalogCacheTtl = TimeSpan\.FromMinutes\(15\)/);
+  assert.match(page, /_catalogCacheStampUtc/);
+  assert.match(page, /RefreshCatalog\(background: true\)/);
+  assert.match(page, /UpgradeLegacyAsync\(\(\) => Task\.FromResult\(catalog\)\)/);
+});
+
 test('本地安装提示来源和替换版本，启用须确认完整权限', () => {
   const market = read('launcher/Views/PluginMarketPage.xaml.cs');
   const persona = read('launcher/Views/PersonaPage.xaml.cs');
@@ -278,7 +286,7 @@ test('启动和市场刷新都会替换旧协议插件并显示可重试的结�
   const main = read('launcher/MainWindow.xaml.cs');
   const page = read('launcher/Views/PluginMarketPage.xaml.cs');
   assert.ok(main.includes('await _pluginMarket.UpgradeLegacyAsync()'));
-  assert.ok(page.includes('_market.UpgradeLegacyAsync()'));
+  assert.match(page, /_market\.UpgradeLegacyAsync\(\(\) => Task\.FromResult\(catalog\)\)/);
   assert.ok(page.includes('LegacyUpgradeStatus.Text = _market.LegacyUpgradeStatus'));
   assert.match(read('launcher/Views/PluginMarketPage.xaml'), /x:Name="LegacyUpgradeStatus"/);
 });

@@ -24,7 +24,9 @@ test('Catalog：V5 常量、根前缀推导、唯一裸 raw 链接与失败回�
   assert.doesNotMatch(catalogSource, /LegacyCatalogUrls|LoadLegacyCatalogAsync|ParseLegacyCatalog/);
   const rawLinks = catalogSource.match(/raw\.githubusercontent\.com\/Banan1cee\/whale-girl-plugins/g) || [];
   assert.equal(rawLinks.length, 1, '只允许 V5CatalogUrl 这一条裸 raw 链接');
-  assert.match(catalogSource, /try\s*\{[\s\S]*?LoadV5Async\(\)[\s\S]*?catch \(Exception ex\) when \(ex is HttpRequestException or InvalidDataException/);
+  assert.match(catalogSource, /var pluginTask = LoadV5Async\(\);[\s\S]*?var personaTask = LoadCatalogAsync\(PersonaCatalogUrl/,
+    '功能插件与人设目录应并行发起');
+  assert.match(catalogSource, /Task\.WhenAny\(pending\)/, '下载镜像必须竞速，不能顺序等待慢镜像');
 });
 
 test('Catalog：ParseV5 映射与 display/包定位清洗', () => {
@@ -93,6 +95,7 @@ Check(infos.Length == 1, "v5 条目应解析出一条");
 var info = infos[0];
 Check(info.Api == 5 && info.Kind == "plugin" && info.Level == 4, "v5 映射 Api/Kind/Level");
 Check(info.Download == Root + "packages/demo-1.0.0.zip" && info.Sha256 == Sha, "包定位映射");
+Check(info.CompatibilityLabel == "4.x · 鲸鲸 4.3.0 及以上", "默认兼容范围不误标旧版");
 Check(info.Display != null && info.Display.Readme?.Path == "plugins/demo/README.md", "readme 映射");
 Check(info.Display.Images?.Length == 1 && info.Display.Images[0].Media == "image/png", "图片映射");
 Check(info.Display.Donation?.Afdian == "https://afdian.com/a/Test", "爱发电映射");

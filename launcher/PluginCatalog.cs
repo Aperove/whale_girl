@@ -39,25 +39,39 @@ namespace WhaleLauncher
 
         internal static async Task<PluginInfo[]> CatalogAsync()
         {
-            var personas = await LoadCatalogAsync(PersonaCatalogUrl, 1, "persona");
-            var result = new List<PluginInfo>(personas);
-            // 人设是独立纯数据格式；4.3 不再回退到旧可执行插件目录。
+            // 人设和功能插件是两份独立目录，分开发起请求，避免串行叠加两个网络等待。
+            var pluginTask = LoadV5Async();
+            var personaTask = LoadCatalogAsync(PersonaCatalogUrl, 1, "persona");
+            PluginInfo[] plugins;
             try
             {
-                result.AddRange(await LoadV5Async());
+                plugins = await pluginTask;
             }
             catch (Exception ex) when (ex is HttpRequestException or InvalidDataException
                 or OperationCanceledException or IOException or JsonException)
             {
+                try { await personaTask; } catch { }
+                throw;
             }
-            return result.GroupBy(item => item.Id, StringComparer.Ordinal).Select(group => group.First()).ToArray();
+            PluginInfo[] personas = [];
+            try
+            {
+                personas = await personaTask;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or InvalidDataException
+                or OperationCanceledException or IOException or JsonException)
+            {
+                // 功能插件是市场主体；人设目录失败时仍展示可用插件，下次刷新再补。
+            }
+            return plugins.Concat(personas)
+                .GroupBy(item => item.Id, StringComparer.Ordinal).Select(group => group.First()).ToArray();
         }
 
         internal static Task<PluginInfo[]> LoadUnifiedAsync() => LoadV5Async();
 
         private static async Task<PluginInfo[]> LoadV5Async()
         {
-            var bytes = await DownloadAsync(V5CatalogUrl, CatalogLimit);
+            var bytes = await DownloadAsync(V5CatalogUrl, CatalogLimit, timeout: TimeSpan.FromSeconds(10));
             return ParseV5(bytes);
         }
 
@@ -299,7 +313,7 @@ namespace WhaleLauncher
         private static async Task<PluginInfo[]> LoadCatalogAsync(string url, int? expectedApi = null,
             string expectedKind = null)
         {
-            var bytes = await DownloadAsync(url, CatalogLimit);
+            var bytes = await DownloadAsync(url, CatalogLimit, timeout: TimeSpan.FromSeconds(10));
             if (!PluginMarket.MarketSignatureEnabled) return ParseCatalog(bytes, expectedApi, expectedKind);
             string signature = null;
             try
@@ -351,16 +365,40 @@ namespace WhaleLauncher
             return feedback;
         }
 
-        internal static async Task<byte[]> DownloadAsync(string url, int limit, bool feedback = false, bool stopOnNotFound = false)
+        internal static async Task<byte[]> DownloadAsync(string url, int limit, bool feedback = false,
+            bool stopOnNotFound = false, TimeSpan? timeout = null)
         {
+            var candidates = DownloadCandidates(url).Distinct(StringComparer.Ordinal).ToArray();
+            if (candidates.Length == 1)
+                return await DownloadOnce(candidates[0], limit, feedback, stopOnNotFound);
+
+            // raw 在部分网络里会快速失败，jsDelivr 又可能一直挂到超时；镜像必须同时竞速，
+            // 不能按顺序等完，否则首个小目录也会拖十几秒。
+            using var total = new CancellationTokenSource(timeout ?? TimeSpan.FromSeconds(feedback ? 8 : 30));
+            var pending = candidates.Select(candidate =>
+                DownloadOnce(candidate, limit, feedback, stopOnNotFound, total.Token)).ToList();
             Exception last = null;
-            foreach (var candidate in DownloadCandidates(url))
+            DownloadMissingException missing = null;
+            try
             {
-                try { return await DownloadOnce(candidate, limit, feedback, stopOnNotFound); }
-                catch (DownloadMissingException) { throw; }
-                catch (Exception ex) when (ex is HttpRequestException or InvalidDataException
-                    or OperationCanceledException or IOException) { last = ex; }
+                while (pending.Count > 0)
+                {
+                    var done = await Task.WhenAny(pending);
+                    pending.Remove(done);
+                    try
+                    {
+                        var bytes = await done;
+                        total.Cancel();
+                        try { await Task.WhenAll(pending); } catch { }
+                        return bytes;
+                    }
+                    catch (DownloadMissingException ex) { missing = ex; }
+                    catch (Exception ex) when (ex is HttpRequestException or InvalidDataException
+                        or OperationCanceledException or IOException) { last = ex; }
+                }
             }
+            finally { total.Cancel(); }
+            if (missing != null) throw missing;
             throw last ?? new InvalidDataException("插件下载失败");
         }
 

@@ -7,6 +7,8 @@
 
 | # | 现象 | 根因 | 修复 | 版本 | 回归测试 |
 | --- | --- | --- | --- | --- | --- |
+| 143 | 每次进入插件市场都要等十几秒，断网或镜像慢时缓存只留下人设，功能插件整批消失 | 功能插件目录和人设目录串行下载；raw 快速失败后仍会顺序等待 jsDelivr 超时，再轮到代理；页面每次进入都同步刷新网络目录 | 功能插件与人设并行读取，所有下载候选同时竞速；功能插件目录失败时不再用空列表覆盖缓存；新鲜缓存 15 分钟内先展示，过期后后台更新 | 4.3.0 | `tests/plugin-market-ui.test.js`、`tests/plugin-catalog-v5.test.js` |
+| 142 | 当前 4.3.0 的所有插件兼容 Tooltip 都提示“旧版 · 鲸鲸 4.3.0 及以上” | `appEpoch=1` 被固定显示成“旧版”，即使它正是当前客户端使用的兼容代次 | 改为中性的 `4.x · 鲸鲸 4.3.0 及以上`，仅 `appEpoch=2` 显示“正式版” | 4.3.0 | `tests/plugin-catalog-v5.test.js` |
 | 141 | 更新市场后，启动器里的插件比市场目录少 | 启动器清单校验未接受 `route` provider 的 `priority`，也错误禁止 4 级 Agent 工具声明已开放 `calls`，解析时静默丢弃条目 | 按共享注册表校验 route priority 范围，并按 `agentTools.levelPolicies` 放行 4 级 Agent calls；重新发布 EXE | 4.3.0 | `tests/plugin-market/Program.cs` |
 | 140 | 旧版明确“交还宿主”的生成插件迁移为 `route` 后，普通聊天会变成空回复或再次调用付费模型 | `chat.generate@1` 只支持 replace，插件只能模拟原模型；多个 fallback 还会重复调用内置生成 | 新增严格 pass 路由契约，所有路由放行时只调用一次本轮原生生成；异常不再自动二次计费，调用方取消也不进入 fallback | 4.3.0 | `tests/plugin-route-parity.test.js` |
 | 139 | 翻唱插件开始渲染后子进程随即消失，状态却显示调用成功 | 每个插件 worker 是短生命周期，普通 detached 子进程会随 Windows worker 进程树回收 | 新增宿主受管后台进程能力：宿主持有子进程、限制并发/超时/环境，支持查询、取消、撤权和停机清理 | 4.3.0 | `tests/plugin-process-manager.test.js` |
