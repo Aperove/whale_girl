@@ -29,6 +29,20 @@ test('Catalog：V5 常量、根前缀推导、唯一裸 raw 链接与失败回�
   assert.match(catalogSource, /Task\.WhenAny\(pending\)/, '下载镜像必须竞速，不能顺序等待慢镜像');
 });
 
+test('Official：官方登记每个插件一行摘要，不复制 manifest', () => {
+  const rows = JSON.parse(fs.readFileSync(path.join(root, 'launcher', 'Assets', 'official-plugins.json'), 'utf8'));
+  assert.ok(Array.isArray(rows) && rows.length >= 2);
+  for (const row of rows) {
+    assert.deepEqual(Object.keys(row).sort(), [
+      'catalogSha256', 'entrySha256', 'id', 'manifestSha256', 'packageSha256', 'version',
+    ]);
+    assert.equal(typeof row.id, 'string');
+    assert.equal(typeof row.version, 'string');
+    for (const key of ['catalogSha256', 'entrySha256', 'manifestSha256', 'packageSha256'])
+      assert.match(row[key], /^[a-f0-9]{64}$/);
+  }
+});
+
 test('Catalog：ParseV5 映射与 display/包定位清洗', () => {
   assert.match(catalogSource, /internal static PluginInfo\[\] ParseV5\(byte\[\] bytes\)/);
   assert.match(catalogSource, /path != \$"packages\/\{info\.Id\}-\{info\.Version\}\.zip"/);
