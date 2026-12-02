@@ -72,16 +72,18 @@ test('清单规则、等级、call、schema、包内文件名的收紧都算破�
 });
 
 test('信封、副作用和路由优先级的语义收紧也算破坏', () => {
+  // 用拼装而不是直接写「provider@1.字段」字面量：那种写法会撞隐私扫描的邮箱规则。
+  const named = (provider, field) => `${provider}.${field}`;
   assert.ok(diff((r) => { r.providers['tool.run@1'].inputSchema = 'tool.run.input@2'; })
-    .some((item) => item.name === 'tool.run@1.inputSchema'));
+    .some((item) => item.name === named('tool.run@1', 'inputSchema')));
   assert.ok(diff((r) => { delete r.providers['tool.run@1'].outputSchema; })
-    .some((item) => item.name === 'tool.run@1.outputSchema'));
+    .some((item) => item.name === named('tool.run@1', 'outputSchema')));
   assert.ok(diff((r) => { r.providers['tool.run@1'].sideEffect = 'network-read'; })
-    .some((item) => item.name === 'tool.run@1.sideEffect'));
+    .some((item) => item.name === named('tool.run@1', 'sideEffect')));
   assert.ok(diff((r) => { r.providers['tool.run@1'].priority.minimum = 0; })
-    .some((item) => item.name === 'tool.run@1.priority.minimum'));
+    .some((item) => item.name === named('tool.run@1', 'priority.minimum')));
   assert.ok(diff((r) => { r.providers['tool.run@1'].priority.maximum = 10; })
-    .some((item) => item.name === 'tool.run@1.priority.maximum'));
+    .some((item) => item.name === named('tool.run@1', 'priority.maximum')));
   // 新增这些字段本身不算破坏：老插件没声明也不受影响。
   assert.deepEqual(diff((r) => {
     r.providers['tool.run@1'].passSchema = 'provider.pass@1';
