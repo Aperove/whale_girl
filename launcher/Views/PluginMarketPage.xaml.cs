@@ -926,8 +926,15 @@ namespace WhaleLauncher.Views
             try
             {
                 var local = _market.Installed().ToDictionary(p => p.Id);
+                var catalog = _catalog.Where(p => p.IsUnified)
+                    .GroupBy(p => p.Id, StringComparer.Ordinal)
+                    .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
                 var query = Search.Text.Trim();
-                var entries = (_showInstalled ? local.Values.AsEnumerable() : _catalog.AsEnumerable()).Where(p => p.IsUnified || p.IsPersona || p.IsTheme);
+                var installed = local.Values.Select(info =>
+                    catalog.TryGetValue(info.Id, out var listing) && PluginMarket.SameAuthor(info.Author, listing.Author)
+                        ? info with { DiscussionIssue = listing.DiscussionIssue }
+                        : info);
+                var entries = (_showInstalled ? installed : _catalog.AsEnumerable()).Where(p => p.IsUnified || p.IsPersona || p.IsTheme);
                 var filtered = entries.Where(p => MatchesCategory(p, _category)
                     && (p.Name + " " + p.Author + " " + p.Description).Contains(query, StringComparison.OrdinalIgnoreCase));
                 // 只在“全部”中把官方插件提前；按等级筛选时保持市场目录原本顺序。
@@ -1654,11 +1661,10 @@ namespace WhaleLauncher.Views
             var tutorial = new Button { Content = "使用教程" };
             tabs.Children.Add(readme);
             tabs.Children.Add(tutorial);
-            var viewer = new TextBox
-            {
-                IsReadOnly = true, TextWrapping = TextWrapping.Wrap,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(12)
-            };
+            var loading = Small("正在读取文档…");
+            body.Children.Add(loading);
+            var viewer = new PluginReadmeView();
+            viewer.UseOuterScroll();
             body.Children.Add(viewer);
 
             var request = 0;
@@ -1667,7 +1673,9 @@ namespace WhaleLauncher.Views
                 var current = ++request;
                 readme.Style = (Style)FindResource(showTutorial ? "Ghost" : "Primary");
                 tutorial.Style = (Style)FindResource(showTutorial ? "Primary" : "Ghost");
-                viewer.Text = "正在读取文档…";
+                loading.Text = "正在读取文档…";
+                loading.Visibility = Visibility.Visible;
+                viewer.Visibility = Visibility.Collapsed;
                 string content;
                 try
                 {
@@ -1681,8 +1689,15 @@ namespace WhaleLauncher.Views
                     content = "文档暂时无法读取，请检查网络后点选重试。";
                 }
                 if (current != request || !ReferenceEquals(DetailContent.Content, body)) return;
-                viewer.Text = content;
-                viewer.ScrollToHome();
+                await viewer.ShowAsync(new PluginReadmeContent
+                {
+                    Markdown = content,
+                    SourceLabel = showTutorial ? "GUIDE.md（目录）" : "README.md（目录）",
+                    OpenLink = OpenHttpsLink,
+                });
+                if (current != request || !ReferenceEquals(DetailContent.Content, body)) return;
+                loading.Visibility = Visibility.Collapsed;
+                viewer.Visibility = Visibility.Visible;
             }
 
             readme.Click += async (_, _) => await LoadAsync(false);
@@ -1864,17 +1879,28 @@ namespace WhaleLauncher.Views
         private void OnAuthorGuide(object sender, RoutedEventArgs e) => ShowGuide("PluginAuthorGuide");
 
 
-        private void ShowGuide(string resource)
+        private async void ShowGuide(string resource)
         {
-            using var stream = typeof(PluginMarketPage).Assembly.GetManifestResourceStream("WhaleLauncher." + resource + ".md");
-            using var reader = new StreamReader(stream);
-            var text = Regex.Replace(reader.ReadToEnd(), @"(?m)^#{1,6} |^```.*$|\*\*|`", "");
-            text = Regex.Replace(text, @"\[([^\]]+)\]\((https://[^)]+)\)", "$1（$2）");
-            ShowDetail(new TextBox
+            try
             {
-                Text = text, IsReadOnly = true, TextWrapping = TextWrapping.Wrap,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(12)
-            });
+                using var stream = typeof(PluginMarketPage).Assembly.GetManifestResourceStream("WhaleLauncher." + resource + ".md")
+                    ?? throw new InvalidOperationException("缺少内置文档：" + resource);
+                using var reader = new StreamReader(stream);
+                var view = new PluginReadmeView();
+                view.UseOuterScroll();
+                ShowDetail(view);
+                _detailReadme = view;
+                await view.ShowAsync(new PluginReadmeContent
+                {
+                    Markdown = reader.ReadToEnd(),
+                    SourceLabel = resource + ".md",
+                    OpenLink = OpenHttpsLink,
+                });
+            }
+            catch (Exception ex)
+            {
+                ShowDetail(Small("文档无法显示：" + PluginMarket.SafeText(ex.Message, 160)));
+            }
         }
 
         private TextBlock Small(string text) => new()

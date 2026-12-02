@@ -65,9 +65,18 @@
         <DropShadowEffect x:Key="TextHalo" Color="#FF000000" ShadowDepth="0"
                           BlurRadius="0.9" Opacity="0.7" RenderingBias="Performance" />
 
+        <!-- 跟随 Windows 当前系统 UI 字体；中文缺字由 WPF 自动回退到系统字体。 -->
+        <Style TargetType="{x:Type Window}">
+            <Setter Property="FontFamily" Value="{x:Static SystemFonts.MessageFontFamily}" />
+        </Style>
+        <Style TargetType="{x:Type UserControl}">
+            <Setter Property="FontFamily" Value="{x:Static SystemFonts.MessageFontFamily}" />
+        </Style>
+
         <!-- 基础文字 -->
         <Style TargetType="TextBlock">
             <Setter Property="Effect" Value="{DynamicResource TextHalo}" />
+            <Setter Property="FontFamily" Value="{x:Static SystemFonts.MessageFontFamily}" />
         </Style>
         <Style TargetType="TextBlock" x:Key="H1">
             <Setter Property="Foreground" Value="{DynamicResource Text}" />
@@ -385,6 +394,8 @@
             <Setter Property="Padding" Value="10,4" />
             <Setter Property="MinHeight" Value="32" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="HorizontalContentAlignment" Value="Left" />
+            <Setter Property="TextAlignment" Value="Left" />
             <Setter Property="FontSize" Value="{DynamicResource FontSizeField}" />
             <Setter Property="SelectionBrush" Value="{DynamicResource Accent}" />
             <Setter Property="FocusVisualStyle" Value="{x:Null}" />
@@ -397,6 +408,9 @@
                                  文本行高缩成一条，聚焦边框一加粗就把字裁掉。 -->
                             <ScrollViewer x:Name="PART_ContentHost" Focusable="False"
                                           Margin="{TemplateBinding Padding}"
+                                          HorizontalAlignment="Stretch"
+                                          HorizontalContentAlignment="Left"
+                                          VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
                                           HorizontalScrollBarVisibility="{TemplateBinding HorizontalScrollBarVisibility}"
                                           VerticalScrollBarVisibility="{TemplateBinding VerticalScrollBarVisibility}" />
                         </Border>

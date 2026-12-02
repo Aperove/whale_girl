@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -31,6 +32,7 @@ internal static class Program
         try
         {
             GifPlaybackAndClose();
+            SelectableDocument();
             MarkdownLinksAndImages();
             TableRendering();
             OversizedBytes();
@@ -75,7 +77,7 @@ internal static class Program
             Check(image.Source == null, "Close 释放当前 GIF 帧");
             Pump(300);
             Check(ReferenceEquals(image.Source, null), "Close 后计时器不再推进", image.Source);
-            Check(StackChildren(view).Count == 0, "Close 清空内容", StackChildren(view).Count);
+            Check(DocumentBlocks(view).Count == 0, "Close 清空内容", DocumentBlocks(view).Count);
             view.Close(); // 幂等
             Check(true, "重复 Close 不抛异常");
             _ = advanced;
@@ -123,6 +125,23 @@ internal static class Program
         finally { view.Close(); window.Close(); }
     }
 
+    private static void SelectableDocument()
+    {
+        var view = new PluginReadmeView();
+        var window = Host(view);
+        try
+        {
+            _ = view.ShowAsync(Content("# 可复制\n\n正文", null));
+            Pump(50);
+            var viewer = Visuals<RichTextBox>(view).SingleOrDefault();
+            Check(viewer != null && viewer.IsReadOnly, "Markdown 使用可选择的只读 RichTextBox");
+            if (viewer == null) return;
+            viewer.SelectAll();
+            Check(ApplicationCommands.Copy.CanExecute(null, viewer), "Markdown 文本可以直接复制");
+        }
+        finally { view.Close(); window.Close(); }
+    }
+
     private static void TableRendering()
     {
         var view = new PluginReadmeView();
@@ -137,7 +156,7 @@ internal static class Program
             Check(text.Contains("名称\n状态\n说明", StringComparison.Ordinal), "README 表格表头已渲染", text);
             Check(text.Contains("甲\n可用\n第一行", StringComparison.Ordinal), "README 表格正文已渲染", text);
             Check(!text.Contains("| --- |", StringComparison.Ordinal), "README 不把表格分隔线当正文", text);
-            Check(Visuals<Grid>(view).Any(grid => Grid.GetRow(grid) == 0 && grid.RowDefinitions.Count == 3),
+            Check(DocumentTables(view).Any(table => table.RowGroups.Sum(group => group.Rows.Count) == 3),
                 "README 表格生成三行网格");
         }
         finally { view.Close(); window.Close(); }
@@ -197,8 +216,8 @@ internal static class Program
                 .Select(i => "段落 " + i));
             _ = view.ShowAsync(Content(markdown, null));
             // 解析器到上限就停；查看器不会把第 2001 个区块渲染出来。
-            Check(StackChildren(view).Count <= PluginReadmeLimits.MaxBlocks + 1,
-                "超过 2000 个区块不再渲染", StackChildren(view).Count);
+            Check(DocumentBlocks(view).Count <= PluginReadmeLimits.MaxBlocks + 1,
+                "超过 2000 个区块不再渲染", DocumentBlocks(view).Count);
             Check(AllText(view).Contains("段落 0", StringComparison.Ordinal), "前 2000 个区块仍显示");
         }
         finally { view.Close(); window.Close(); }
@@ -220,7 +239,7 @@ internal static class Program
             pending.SetResult(new PluginReadmeResource(
                 File.ReadAllBytes(Fixture("two-frame.gif")), "image/gif", null));
             Pump(300);
-            Check(StackChildren(view).Count == 0, "Close 后在途加载不会回填内容", StackChildren(view).Count);
+            Check(DocumentBlocks(view).Count == 0, "Close 后在途加载不会回填内容", DocumentBlocks(view).Count);
         }
         finally { view.Close(); window.Close(); }
     }
@@ -305,13 +324,24 @@ internal static class Program
         return stream.ToArray();
     }
 
-    private static List<object> StackChildren(PluginReadmeView view) =>
-        ((StackPanel)typeof(PluginReadmeView)
-            .GetField("_stack", BindingFlags.Instance | BindingFlags.NonPublic)
-            .GetValue(view)).Children.Cast<object>().ToList();
+    private static FlowDocument Document(PluginReadmeView view) =>
+        (FlowDocument)typeof(PluginReadmeView)
+            .GetField("_document", BindingFlags.Instance | BindingFlags.NonPublic)
+            .GetValue(view);
 
-    private static string AllText(DependencyObject root) =>
-        string.Join("\n", Visuals<TextBlock>(root).Select(TextOf));
+    private static List<object> DocumentBlocks(PluginReadmeView view) =>
+        Document(view).Blocks.Cast<object>().ToList();
+
+    private static IEnumerable<Table> DocumentTables(PluginReadmeView view) =>
+        Document(view).Blocks.OfType<Table>();
+
+    private static string AllText(PluginReadmeView view)
+    {
+        var document = Document(view);
+        var body = new TextRange(document.ContentStart, document.ContentEnd).Text.Replace('\t', '\n');
+        var controls = string.Join("\n", Visuals<TextBlock>(view).Select(TextOf));
+        return body + "\n" + controls;
+    }
 
     private static string TextOf(TextBlock block)
     {
@@ -336,11 +366,29 @@ internal static class Program
         }
     }
 
-    private static IEnumerable<Hyperlink> DocumentLinks(DependencyObject root)
+    private static IEnumerable<Hyperlink> DocumentLinks(PluginReadmeView view)
+        => LinksInBlocks(Document(view).Blocks);
+
+    private static IEnumerable<Hyperlink> LinksInBlocks(BlockCollection blocks)
     {
-        foreach (var block in Visuals<TextBlock>(root))
-            foreach (var link in InlineLinks(block.Inlines))
-                yield return link;
+        foreach (var block in blocks)
+        {
+            foreach (var link in LinksInBlock(block)) yield return link;
+        }
+    }
+
+    private static IEnumerable<Hyperlink> LinksInBlock(Block block)
+    {
+        if (block is Paragraph paragraph)
+            foreach (var link in InlineLinks(paragraph.Inlines)) yield return link;
+        if (block is System.Windows.Documents.List list)
+            foreach (var item in list.ListItems)
+                foreach (var link in LinksInBlocks(item.Blocks)) yield return link;
+        if (block is Table table)
+            foreach (var group in table.RowGroups)
+                foreach (var row in group.Rows)
+                    foreach (var cell in row.Cells)
+                        foreach (var link in LinksInBlocks(cell.Blocks)) yield return link;
     }
 
     private static IEnumerable<Hyperlink> InlineLinks(InlineCollection inlines)
