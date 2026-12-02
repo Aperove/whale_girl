@@ -45,6 +45,7 @@ internal static class Program
             var app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             app.InitializeComponent();
             BuildPage();
+            CatalogCacheRoundTrip();
 
             FourRowStructure();
             CardShowsRequestedSummaryActions();
@@ -145,12 +146,24 @@ internal static class Program
         Layout(1044, 800);
         var labels = Descendants(CardBorders().Single()).OfType<Button>()
             .Select(button => button.Content?.ToString() ?? "").ToList();
-        Check(labels.Count == 2, "卡片底行只有评论和安装按钮", string.Join("|", labels));
+        Check(labels.Count == 3, "卡片底行有评论、收藏和安装按钮", string.Join("|", labels));
         Check(labels.Any(label => label.StartsWith("评论", StringComparison.Ordinal)), "卡片保留评论按钮",
             string.Join("|", labels));
-        Check(labels.Contains("安装"), "卡片保留安装按钮", string.Join("|", labels));
-        Check(!labels.Any(label => label.Contains("收藏", StringComparison.Ordinal)), "卡片不再放收藏按钮",
+        Check(labels.Any(label => label.Contains("收藏", StringComparison.Ordinal)), "卡片恢复收藏按钮",
             string.Join("|", labels));
+        Check(labels.Contains("安装"), "卡片保留安装按钮", string.Join("|", labels));
+    }
+
+    private static void CatalogCacheRoundTrip()
+    {
+        BuildPage();
+        SetCatalog(2);
+        var catalog = _pageType.GetField("_catalog", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(_page);
+        PrivateMethod("SaveCatalogCache", 1).Invoke(_page, new[] { catalog });
+        _pageType.GetField("_catalog", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(_page, null);
+        var loaded = (Array)PrivateMethod("LoadCatalogCache", 0).Invoke(_page, null);
+        Check(loaded.Length == 2, "插件目录缓存可快速回读", loaded.Length);
+        Check(loaded.GetValue(0) is not null, "缓存条目保持有效清单");
     }
 
     private static void ResponsiveColumns()
@@ -280,7 +293,10 @@ internal static class Program
         Check(texts.Contains("README"), "详情显示 README 区", string.Join("|", texts));
         var actions = Descendants(_detailPanel).OfType<Button>()
             .Select(button => button.Content?.ToString() ?? "").ToList();
-        Check(actions.Contains("安装"), "详情保留安装按钮", string.Join("|", actions));
+        Check(actions.Contains("安装") && actions.Contains("设置") && actions.Contains("启用") && actions.Contains("卸载"),
+            "详情固定展示安装、设置、启用和卸载按钮", string.Join("|", actions));
+        Check(!actions.Any(label => label.Contains("捐赠", StringComparison.Ordinal)),
+            "未声明爱发电时不显示捐赠按钮", string.Join("|", actions));
     }
 
     private static void CardClickExcludesButtons()
@@ -358,21 +374,44 @@ internal static class Program
 
         PrivateMethod("ShowPluginDetail", 1).Invoke(_page, new[] { installed });
         Pump();
-        var provider = Descendants(_detailPanel).OfType<CheckBox>()
-            .SingleOrDefault(box => Equals(box.Tag, "provider:tool.run@1"));
-        Check(provider != null, "详情权限区存在 provider 复选框");
-        if (provider == null) return;
-        Check(provider.IsChecked == true && provider.IsEnabled, "未启用时 provider 默认勾选且可操作");
-        provider.IsChecked = false;
-
+        Check(!Descendants(_detailPanel).OfType<CheckBox>().Any(), "详情页不再内嵌权限设置");
+        var detailButtons = Descendants(_detailPanel).OfType<Button>()
+            .Select(button => button.Content?.ToString() ?? "").ToList();
+        Check(detailButtons.Contains("设置"), "详情页出现设置按钮", string.Join("|", detailButtons));
         var enable = Descendants(_detailPanel).OfType<Button>()
             .SingleOrDefault(button => Equals(button.Content, "启用"));
         Check(enable != null, "详情存在启用按钮");
         if (enable == null) return;
+
+        var enabledBeforeSettings = (bool)marketType.GetMethod("Enabled", BindingFlags.Instance | BindingFlags.NonPublic)
+            .Invoke(_market, new object[] { id });
+        var grantBeforeSettings = marketType.GetMethod("ApprovedGrant", BindingFlags.Instance | BindingFlags.NonPublic)
+            .Invoke(_market, new object[] { id });
+        Check(!enabledBeforeSettings && grantBeforeSettings == null, "设置前插件未启用且无授权",
+            $"enabled={enabledBeforeSettings} grant={grantBeforeSettings != null}");
+
         enable.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Pump();
+        var permissionBoxes = Descendants(_detailPanel).OfType<CheckBox>().ToList();
+        Check(permissionBoxes.Count > 0, "设置页显示权限复选框",
+            string.Join("|", permissionBoxes.Select(box => box.Tag)));
+        var provider = Descendants(_detailPanel).OfType<CheckBox>()
+            .SingleOrDefault(box => Equals(box.Tag, "provider:tool.run@1"));
+        Check(provider != null, "设置页存在 provider 复选框",
+            string.Join("|", permissionBoxes.Select(box => box.Tag)));
+        Check(provider?.IsChecked == true && provider?.IsEnabled == true,
+            "设置页 provider 复选框默认勾选且可编辑",
+            provider == null ? "missing" : $"checked={provider.IsChecked} enabled={provider.IsEnabled}");
+        if (provider == null) return;
+        provider.IsChecked = false;
+        var savePermissions = Descendants(_detailPanel).OfType<Button>()
+            .SingleOrDefault(button => Equals(button.Content, "保存权限并启用"));
+        Check(savePermissions != null, "设置页有保存权限并启用按钮");
+        if (savePermissions == null) return;
+        savePermissions.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         var grantPath = Path.Combine(_baseDir, "data", "plugins", id, "grant.json");
         PumpUntil(() => File.Exists(grantPath));
-        Check(File.Exists(grantPath), "启用路径写入授权");
+        Check(File.Exists(grantPath), "设置页保存权限后写入授权");
         if (!File.Exists(grantPath)) return;
         using (var grant = JsonDocument.Parse(File.ReadAllBytes(grantPath)))
         {
@@ -737,6 +776,10 @@ internal static class Program
             var description = descriptions.Length > i ? descriptions[i]
                 : "第 " + i + " 个演示插件简介，用来验证卡片四行布局不会因为长文本撑高。";
             var provides = Activator.CreateInstance(dictType);
+            var provider = Activator.CreateInstance(providerType,
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null,
+                new object[] { "tool", "manual", null }, null);
+            dictType.GetProperty("Item").SetValue(provides, provider, new object[] { "tool.run@1" });
             // 按参数名绑定而不是按位置：PluginInfo 是位置记录，宿主每加一个字段都会让位置对齐失效，
             // 这里再按位置传就会变成「参数个数不符」的伪装失败，看不出是夹具停在旧签名上。
             var values = new Dictionary<string, object>(StringComparer.Ordinal)
@@ -749,6 +792,8 @@ internal static class Program
                 ["Description"] = description,
                 ["Api"] = 5,
                 ["Kind"] = "plugin",
+                ["Download"] = "https://raw.githubusercontent.com/Banan1cee/whale-girl-plugins/main/packages/demo-" + i + ".zip",
+                ["Sha256"] = new string('a', 64),
                 ["DiscussionIssue"] = 7,
                 ["ExecutionTimeoutMs"] = 30000,
                 ["IntervalSeconds"] = 60,

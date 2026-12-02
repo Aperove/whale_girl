@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -47,9 +48,11 @@ namespace WhaleLauncher
         internal const long MaxImagePixels = 4096L * 4096L;
         internal const int MaxGifFrames = 300;
         internal const int DefaultGifDelayMs = 100;
+        internal const int MaxTableRows = 200;
+        internal const int MaxTableColumns = 12;
     }
 
-    internal enum PluginReadmeBlockKind { Heading, Paragraph, List, Code }
+    internal enum PluginReadmeBlockKind { Heading, Paragraph, List, Code, Table }
 
     internal sealed class PluginReadmeBlock
     {
@@ -58,11 +61,13 @@ namespace WhaleLauncher
         public string Text = "";
         public bool Ordered;
         public readonly List<string> Items = new List<string>();
+        public readonly List<string> Headers = new List<string>();
+        public readonly List<List<string>> Rows = new List<List<string>>();
     }
 
     /// <summary>
     /// 只认下面这几样语法，剩下的按纯文本渲染：
-    /// 标题、段落、有序/无序列表、行内代码、代码块、加粗、斜体、https 链接、图片。
+    /// 标题、段落、有序/无序列表、表格、行内代码、代码块、加粗、斜体、https 链接、图片。
     /// 为什么自己写：不能引入 Markdown 库（零依赖），也不想为一张 README 塞 WebView。
     /// </summary>
     internal static class PluginReadmeMarkdown
@@ -70,6 +75,8 @@ namespace WhaleLauncher
         private static readonly Regex HeadingPattern = new Regex(@"^(#{1,6})\s+(.*)$", RegexOptions.Compiled);
         private static readonly Regex BulletPattern = new Regex(@"^\s{0,3}[-*+]\s+(.*)$", RegexOptions.Compiled);
         private static readonly Regex OrderedPattern = new Regex(@"^\s{0,3}(\d{1,3})[.)]\s+(.*)$", RegexOptions.Compiled);
+        private static readonly Regex TableDividerPattern = new Regex(
+            @"^:?-{3,}:?$", RegexOptions.Compiled);
 
         internal static List<PluginReadmeBlock> Parse(string markdown)
         {
@@ -147,6 +154,28 @@ namespace WhaleLauncher
                     continue;
                 }
 
+                var tableHeader = SplitTableCells(line);
+                if (tableHeader.Count > 1 && i + 1 < lines.Length && IsTableDivider(lines[i + 1], tableHeader.Count))
+                {
+                    FlushParagraph();
+                    FlushList();
+                    var table = new PluginReadmeBlock { Kind = PluginReadmeBlockKind.Table };
+                    table.Headers.AddRange(tableHeader.Take(PluginReadmeLimits.MaxTableColumns));
+                    i++;
+                    while (i + 1 < lines.Length && table.Rows.Count < PluginReadmeLimits.MaxTableRows)
+                    {
+                        var next = lines[i + 1];
+                        if (string.IsNullOrWhiteSpace(next) || !next.Contains('|', StringComparison.Ordinal)) break;
+                        var cells = SplitTableCells(next);
+                        if (cells.Count == 0) break;
+                        while (cells.Count < table.Headers.Count) cells.Add("");
+                        table.Rows.Add(cells.Take(table.Headers.Count).ToList());
+                        i++;
+                    }
+                    blocks.Add(table);
+                    continue;
+                }
+
                 var ordered = OrderedPattern.Match(line);
                 if (ordered.Success)
                 {
@@ -181,6 +210,20 @@ namespace WhaleLauncher
             FlushParagraph();
             FlushList();
             return blocks;
+        }
+
+        private static List<string> SplitTableCells(string line)
+        {
+            var value = line.Trim();
+            if (value.StartsWith('|')) value = value[1..];
+            if (value.EndsWith('|')) value = value[..^1];
+            return value.Split('|').Select(cell => cell.Trim()).ToList();
+        }
+
+        private static bool IsTableDivider(string line, int columns)
+        {
+            var cells = SplitTableCells(line);
+            return cells.Count == columns && cells.All(cell => TableDividerPattern.IsMatch(cell));
         }
 
         /// <summary>按 UTF-8 字节数截断：超长说明只渲染前半部分，避免大文档拖住 UI 线程。</summary>
@@ -387,10 +430,61 @@ namespace WhaleLauncher
                         _stack.Children.Add(panel);
                         break;
                     }
+                case PluginReadmeBlockKind.Table:
+                    RenderTable(block);
+                    break;
                 default:
                     RenderParagraph(block.Text, content);
                     break;
             }
+        }
+
+        private void RenderTable(PluginReadmeBlock block)
+        {
+            if (block.Headers.Count == 0) return;
+            var table = new Grid { HorizontalAlignment = HorizontalAlignment.Stretch };
+            for (var column = 0; column < block.Headers.Count; column++)
+                table.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            var rows = block.Rows.Count + 1;
+            for (var row = 0; row < rows; row++)
+                table.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+            for (var column = 0; column < block.Headers.Count; column++)
+                AddTableCell(table, block.Headers[column], 0, column, header: true);
+            for (var row = 0; row < block.Rows.Count; row++)
+                for (var column = 0; column < block.Headers.Count; column++)
+                    AddTableCell(table, block.Rows[row][column], row + 1, column, header: false);
+
+            _stack.Children.Add(new Border
+            {
+                BorderBrush = ThemeBrush("Line", Color.FromRgb(0x2C, 0x33, 0x3A)),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(6),
+                Margin = new Thickness(0, 4, 0, 10),
+                Child = table,
+            });
+        }
+
+        private void AddTableCell(Grid table, string value, int row, int column, bool header)
+        {
+            var text = new TextBlock
+            {
+                TextWrapping = TextWrapping.Wrap,
+                FontSize = 12,
+                FontWeight = header ? FontWeights.SemiBold : FontWeights.Normal,
+            };
+            AppendInline(text, value);
+            var cell = new Border
+            {
+                Background = header ? ThemeBrush("ChipBg", Color.FromRgb(0x12, 0x1A, 0x24)) : Brushes.Transparent,
+                BorderBrush = ThemeBrush("Line", Color.FromRgb(0x2C, 0x33, 0x3A)),
+                BorderThickness = new Thickness(0, 0, 1, 1),
+                Padding = new Thickness(8, 6, 8, 6),
+                Child = text,
+            };
+            Grid.SetRow(cell, row);
+            Grid.SetColumn(cell, column);
+            table.Children.Add(cell);
         }
 
         private void RenderParagraph(string text, PluginReadmeContent content)

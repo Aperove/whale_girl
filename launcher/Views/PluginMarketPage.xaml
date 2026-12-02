@@ -16,14 +16,6 @@
             <ScrollViewer x:Name="MarketScroll" VerticalScrollBarVisibility="Auto"
                           HorizontalScrollBarVisibility="Disabled">
                 <StackPanel>
-                    <TextBlock Text="发现人设预设；新协议功能插件与主题可从本地安装。"
-                               Style="{StaticResource Small}" Margin="0,0,0,14" />
-
-                    <CheckBox x:Name="PluginsEnabled" Content="启用统一协议插件"
-                              Click="OnPluginsEnabled" Margin="0,0,0,8" />
-                    <TextBlock Text="默认关闭。1–3 级使用受限 Wasm；4 级须确认完整系统权限。主题不受总开关影响。"
-                               Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,0,0,12" />
-
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
@@ -33,6 +25,9 @@
                         <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
                             <Button x:Name="Discover" Content="发现" Style="{StaticResource Primary}" Click="OnDiscover" MinWidth="80" />
                             <Button x:Name="Installed" Content="已安装" Style="{StaticResource Ghost}" Click="OnInstalled" Margin="8,0,0,0" MinWidth="80" />
+                            <Button x:Name="PluginsEnabledButton" Content="启用插件、人设与主题"
+                                    Style="{StaticResource Ghost}" Click="OnPluginsEnabled" Margin="8,0,0,0"
+                                    AutomationProperties.Name="启用插件、人设与主题" />
                             <TextBlock Text="分类" Style="{StaticResource Label}" VerticalAlignment="Center" Margin="16,0,10,0" />
                         </StackPanel>
                         <WrapPanel x:Name="Categories" Grid.Column="1" VerticalAlignment="Center">

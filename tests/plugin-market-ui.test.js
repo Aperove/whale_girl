@@ -13,7 +13,7 @@ test('插件入口固定在市场，设置卡片内管理统一协议插件与�
   const page = read('launcher/Views/PluginMarketPage.xaml.cs');
   assert.match(main, /case "插件市场": return new PluginMarketPage/);
   assert.doesNotMatch(main, /RefreshPluginNav|StartsWith\("plugin:"/);
-  assert.match(page, /Content = "设置"/);
+  assert.match(page, /AddButton\(actions, "设置"/);
   assert.match(page, /ShowMessageSettings\(info\)/);
   assert.match(page, /await ShowPersonaSettings\(info\)/);
   assert.match(page, /AppDialog\.Confirm\(Window\.GetWindow\(this\), "将这份人设应用到当前鲸鲸？"/);
@@ -29,17 +29,22 @@ test('市场右侧可打开随启动器打包的规范', () => {
   assert.match(rules, /不是沙箱/);
 });
 
-test('市场卡片只保留需求里的摘要与操作，详情按固定顺序展示', () => {
+test('市场卡片保留摘要、评论、收藏和安装，详情把权限放进设置页', () => {
   const page = read('launcher/Views/PluginMarketPage.xaml.cs');
   assert.match(page, /AddCardActivity[\s\S]*?AddCardButton\(panel, "评论 "/);
-  assert.doesNotMatch(page, /SetFavoriteAsync/);
+  assert.match(page, /SetFavoriteAsync/);
+  assert.match(page, /♥ 已收藏|♡ 收藏/);
   assert.match(page, /Content = "捐赠（爱发电）"/);
   assert.match(page, /"版本：v" \+ info\.Version \+ "（当前版本："/);
   assert.match(page, /_detailReadme\.UseOuterScroll\(\)/);
-  assert.doesNotMatch(page, /if \(inCatalog\)\s+AddButton\(actions, "相关文档"/);
+  assert.match(page, /保存权限并启用/);
+  assert.match(page, /LoadCatalogCache\(\)/);
+  assert.match(page, /RefreshMarketDataAsync/);
+  const detail = page.slice(page.indexOf('private async void ShowPluginDetail'), page.indexOf('private void AddDetailActions'));
+  assert.doesNotMatch(detail, /CreatePermissionChooser/);
 
   const install = page.indexOf('installed == null ? "安装" : "更新"');
-  const settings = page.indexOf('Content = "设置"');
+  const settings = page.indexOf('AddButton(actions, "设置"');
   const toggle = page.indexOf('enabled ? "停用" : "启用"');
   const uninstall = page.indexOf('AddButton(actions, "卸载"');
   const donation = page.indexOf('Content = "捐赠（爱发电）"');
@@ -54,8 +59,8 @@ test('本地安装提示来源和替换版本，启用须确认完整权限', ()
   assert.match(market, /本地 ZIP 未经鲸鲸插件市场审核或签名/);
   assert.match(market, /将替换已安装/);
   assert.match(market, /作者已变化/);
-  assert.match(market, /作者与已安装版本不一致，请先卸载旧版本再安装/);
-  assert.match(market, /统一协议插件/);
+  assert.doesNotMatch(market, /作者与已安装版本不一致，请先卸载旧版本再安装/);
+  assert.match(market, /启用插件、人设与主题|插件、人设与主题/);
   assert.match(market, /确认完整系统权限并启用/);
   assert.match(persona, /StartsWith\("market-", StringComparison\.Ordinal\)[\s\S]*AppDialog\.Confirm\([\s\S]*\) return;\s+var res/);
 });
@@ -137,12 +142,15 @@ test('市场首页不再有开发者分类与免责声明横幅，分类与已�
   assert.doesNotMatch(xaml, /第三方插件免责声明/);
   assert.match(xaml, /Content="免责声明"[\s\S]{0,120}?Click="OnDisclaimer"/);
   // 分类与发现/已安装同排：标签和已安装按钮在左列，分类在右邻列。
-  assert.match(xaml, /<Button x:Name="Installed"[\s\S]{0,400}?<TextBlock Text="分类"/);
+  assert.match(xaml, /<Button x:Name="Installed"[\s\S]{0,800}?<TextBlock Text="分类"/);
   assert.match(xaml, /<WrapPanel x:Name="Categories" Grid\.Column="1"/);
   // 文档由横向卡片改为按钮下拉菜单，不再撑高列表。
   assert.match(xaml, /<Popup x:Name="DocumentsMenu"[\s\S]*?StaysOpen="False"/);
   assert.doesNotMatch(xaml, /x:Name="DocumentsPanel"/);
   assert.match(page, /DocumentsMenu\.IsOpen = expanded/);
+  assert.match(xaml, /x:Name="PluginsEnabledButton"[\s\S]{0,120}?Content="启用插件、人设与主题"/);
+  assert.doesNotMatch(xaml, /<CheckBox x:Name="PluginsEnabled"/);
+  assert.doesNotMatch(xaml, /默认关闭。1–3 级使用受限 Wasm/);
 });
 
 test('首次进入插件页必须读完免责声明，确认状态按正文摘要落盘', () => {
@@ -249,7 +257,7 @@ test('启动和市场刷新都会替换旧协议插件并显示可重试的结�
   const main = read('launcher/MainWindow.xaml.cs');
   const page = read('launcher/Views/PluginMarketPage.xaml.cs');
   assert.ok(main.includes('await _pluginMarket.UpgradeLegacyAsync()'));
-  assert.ok(page.includes('await _market.UpgradeLegacyAsync()'));
+  assert.ok(page.includes('_market.UpgradeLegacyAsync()'));
   assert.ok(page.includes('LegacyUpgradeStatus.Text = _market.LegacyUpgradeStatus'));
   assert.match(read('launcher/Views/PluginMarketPage.xaml'), /x:Name="LegacyUpgradeStatus"/);
 });

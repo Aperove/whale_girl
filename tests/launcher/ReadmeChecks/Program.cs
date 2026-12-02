@@ -32,6 +32,7 @@ internal static class Program
         {
             GifPlaybackAndClose();
             MarkdownLinksAndImages();
+            TableRendering();
             OversizedBytes();
             OversizedDimensions();
             TooManyGifFrames();
@@ -118,6 +119,26 @@ internal static class Program
                 links[0].RaiseEvent(new RoutedEventArgs(Hyperlink.ClickEvent));
                 Check(opened == "https://example.com/docs", "点击 README 链接交给宿主打开", opened);
             }
+        }
+        finally { view.Close(); window.Close(); }
+    }
+
+    private static void TableRendering()
+    {
+        var view = new PluginReadmeView();
+        var window = Host(view);
+        try
+        {
+            _ = view.ShowAsync(Content(
+                "| 名称 | 状态 | 说明 |\n| --- | :---: | ---: |\n| **甲** | 可用 | 第一行 |\n| 乙 | 停用 | 第二行 |",
+                null));
+            Pump(50);
+            var text = AllText(view);
+            Check(text.Contains("名称\n状态\n说明", StringComparison.Ordinal), "README 表格表头已渲染", text);
+            Check(text.Contains("甲\n可用\n第一行", StringComparison.Ordinal), "README 表格正文已渲染", text);
+            Check(!text.Contains("| --- |", StringComparison.Ordinal), "README 不把表格分隔线当正文", text);
+            Check(Visuals<Grid>(view).Any(grid => Grid.GetRow(grid) == 0 && grid.RowDefinitions.Count == 3),
+                "README 表格生成三行网格");
         }
         finally { view.Close(); window.Close(); }
     }
