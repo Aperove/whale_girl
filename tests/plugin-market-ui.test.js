@@ -152,6 +152,9 @@ test('市场首页不再有开发者分类与免责声明横幅，分类与已�
   // 分类与发现/已安装同排：标签和已安装按钮在左列，分类在右邻列。
   assert.match(xaml, /<Button x:Name="Installed"[\s\S]{0,800}?<TextBlock Text="分类"/);
   assert.match(xaml, /<WrapPanel x:Name="Categories" Grid\.Column="1"/);
+  for (const level of [0, 1, 2, 3, 4])
+    assert.match(xaml, new RegExp(`Content="LV\\.${level}" Tag="level:${level}"`));
+  assert.doesNotMatch(xaml, /Tag="persona"|Tag="message"|Tag="tool"/);
   // 文档由横向卡片改为按钮下拉菜单，不再撑高列表。
   assert.match(xaml, /<Popup x:Name="DocumentsMenu"[\s\S]*?StaysOpen="False"/);
   assert.doesNotMatch(xaml, /x:Name="DocumentsPanel"/);

@@ -675,6 +675,10 @@ try
     var officialZip = Resource("OfficialGengwiki.zip");
     var official = PluginMarket.ReadPackage(officialZip);
     Check(official.Info.IsOfficial && official.Info.Author == "鲸鲸", "已登记官方包");
+    var cachedOfficial = official.Info with { Sha256 = Sha(officialZip) };
+    Check(OfficialPlugins.Cached(cachedOfficial), "目录缓存按登记摘要恢复官方身份");
+    Check(!OfficialPlugins.Cached(cachedOfficial with { Sha256 = new string('0', 64) }),
+        "目录缓存摘要变化后不继承官方身份");
     var officialManifest = JsonNode.Parse(official.RawManifest);
     byte[] OfficialCatalog(JsonNode data, string manifestHash, string packageHash) => Encoding.UTF8.GetBytes(new JsonArray(new JsonObject
     {

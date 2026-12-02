@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -27,6 +28,9 @@ namespace WhaleLauncher
         private static bool Same(string a, string b) => !string.IsNullOrEmpty(a)
             && string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
         private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
+        private static string Hash(string value) => Hash(Encoding.UTF8.GetBytes(value));
+        private static string CatalogHash(JsonElement manifest) =>
+            Hash(JsonNode.Parse(manifest.GetRawText())!.ToJsonString());
 
         internal static bool Catalog(PluginInfo info, JsonElement manifest, string manifestHash, string packageHash)
         {
@@ -34,7 +38,16 @@ namespace WhaleLauncher
             return record is JsonElement row
                 && Same(manifestHash, row.GetProperty("manifestSha256").GetString())
                 && Same(packageHash, row.GetProperty("packageSha256").GetString())
-                && JsonNode.DeepEquals(JsonNode.Parse(manifest.GetRawText()), JsonNode.Parse(row.GetProperty("manifest").GetRawText()));
+                && Same(CatalogHash(manifest), row.GetProperty("catalogSha256").GetString());
+        }
+
+        // 本地目录缓存只有解析后的 PluginInfo，没有 manifest 原文；包摘要仍来自远程目录，
+        // 用它和 ID/版本重新匹配内嵌登记，避免把官方身份写成可被旧缓存漏掉的序列化字段。
+        internal static bool Cached(PluginInfo info)
+        {
+            var record = Find(info);
+            return record is JsonElement row
+                && Same(info.Sha256, row.GetProperty("packageSha256").GetString());
         }
 
         internal static bool Package(PluginInfo info, byte[] archive, byte[] manifest, byte[] entry)
