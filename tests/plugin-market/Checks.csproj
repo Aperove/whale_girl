@@ -16,5 +16,8 @@
     <Compile Include="../../launcher/PersonaPackage.cs" Link="PersonaPackage.cs" />
     <EmbeddedResource Include="../fixtures/legacy-packages/*.zip" LogicalName="LegacyPackage.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../fixtures/legacy-catalogs/*.json" LogicalName="LegacyCatalog.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../launcher/Assets/official-plugins.json" LogicalName="WhaleLauncher.OfficialPlugins.json" />
+    <Compile Include="../../launcher/OfficialPlugins.cs" Link="OfficialPlugins.cs" />
+    <EmbeddedResource Include="../fixtures/official-gengwiki-1.0.0.zip" LogicalName="OfficialGengwiki.zip" />
   </ItemGroup>
 </Project>

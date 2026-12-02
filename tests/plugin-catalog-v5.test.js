@@ -32,7 +32,7 @@ test('Catalog：ParseV5 映射与 display/包定位清洗', () => {
   assert.match(catalogSource, /path != \$"packages\/\{info\.Id\}-\{info\.Version\}\.zip"/);
   assert.match(catalogSource, /download != MarketRoot \+ path/);
   assert.match(catalogSource, /PluginMarket\.ParseUnified\(manifest\)/);
-  assert.match(catalogSource, /info with \{ Download = download, Sha256 = sha, DiscussionIssue = Number\(item, "DiscussionIssue"\), Display = ParseDisplay\(item\) \}/);
+  assert.match(catalogSource, /info with \{ Download = download, Sha256 = sha, DiscussionIssue = Number\(item, "DiscussionIssue"\), Display = ParseDisplay\(item\),[\s\S]*?IsOfficial = OfficialPlugins\.Catalog/);
   assert.match(catalogSource, /ParseDisplay\(JsonElement entry\)/);
   assert.match(catalogSource, /ValidDisplayAsset|ValidDisplayImage|AfdianPersonalPage/);
   assert.match(catalogSource, /FetchReadmeAsync\(PluginInfo info\)/);
@@ -161,6 +161,8 @@ function csproj() {
   <PropertyGroup><TargetFramework>net10.0</TargetFramework><OutputType>Exe</OutputType><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
   <ItemGroup>
     <Compile Include="${path.join(root, 'launcher', 'PluginMarket.cs')}" Link="PluginMarket.cs" />
+    <Compile Include="${path.join(root, 'launcher', 'OfficialPlugins.cs')}" Link="OfficialPlugins.cs" />
+    <EmbeddedResource Include="${path.join(root, 'launcher', 'Assets', 'official-plugins.json')}" LogicalName="WhaleLauncher.OfficialPlugins.json" />
     <Compile Include="${path.join(root, 'launcher', 'PluginLegacyWasmMapper.cs')}" Link="PluginLegacyWasmMapper.cs" />
     <Compile Include="${path.join(root, 'launcher', 'PluginCatalog.cs')}" Link="PluginCatalog.cs" />
     <Compile Include="${path.join(root, 'launcher', 'PluginTrust.cs')}" Link="PluginTrust.cs" />

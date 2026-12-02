@@ -42,6 +42,8 @@ namespace WhaleLauncher
         [property: System.Text.Json.Serialization.JsonPropertyName("compat")] string Compat = null,
         [property: System.Text.Json.Serialization.JsonIgnore] int LegacyApi = 0)
     {
+        [System.Text.Json.Serialization.JsonIgnore]
+        internal bool IsOfficial { get; init; }
         internal bool IsPersona => Api == 1 && Kind == "persona";
         internal bool IsUnified => Api == 5 && Kind == "plugin" && Level is >= 1 and <= 4;
         internal bool IsTheme => Api == 5 && Kind == "theme" && Level == 0;
@@ -453,14 +455,14 @@ namespace WhaleLauncher
             var rule = Registry.GetProperty("agentTools");
             var declared = providers.ContainsKey(Text(rule, "capability"));
             if (!manifest.TryGetProperty("agentTools", out var tools)) return !declared;
-            if (!declared || level != rule.GetProperty("level").GetInt32() || tools.ValueKind != JsonValueKind.Object
-                || manifest.TryGetProperty("compat", out _) || manifest.GetProperty("calls").GetArrayLength() != 0) return false;
+            if (!declared || !rule.GetProperty("levels").EnumerateArray().Any(item => item.GetInt32() == level) || tools.ValueKind != JsonValueKind.Object
+                || manifest.TryGetProperty("compat", out _) || manifest.TryGetProperty("dataAccess", out _) || manifest.GetProperty("calls").GetArrayLength() != 0) return false;
             var rows = tools.EnumerateObject().ToArray();
             if (rows.Length == 0 || rows.Length > rule.GetProperty("maxPerPlugin").GetInt32()) return false;
             foreach (var row in rows)
             {
                 var tool = row.Value;
-                if (!Regex.IsMatch(row.Name, Text(rule, "keyPattern")) || !Fields(tool, ["description", "parameters"])
+                if (!Regex.IsMatch(row.Name, Text(rule, "keyPattern")) || $"plugin_{Text(manifest, "id")}_{row.Name}".Length > 64 || !Fields(tool, ["description", "parameters"])
                     || string.IsNullOrWhiteSpace(Text(tool, "description")) || Encoding.UTF8.GetByteCount(Text(tool, "description")) > rule.GetProperty("maxDescriptionBytes").GetInt32()
                     || !ValidAnnotations(tool, Registry.GetProperty("settingsSchema")) || !tool.TryGetProperty("parameters", out var schema)
                     || !Fields(schema, ["type", "required", "properties", "additionalProperties"]) || Text(schema, "type") != "object"
@@ -676,6 +678,7 @@ namespace WhaleLauncher
                 }
                 else if (!source.AsSpan().StartsWith(new byte[] { 0, 97, 115, 109, 1, 0, 0, 0 }))
                     throw new InvalidDataException("plugin.wasm 必须具有有效的 WebAssembly v1 文件头");
+                info = info with { IsOfficial = OfficialPlugins.Package(info, bytes, raw, source) };
                 return new PluginPackage(info, source, RawManifest: raw);
             }
             var persona = json.RootElement.Deserialize<PluginInfo>(ReadOptions);
@@ -828,6 +831,11 @@ namespace WhaleLauncher
                     var id = Path.GetFileNameWithoutExtension(path);
                     var bytes = ReadFile(FileFor(id, ".zip"));
                     var info = ReadInstalledInfo(bytes);
+                    if (info.IsOfficial)
+                    {
+                        var package = ReadPackage(bytes);
+                        info = info with { IsOfficial = DeploymentMatches(id, package) };
+                    }
                     if (info.Id == id) installed.Add(info);
                 }
                 catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException) { }

@@ -643,6 +643,46 @@ try
         "整数字段的 step 不小于 1");
     Check(!PluginSliderSpec.TryCreate("number", 0, 10, 0, out _, out _), "非法 step 不给滑块");
 
+    // 官方身份必须绑定实际包、原始清单及部署内容；名字、作者和目录自报字段都不是凭证。
+    var officialZip = Resource("OfficialGengwiki.zip");
+    var official = PluginMarket.ReadPackage(officialZip);
+    Check(official.Info.IsOfficial && official.Info.Author == "鲸鲸", "已登记官方包");
+    var officialManifest = JsonNode.Parse(official.RawManifest);
+    byte[] OfficialCatalog(JsonNode data, string manifestHash, string packageHash) => Encoding.UTF8.GetBytes(new JsonArray(new JsonObject
+    {
+        ["manifest"] = data.DeepClone(), ["manifestSha256"] = manifestHash,
+        ["package"] = new JsonObject { ["path"] = "packages/gengwiki-1.0.0.zip",
+            ["download"] = "https://raw.githubusercontent.com/Banan1cee/whale-girl-plugins/main/packages/gengwiki-1.0.0.zip",
+            ["sha256"] = packageHash, ["bytes"] = officialZip.Length },
+    }).ToJsonString());
+    var officialCatalog = PluginCatalog.ParseV5(OfficialCatalog(officialManifest, Sha(official.RawManifest), Sha(officialZip)));
+    Check(officialCatalog.Single().IsOfficial, "官方目录需同时符合登记的包摘要与清单");
+    Check(!PluginCatalog.ParseV5(OfficialCatalog(officialManifest, new string('a', 64), Sha(officialZip))).Single().IsOfficial,
+        "伪造清单摘要不显示官方");
+    Check(!PluginCatalog.ParseV5(OfficialCatalog(officialManifest, Sha(official.RawManifest), new string('b', 64))).Single().IsOfficial,
+        "伪造包摘要不显示官方");
+    var forged = officialManifest.DeepClone(); forged["description"] = "冒用鲸鲸作者名";
+    Check(!PluginCatalog.ParseV5(OfficialCatalog(forged, Sha(official.RawManifest), Sha(officialZip))).Single().IsOfficial,
+        "复制真实摘要但替换目录清单不显示官方");
+    forged = officialManifest.DeepClone(); forged["version"] = "1.0.1";
+    Check(!OfficialPlugins.Catalog(official.Info with { Version = "1.0.1" }, JsonSerializer.SerializeToElement(forged), Sha(official.RawManifest), Sha(officialZip)),
+        "未知版本不自动继承官方身份");
+    var modifiedEntry = official.Module.Concat(new byte[] { 32 }).ToArray();
+    Check(!PluginMarket.ReadPackage(Pack(official.RawManifest, "plugin.js", modifiedEntry)).Info.IsOfficial, "修改包失去官方身份");
+    var forgedManifest = Encoding.UTF8.GetBytes(officialManifest.ToJsonString());
+    Check(!PluginMarket.ReadPackage(Pack(forgedManifest, "plugin.js", official.Module)).Info.IsOfficial, "重新序列化后未登记的包不是官方包");
+    var officialDir = Path.Combine(temp, "official-legacy-flow");
+    var officialMarket = new PluginMarket(officialDir);
+    var officialFile = Path.Combine(temp, "official.zip"); File.WriteAllBytes(officialFile, officialZip);
+    Check(officialMarket.InstallLocal(officialFile), "可安装真实官方插件");
+    Check(officialMarket.Installed().Single().IsOfficial && !officialMarket.Enabled("gengwiki"), "官方身份不自动授权");
+    var deployed = Path.Combine(officialDir, "data", "plugins", "gengwiki", "plugin.js");
+    File.AppendAllText(deployed, " ");
+    Check(!officialMarket.Installed().Single().IsOfficial, "本地入口篡改立即取消官方标识");
+    File.WriteAllBytes(deployed, official.Module);
+    File.AppendAllText(Path.Combine(officialDir, "data", "plugins", "gengwiki", "plugin.json"), " ");
+    Check(!officialMarket.Installed().Single().IsOfficial, "本地清单篡改立即取消官方标识");
+
     Console.WriteLine("插件市场回归通过");
 }
 finally

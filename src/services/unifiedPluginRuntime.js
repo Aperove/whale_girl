@@ -378,8 +378,9 @@ class UnifiedPluginRuntime {
     if (agent) {
       // Approval alone is not consent to send model-chosen arguments to this plugin.
       if (typeof agentConsent !== 'function' || agentConsent(approved.id) !== true) throw error('agent_plugin_not_consented');
-      if (approved.level !== agentPolicy.level || approved.compat !== undefined || approved.calls.length !== 0
+      if (!agentPolicy.levels.includes(approved.level) || approved.compat !== undefined || approved.calls.length !== 0
         || approved.dataAccess.length !== 0 || !approved.agentTools) throw error('invalid_agent_plugin');
+      if (approved.level === 4 && approved.settings[agentPolicy.nodeConsentSetting] !== true) throw error('agent_plugin_not_consented');
       validate(agentContract.inputSchema, input, 'invalid_agent_tool_input');
       if (!Object.hasOwn(approved.agentTools, input.tool)) throw error('agent_plugin_tool_not_declared');
       const schema = approved.agentTools[input.tool].parameters;
@@ -391,7 +392,7 @@ class UnifiedPluginRuntime {
     }
     if (deadline !== undefined && !Number.isFinite(deadline)) throw error('invalid_deadline');
     deadline = Math.min(deadline ?? Infinity, invokedAt + approved.executionTimeoutMs,
-      agent ? invokedAt + agentPolicy.maxTimeoutMs : Infinity);
+      agent ? invokedAt + (approved.level === 4 ? agentPolicy.nodeMaxTimeoutMs : agentPolicy.maxTimeoutMs) : Infinity);
     if (Date.now() >= deadline) throw error('capability_timeout');
     if (this.waiting.size >= MAX_WAITING) throw error('plugin_queue_limit');
     const stateCapability = STATE_CAPABILITIES.has(capability);
@@ -487,7 +488,7 @@ class UnifiedPluginRuntime {
       if (message.type === 'ready' && !job.running) {
         job.running = true;
         this.send(job, { type: 'invoke', invocation: job.invocation, capability: job.capability, input: job.payload,
-          settings: job.agentConsent ? {} : job.flow.settings, state: job.state === null ? undefined : job.state });
+          settings: job.agentConsent && job.flow.level !== 4 ? {} : job.flow.settings, state: job.state === null ? undefined : job.state });
       } else if (message.type === 'boot_failed' && !job.running) {
         this.finish(job, error('plugin_error'));
       } else if (job.running && message.invocation === job.invocation && message.type === 'complete') {

@@ -853,8 +853,9 @@ namespace WhaleLauncher.Views
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 ToolTip = name,
             };
-            Grid.SetRow(title, 0);
-            body.Children.Add(title);
+            var titleRow = WithOfficialBadge(title, info);
+            Grid.SetRow(titleRow, 0);
+            body.Children.Add(titleRow);
 
             var author = Small(PluginMarket.SafeText(info.Author, 80) + "  ·  v" + info.Version);
             author.TextWrapping = TextWrapping.NoWrap;
@@ -903,6 +904,29 @@ namespace WhaleLauncher.Views
             body.Children.Add(actions);
             card.Child = body;
             return card;
+        }
+
+        private FrameworkElement WithOfficialBadge(TextBlock title, PluginInfo info)
+        {
+            if (!info.IsOfficial) return title;
+            var row = new Grid();
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var label = Small("官方");
+            label.Margin = new Thickness(0);
+            var badge = new Border
+            {
+                Child = label, CornerRadius = new CornerRadius(4),
+                Padding = new Thickness(5, 1, 5, 1), Margin = new Thickness(6, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center, ToolTip = OfficialPlugins.Notice,
+            };
+            badge.SetResourceReference(Border.BackgroundProperty, "AccentSoft");
+            label.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
+            System.Windows.Automation.AutomationProperties.SetName(badge, OfficialPlugins.Notice);
+            row.Children.Add(title);
+            Grid.SetColumn(badge, 1);
+            row.Children.Add(badge);
+            return row;
         }
 
         private void AddCardActivity(Panel panel, PluginInfo listing)
@@ -1158,11 +1182,11 @@ namespace WhaleLauncher.Views
 
             var content = new StackPanel { Margin = new Thickness(12) };
 
-            content.Children.Add(new TextBlock
+            content.Children.Add(WithOfficialBadge(new TextBlock
             {
                 Text = PluginMarket.SafeText(info.Name, 80), Style = (Style)FindResource("H1"),
-                TextWrapping = TextWrapping.Wrap,
-            });
+                TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis,
+            }, info));
 
             var metadata = new Border
             {

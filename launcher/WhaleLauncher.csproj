@@ -42,6 +42,7 @@
     <EmbeddedResource Include="..\docs\插件安全检测.md" LogicalName="WhaleLauncher.PluginSecurityGuide.md" />
     <EmbeddedResource Include="..\src\services\pluginProtocolRegistry.json" LogicalName="WhaleLauncher.PluginProtocolRegistry.json" />
     <EmbeddedResource Include="Assets\minimax-voices.json" LogicalName="WhaleLauncher.MiniMaxVoices.json" />
+    <EmbeddedResource Include="../launcher/Assets/official-plugins.json" LogicalName="WhaleLauncher.OfficialPlugins.json" />
   </ItemGroup>
 
   <!--

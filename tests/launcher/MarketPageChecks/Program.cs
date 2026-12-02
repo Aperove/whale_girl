@@ -48,6 +48,7 @@ internal static class Program
             CatalogCacheRoundTrip();
 
             FourRowStructure();
+            OfficialBadgePreservesLayout();
             CardShowsRequestedSummaryActions();
             ResponsiveColumns();
             ResponsiveColumnsByLayoutEvents();
@@ -90,6 +91,8 @@ internal static class Program
         _page = Activator.CreateInstance(_pageType,
             BindingFlags.Instance | BindingFlags.NonPublic, null, new object[] { market, "4.3.0", supervisor }, null);
         _pageElement = (FrameworkElement)_page;
+        _pageElement.SetResourceReference(Control.ForegroundProperty, "Text");
+        _pageElement.SetResourceReference(Control.BackgroundProperty, "Bg");
         _cards = (Grid)_pageElement.FindName("Cards");
         _listPanel = (DockPanel)_pageElement.FindName("ListPanel");
         _detailPanel = (DockPanel)_pageElement.FindName("DetailPanel");
@@ -138,6 +141,35 @@ internal static class Program
         var actualHeights = cards.Select(c => c.ActualHeight).Distinct().ToList();
         Check(actualHeights.Count == 1, "布局后卡片实际高度一致", string.Join(",", actualHeights));
         Check(cards[0].Height >= 150 && cards[0].Height <= 170, "默认卡高接近 156", cards[0].Height);
+    }
+
+    private static void OfficialBadgePreservesLayout()
+    {
+        SetCatalog(2);
+        var catalog = (Array)_pageType.GetField("_catalog", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(_page);
+        var info = catalog.GetValue(0);
+        info.GetType().GetProperty("IsOfficial", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(info, true);
+        info.GetType().GetProperty("Name").SetValue(info, "梗 Wiki · 很长的官方插件标题用于验证省略行为");
+        PrivateMethod("Render", 0).Invoke(_page, null);
+        foreach (var width in new[] { 700.0, 1044.0 })
+        {
+            Layout(width, 600);
+            var cards = CardBorders();
+            CheckClose(cards[0].ActualHeight, cards[1].ActualHeight, "官方徽标不改变标准卡高");
+            var badges = Descendants(cards[0]).OfType<TextBlock>().Where(text => text.Text == "官方").ToArray();
+            Check(badges.Length == 1, "官方卡片显示一个徽标");
+            Check(!Descendants(cards[1]).OfType<TextBlock>().Any(text => text.Text == "官方"), "普通卡片不显示徽标");
+            var titleRow = ((Grid)cards[0].Child).Children.OfType<Grid>().Single(grid => Grid.GetRow(grid) == 0);
+            Check(titleRow.ColumnDefinitions.Count == 2 && titleRow.ColumnDefinitions[1].Width.IsAuto, "徽标预留宽度，标题空间不足时省略");
+            Check(titleRow.ActualWidth <= cards[0].ActualWidth, "官方标题不越出卡片");
+            var image = new System.Windows.Media.Imaging.RenderTargetBitmap((int)width, 600, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+            image.Render(_pageElement);
+            var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+            encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(image));
+            using var output = File.Create(Path.Combine(AppContext.BaseDirectory, $"official-market-{width}.png"));
+            encoder.Save(output);
+        }
+        SetCatalog(1);
     }
 
     private static void CardShowsRequestedSummaryActions()
