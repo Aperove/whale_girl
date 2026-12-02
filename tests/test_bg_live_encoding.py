@@ -130,6 +130,21 @@ class LiveEncodingTests(unittest.TestCase):
     def send(self, **kwargs):
         return bg.send('鲸鲸测试', chat='测试群', hwnd=4242, **kwargs)
 
+    def test_ambiguous_group_navigation_is_a_terminal_identity_failure(self):
+        try:
+            from send_attempt import operation_for_call
+        except ImportError:
+            from bridge.send_attempt import operation_for_call
+
+        def ambiguous(*args, **kwargs):
+            operation_for_call().record('identity_mismatch', 'ambiguous_group_rows')
+            return False
+
+        with patch.object(bg, 'open_chat', side_effect=ambiguous):
+            self.assertEqual(self.send(), (False, 'chat_mismatch'))
+        self.assertEqual(self.state['modes'], [])
+        self.assertEqual(self.state['clicks'], 0)
+
     def test_background_uses_send_button_pattern_when_posted_click_would_be_lost(self):
         self.state.update(actual='utf16', click_lost=True)
 
@@ -507,11 +522,12 @@ class InputChannelTests(unittest.TestCase):
             from bridge.send_attempt import logical_operation
         sender = SimpleNamespace(hwnd=4242, click_screen=Mock())
         info = dict(nodes=[1] * 200, edit=object(), value='', send_xy=(1, 2),
-                    chat='别的群', rows=[('小雨、小林', Mock()), ('小林、小雨', Mock())], tabs=[])
+                    chat='小雨、小林', rows=[('小雨、小林', Mock()), ('小林、小雨', Mock())], tabs=[])
         with logical_operation() as operation:
             operation.bind_identity('12345@chatroom')
             with patch.object(bg, 'read_ui', return_value=info):
                 self.assertFalse(bg.open_chat(sender, ['小林、小雨'], log=Mock()))
+            self.assertEqual(operation.result.status, 'identity_mismatch')
         sender.click_screen.assert_not_called()
 
     def test_tree_shell_wakes_before_running_spi_or_gate(self):

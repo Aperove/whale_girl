@@ -1310,7 +1310,8 @@ def open_chat(sender, aliases, timeout=6.0, log=None):
         from send_attempt import operation_for_call
     except ImportError:
         from .send_attempt import operation_for_call
-    bound_group = operation_for_call().target_username.lower().endswith('@chatroom')
+    operation = operation_for_call()
+    bound_group = operation.target_username.lower().endswith('@chatroom')
 
     def matches(title):
         if bound_group:
@@ -1318,25 +1319,21 @@ def open_chat(sender, aliases, timeout=6.0, log=None):
         return title in aliases
 
     info = read_ui(sender.hwnd)
-    cur = info["chat"]
-    if cur and matches(cur):
-        return True
-    if not info["rows"]:
+    if not matches(info["chat"]) and not info["rows"]:
         # 通讯录 / 收藏 / 发现 / 朋友圈没有会话列表；先点「微信」栏回聊天页。
         info = _ensure_chat_page(sender, info, log=log,
                                  force=bool(info.get("edit") is not None))
-        cur = info["chat"]
-        if cur and matches(cur):
-            return True
-    if not info["rows"]:
-        return False
 
     candidates = [(name, control) for name, control in info["rows"] if matches(name)]
+    if bound_group and len(candidates) > 1:
+        # 界面发现两个同名候选后，换前台搜索也不能证实是哪一个群。
+        operation.record('identity_mismatch', 'ambiguous_group_rows')
+        log("后台通道：有多个同名群聊候选，无法确认目标")
+        return False
+    if matches(info["chat"]):
+        return True
     if not candidates:
         log("后台通道：会话列表里没有目标 %r 的精确行，交给前台通道搜索" % ([safe_name(x) for x in aliases],))
-        return False
-    if bound_group and len(candidates) != 1:
-        log("后台通道：有多个同名群聊候选，无法确认目标")
         return False
     nm, ctrl = candidates[0]
     try:
@@ -1500,7 +1497,8 @@ def _send_once(text, chat=None, hwnd=0, log=None, char_gap=0.04,
             # 先切会话，再看输入框：微信可能停在朋友圈 / 通讯录，
             # 这时 edit 不存在，但会话列表行还在，点一下就能回到聊天页。
             if chat and not open_chat(sender, chat, log=log):
-                return False, "chat_not_found"
+                reason = "chat_mismatch" if operation.result.status == 'identity_mismatch' else "chat_not_found"
+                return False, reason
 
             info = read_ui(hwnd)                   # 切过会话要重读（按钮位置会变）
             if info["edit"] is None:
