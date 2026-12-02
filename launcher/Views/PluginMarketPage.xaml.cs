@@ -928,8 +928,11 @@ namespace WhaleLauncher.Views
                 var local = _market.Installed().ToDictionary(p => p.Id);
                 var query = Search.Text.Trim();
                 var entries = (_showInstalled ? local.Values.AsEnumerable() : _catalog.AsEnumerable()).Where(p => p.IsUnified || p.IsPersona || p.IsTheme);
-                foreach (var info in entries.Where(p => (_category.Length == 0 || (_category == "tool" ? (p.IsUnified && p.Provides?.ContainsKey("tool.run@1") == true) : _category == "message" ? (p.IsUnified && p.Provides?.Keys.Any(k => k.StartsWith("chat.", StringComparison.Ordinal)) == true) : p.Kind == _category))
-                    && (p.Name + " " + p.Author + " " + p.Description).Contains(query, StringComparison.OrdinalIgnoreCase)))
+                var filtered = entries.Where(p => MatchesCategory(p, _category)
+                    && (p.Name + " " + p.Author + " " + p.Description).Contains(query, StringComparison.OrdinalIgnoreCase));
+                // 只在“全部”中把官方插件提前；按等级筛选时保持市场目录原本顺序。
+                if (_category.Length == 0) filtered = filtered.OrderByDescending(p => p.IsOfficial);
+                foreach (var info in filtered)
                 {
                     var card = BuildCard(info, local);
                     _cards.Add(card);
@@ -943,6 +946,15 @@ namespace WhaleLauncher.Views
                 ApplyCardGrid(MarketScroll.ViewportWidth > 0 ? MarketScroll.ViewportWidth : Cards.ActualWidth);
             }
             catch (Exception ex) { Status.Text = "读取插件失败：" + ex.Message; }
+        }
+
+        private static bool MatchesCategory(PluginInfo info, string category)
+        {
+            if (string.IsNullOrEmpty(category)) return true;
+            if (!category.StartsWith("level:", StringComparison.Ordinal)
+                || !int.TryParse(category[6..], out var level)) return false;
+            var actual = info.IsPersona || info.IsTheme ? 0 : info.Level;
+            return actual == level;
         }
 
         /// <summary>四行卡片：标题、作者+版本+等级、30 字简介、底行评论/收藏/安装。</summary>

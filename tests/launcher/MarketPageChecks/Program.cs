@@ -46,6 +46,7 @@ internal static class Program
             app.InitializeComponent();
             BuildPage();
             CatalogCacheRoundTrip();
+            LevelCategoriesPinOfficialsOnlyInAll();
 
             FourRowStructure();
             OfficialBadgePreservesLayout();
@@ -218,6 +219,52 @@ internal static class Program
         var stamp = (DateTime)_pageType.GetField("_catalogCacheStampUtc", BindingFlags.Instance | BindingFlags.NonPublic)
             .GetValue(_page);
         Check(stamp > DateTime.MinValue, "缓存回读记录更新时间");
+    }
+
+    private static void LevelCategoriesPinOfficialsOnlyInAll()
+    {
+        BuildPage();
+        SetCatalog(4);
+        var catalog = (Array)_pageType.GetField("_catalog", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(_page);
+        void SetValue(int index, string name, int api, string kind, int level, bool official)
+        {
+            var info = catalog.GetValue(index);
+            var type = info.GetType();
+            type.GetProperty("Name", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!.SetValue(info, name);
+            type.GetProperty("Api", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!.SetValue(info, api);
+            type.GetProperty("Kind", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!.SetValue(info, kind);
+            type.GetProperty("Level", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!.SetValue(info, level);
+            type.GetProperty("IsOfficial", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(info, official);
+        }
+        SetValue(0, "普通一级", 5, "plugin", 1, false);
+        SetValue(1, "普通二级", 5, "plugin", 2, false);
+        SetValue(2, "官方插件", 5, "plugin", 2, true);
+        SetValue(3, "人设插件", 1, "persona", 0, false);
+        PrivateMethod("Render", 0).Invoke(_page, null);
+        Layout(1044, 800);
+
+        var categories = (WrapPanel)_pageElement.FindName("Categories");
+        var labels = Descendants(categories).OfType<Button>().Select(button => button.Content?.ToString()).ToArray();
+        Check(labels.SequenceEqual(new[] { "全部", "LV.0", "LV.1", "LV.2", "LV.3", "LV.4" }),
+            "分类按钮按 LV.0-LV.4 排列", string.Join("|", labels));
+
+        string[] Titles() => CardBorders().Select(card => Descendants(card).OfType<TextBlock>()
+            .First(text => Grid.GetRow(text) == 0).Text).ToArray();
+        Check(Titles().SequenceEqual(new[] { "官方插件", "普通一级", "普通二级", "人设插件" }),
+            "全部视图把官方插件置顶", string.Join("|", Titles()));
+
+        _pageType.GetField("_category", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(_page, "level:2");
+        PrivateMethod("Render", 0).Invoke(_page, null);
+        Layout(1044, 800);
+        Check(Titles().SequenceEqual(new[] { "普通二级", "官方插件" }),
+            "等级分类不做官方置顶，保持目录顺序", string.Join("|", Titles()));
+
+        _pageType.GetField("_category", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(_page, "level:0");
+        PrivateMethod("Render", 0).Invoke(_page, null);
+        Layout(1044, 800);
+        Check(Titles().SequenceEqual(new[] { "人设插件" }),
+            "人设归入 LV.0", string.Join("|", Titles()));
+        _pageType.GetField("_category", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(_page, "");
     }
 
     private static void ResponsiveColumns()

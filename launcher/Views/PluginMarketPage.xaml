@@ -29,9 +29,11 @@
                 </StackPanel>
                 <WrapPanel x:Name="Categories" Grid.Column="1" VerticalAlignment="Center">
                     <Button Content="全部" Tag="" Style="{StaticResource Primary}" Click="OnCategory" Padding="12,6" Margin="0,0,6,4" />
-                    <Button Content="人格预设" Tag="persona" Style="{StaticResource Ghost}" Click="OnCategory" Padding="12,6" Margin="0,0,6,4" />
-                    <Button Content="消息插件" Tag="message" Style="{StaticResource Ghost}" Click="OnCategory" Padding="12,6" Margin="0,0,6,4" />
-                    <Button Content="功能工具" Tag="tool" Style="{StaticResource Ghost}" Click="OnCategory" Padding="12,6" Margin="0,0,6,4" />
+                    <Button Content="LV.0" Tag="level:0" Style="{StaticResource Ghost}" Click="OnCategory" Padding="12,6" Margin="0,0,6,4" />
+                    <Button Content="LV.1" Tag="level:1" Style="{StaticResource Ghost}" Click="OnCategory" Padding="12,6" Margin="0,0,6,4" />
+                    <Button Content="LV.2" Tag="level:2" Style="{StaticResource Ghost}" Click="OnCategory" Padding="12,6" Margin="0,0,6,4" />
+                    <Button Content="LV.3" Tag="level:3" Style="{StaticResource Ghost}" Click="OnCategory" Padding="12,6" Margin="0,0,6,4" />
+                    <Button Content="LV.4" Tag="level:4" Style="{StaticResource Ghost}" Click="OnCategory" Padding="12,6" Margin="0,0,6,4" />
                 </WrapPanel>
                 <Grid Grid.Column="2" Width="250" Margin="10,0,0,0" VerticalAlignment="Center">
                     <TextBox x:Name="Search" MinHeight="34" Padding="34,4,34,4"
