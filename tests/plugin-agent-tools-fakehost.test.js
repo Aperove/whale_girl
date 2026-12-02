@@ -18,15 +18,31 @@ const agent = 'agent.tool@1';
 const manual = 'tool.run@1';
 const manualProvides = { [manual]: { mode: 'tool', scope: 'manual' } };
 const units = example.agentTools.units;
+const nodeAgent = (id, extra = {}) => ({
+  ...example,
+  id,
+  level: 4,
+  runtime: 'node-full',
+  entry: 'plugin.js',
+  settingsSchema: {
+    type: 'object',
+    properties: {
+      allowAgentQueries: { type: 'boolean' },
+      apiKey: { type: 'string', maxLength: 256 },
+    },
+    additionalProperties: false,
+  },
+  ...extra,
+});
 const hash = data => createHash('sha256').update(data).digest('hex');
 const raw = data => Buffer.from(JSON.stringify(data));
 const textWasm = text => wasm([...writeText(text), ...constant(0)]);
 const spin = () => wasm([0x03, 0x40, 0x0c, 0x00, 0x0b, ...constant(0)]); // loop { br 0 }
 
-function setup(t, ids = [example.id]) {
+function setup(t, ids = [example.id], fakeOptions = {}) {
   const tmp = fs.realpathSync(os.tmpdir());
   const dataDir = fs.mkdtempSync(path.join(tmp, 'whale-agent-plugins-'));
-  const fake = createFakeHost();
+  const fake = createFakeHost(fakeOptions);
   let enabled = true;
   const runtime = new UnifiedPluginRuntime({ dataDir, enabled: () => enabled, hostCall: fake.host.call });
   const bot = { config: { agentTools: { enabled: true, plugins: ids } }, pluginRuntime: runtime };
@@ -35,7 +51,7 @@ function setup(t, ids = [example.id]) {
     assert.equal(path.dirname(fs.realpathSync(dataDir)), tmp);
     assert.match(path.basename(dataDir), /^whale-agent-plugins-/);
     fs.rmSync(dataDir, { recursive: true, force: true });
-    assert.deepEqual(fake.calls, []);
+    if (!fakeOptions.authorized?.length) assert.deepEqual(fake.calls, []);
   });
   const install = ({ manifest = example, source = buildPlugin(), grant = {}, manifestBytes = raw(manifest) } = {}) => {
     const root = path.join(dataDir, 'plugins', manifest.id);
@@ -55,7 +71,7 @@ function setup(t, ids = [example.id]) {
     }));
     return { root, pluginData, reviseGrant };
   };
-  return { runtime, bot, install, disable: () => { enabled = false; } };
+  return { runtime, bot, install, fake, disable: () => { enabled = false; } };
 }
 
 test('author example runs through the real restricted worker with only validated args', async t => {
@@ -83,9 +99,13 @@ test('no implicit opt-in from legacy/manual tools or node-full; manual dispatche
   const { runtime, bot, install } = setup(t, [example.id, 'manual-only', 'node', 'node-claim']);
   install();
   install({ manifest: { ...example, id: 'manual-only', provides: manualProvides, agentTools: undefined }, source: textWasm('manual text') });
-  const node = { ...example, id: 'node', level: 4, runtime: 'node-full', entry: 'plugin.js' };
+  const node = nodeAgent('node', { provides: manualProvides, agentTools: undefined });
   install({ manifest: { ...node, provides: manualProvides, agentTools: undefined }, source: 'throw Error("must not run")' });
-  install({ manifest: { ...node, id: 'node-claim' }, source: 'throw Error("must not run")' });
+  install({
+    manifest: nodeAgent('node-claim', { provides: manualProvides, agentTools: undefined }),
+    source: 'throw Error("must not run")',
+    grant: { settings: { allowAgentQueries: false } },
+  });
   assert.deepEqual(listAgentPluginTools(bot).map(tool => tool.name), ['plugin_unit-facts_units']);
   assert.ok(runtime.read('node-claim'), 'Node tool is valid but not opted in');
   const dispatcher = new UnifiedCapabilityDispatcher({ plugins: runtime });
@@ -229,7 +249,7 @@ test('a completed result is discarded if consent changes after worker dispatch',
 
 test('Node agent receives only args and its settings, with explicit per-plugin and network consent', async t => {
   const { runtime, bot, install } = setup(t, []);
-  const manifest = { ...example, id: 'network-facts', level: 4, runtime: 'node-full', entry: 'plugin.js' };
+  const manifest = nodeAgent('network-facts');
   const source = `exports.providers = {'agent.tool@1': (input, ctx) => {
     if (Object.keys(input).sort().join(',') !== 'args,tool') throw Error('unexpected input');
     if (ctx.settings.apiKey !== 'synthetic-secret') throw Error('settings missing');
@@ -257,9 +277,58 @@ test('Node agent receives only args and its settings, with explicit per-plugin a
     { agentConsent: () => true }), { code: 'agent_plugin_not_consented' });
 });
 
+test('Node agent may use independently approved host calls and data access stays out of tool input', async t => {
+  const { runtime, bot, install, fake } = setup(t, [], { authorized: ['status.read@1'] });
+  const manifest = {
+    ...example,
+    id: 'network-with-host-call',
+    level: 4,
+    runtime: 'node-full',
+    entry: 'plugin.js',
+    provides: {
+      [agent]: { mode: 'tool', scope: 'agent' },
+      'chat.prompt@1': { mode: 'enhance', scope: 'all' },
+    },
+    calls: ['status.read@1'],
+    dataAccess: ['model.prompt'],
+    settingsSchema: {
+      type: 'object',
+      properties: {
+        allowAgentQueries: { type: 'boolean' },
+        apiKey: { type: 'string', maxLength: 256 },
+      },
+      additionalProperties: false,
+    },
+  };
+  const source = `exports.providers = {
+    'agent.tool@1': async (input, ctx) => {
+      if (Object.keys(input).sort().join(',') !== 'args,tool') throw Error('agent received chat data');
+      const status = await ctx.host.call('status.read@1', {});
+      return { text: status.status };
+    },
+    'chat.prompt@1': input => ({ system: input.system })
+  };`;
+  assert.deepEqual(validateManifest(raw(manifest), { appVersion: '4.3.0' }), manifest);
+  install({
+    manifest,
+    source,
+    grant: {
+      approvedCalls: ['status.read@1'],
+      approvedDataAccess: ['model.prompt'],
+      settings: { allowAgentQueries: true },
+    },
+  });
+  bot.config.agentTools.webSearch = true;
+  const [tool] = listAgentPluginTools(bot);
+  assert.ok(tool);
+  assert.equal(await tool.execute({ metric: true }), 'queued');
+  assert.deepEqual(fake.accepted().map(call => call.name), ['status.read@1']);
+  assert.equal(runtime.states.size, 0);
+});
+
 for (const change of ['network', 'settings', 'grant']) test('Node in-flight result is discarded after ' + change + ' revocation', async t => {
   const { runtime, bot, install } = setup(t, []);
-  const manifest = { ...example, id: 'slow-network', level: 4, runtime: 'node-full', entry: 'plugin.js' };
+  const manifest = nodeAgent('slow-network');
   const { reviseGrant } = install({ manifest,
     source: "exports.providers = {'agent.tool@1': async () => { await new Promise(r => setTimeout(r, 500)); return {text:'late result'}; }};",
     grant: { settings: { allowAgentQueries: true } } });
@@ -276,7 +345,7 @@ for (const change of ['network', 'settings', 'grant']) test('Node in-flight resu
 
 test('Node query budget accommodates the eight-second API timeout without changing Wasm limits', async t => {
   const { runtime, bot, install } = setup(t, []);
-  const manifest = { ...example, id: 'network-budget', level: 4, runtime: 'node-full', entry: 'plugin.js' };
+  const manifest = nodeAgent('network-budget');
   install({ manifest, source: "exports.providers = {'agent.tool@1': async () => { await new Promise(r => setTimeout(r, 3100)); return {text:'within Node budget'}; }};",
     grant: { settings: { allowAgentQueries: true } } });
   bot.config.agentTools.webSearch = true;

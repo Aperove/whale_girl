@@ -1011,7 +1011,7 @@ namespace WhaleLauncher
                 ? package.Info.Provides.Keys.ToArray()
                 : GrantSelection(approvedProviders, package.Info.Provides.Keys, "provider");
             var selectedCalls = approvedCalls == null
-                ? enabledCalls.Where(call => call != "message.sendCover@1").ToArray()
+                ? enabledCalls.Where(call => call != "message.sendCover@1" && call != "message.sendImage@1").ToArray()
                 : GrantSelection(approvedCalls, enabledCalls, "call");
             var selectedData = approvedDataAccess == null
                 ? package.Info.DataAccess ?? Array.Empty<string>()

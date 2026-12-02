@@ -79,6 +79,7 @@
         "message.submit@1",
         "message.send@1",
         "message.sendCover@1",
+        "message.sendImage@1",
         "settings.read@1",
         "features.read@1",
         "features.control@1",
@@ -208,6 +209,16 @@
     "levels": [2, 4],
     "nodeConsentSetting": "allowAgentQueries",
     "nodeMaxTimeoutMs": 10000,
+    "levelPolicies": {
+      "2": {
+        "calls": false,
+        "dataAccess": false
+      },
+      "4": {
+        "calls": true,
+        "dataAccess": true
+      }
+    },
     "keyPattern": "^[a-z][a-z0-9_]{0,23}$",
     "maxPerPlugin": 4,
     "maxListed": 16,
@@ -763,6 +774,13 @@
     },
     "message.sendCover@1": {
       "inputSchema": "message.sendCover.input@1",
+      "outputSchema": "message.submit.output@1",
+      "sideEffect": "external-message",
+      "requiresConsent": true,
+      "enabled": true
+    },
+    "message.sendImage@1": {
+      "inputSchema": "message.sendImage.input@1",
       "outputSchema": "message.submit.output@1",
       "sideEffect": "external-message",
       "requiresConsent": true,
@@ -1789,6 +1807,37 @@
       "required": [
         "chatId",
         "coverId"
+      ],
+      "additionalProperties": false
+    },
+    "message.sendImage.input@1": {
+      "type": "object",
+      "properties": {
+        "chatId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "url": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "chatType": {
+          "type": "string",
+          "enum": [
+            "private",
+            "group"
+          ]
+        }
+      },
+      "required": [
+        "chatId",
+        "url"
       ],
       "additionalProperties": false
     },

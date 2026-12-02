@@ -9,6 +9,9 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const { UnifiedCapabilityDispatcher } = require('../src/services/unifiedCapabilityDispatcher');
 const { createFeatureCapabilities } = require('../src/services/features');
 
@@ -85,5 +88,63 @@ test('异常长的队列项 id 会被截断到输出 schema 的 80 字符上限'
   assert.equal(out.id.length, 80);
   assert.equal(out.status, 'queued');
   assert.equal(out.confirmed, false);
+});
+
+test('message.sendImage@1 只下载受控梗 Wiki 图片并排入表情队列', async t => {
+  const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'whale-send-image-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const queued = [];
+  const runtime = {
+    config: { root, sticker: { dir: 'data/stickers' } },
+    fetchImpl: async url => {
+      assert.equal(url, 'https://api.gengwiki.com/v1/stickers/123e4567-e89b-42d3-a456-426614174000/image');
+      return new Response(Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZQmcAAAAASUVORK5CYII=',
+        'base64',
+      ), { headers: { 'content-type': 'image/png' } });
+    },
+    stickerService: {
+      enqueueImage(file, chat, attribution) {
+        queued.push({ file, chat, attribution });
+        return { id: 'sticker-1' };
+      },
+    },
+  };
+  const dispatcher = new UnifiedCapabilityDispatcher({ plugins: { isApproved: () => true } });
+  for (const [name, handler] of Object.entries(createFeatureCapabilities(runtime))) dispatcher.defineHost(name, handler);
+  const out = await dispatcher.invokeHost('message.sendImage@1', {
+    chatId: 'wxid_a',
+    name: '测试会话',
+    url: 'https://api.gengwiki.com/v1/stickers/123e4567-e89b-42d3-a456-426614174000/image',
+  }, { plugin: { id: 'img', packageHash: 'h', epoch: 'e', authRevision: 'a', calls: ['message.sendImage@1'] } });
+  assert.deepEqual(out, { id: 'sticker-1', status: 'queued', confirmed: false });
+  assert.equal(queued.length, 1);
+  assert.equal(queued[0].chat, '测试会话');
+  assert.match(queued[0].file, /data[\\/]stickers[\\/]梗Wiki[\\/][0-9a-f]{64}\.png$/);
+  assert.equal(fs.existsSync(queued[0].file), true);
+});
+
+test('message.sendImage@1 拒绝非梗 Wiki URL、重定向和非图片', async t => {
+  const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'whale-send-image-bad-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const runtime = {
+    config: { root, sticker: { dir: 'data/stickers' } },
+    fetchImpl: async () => new Response('not image', { status: 200, headers: { 'content-type': 'text/plain' } }),
+    stickerService: { enqueueImage() { throw new Error('must not queue'); } },
+  };
+  const dispatcher = new UnifiedCapabilityDispatcher({ plugins: { isApproved: () => true } });
+  for (const [name, handler] of Object.entries(createFeatureCapabilities(runtime))) dispatcher.defineHost(name, handler);
+  const plugin = { id: 'img', packageHash: 'h', epoch: 'e', authRevision: 'a', calls: ['message.sendImage@1'] };
+  await assert.rejects(dispatcher.invokeHost('message.sendImage@1', {
+    chatId: 'c', url: 'http://api.gengwiki.com/v1/stickers/123e4567-e89b-42d3-a456-426614174000/image',
+  }, { plugin }), { code: 'invalid_image_url' });
+  runtime.fetchImpl = async () => new Response('', { status: 302, headers: { location: 'https://example.com/' } });
+  await assert.rejects(dispatcher.invokeHost('message.sendImage@1', {
+    chatId: 'c', url: 'https://api.gengwiki.com/v1/stickers/123e4567-e89b-42d3-a456-426614174000/image',
+  }, { plugin }), { code: 'image_redirect_blocked' });
+  runtime.fetchImpl = async () => new Response('plain', { status: 200, headers: { 'content-type': 'text/plain' } });
+  await assert.rejects(dispatcher.invokeHost('message.sendImage@1', {
+    chatId: 'c', url: 'https://api.gengwiki.com/v1/stickers/123e4567-e89b-42d3-a456-426614174000/image',
+  }, { plugin }), { code: 'invalid_image' });
 });
 

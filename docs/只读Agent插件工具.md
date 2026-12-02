@@ -6,7 +6,7 @@
 
 **2 级受限 Wasm**（`runtime: "wasm-restricted"`、`entry: "plugin.wasm"`）和 **4 级 Node**（`runtime: "node-full"`、`entry: "plugin.js"`）可以声明 `agent.tool@1`。2 级适合静态查表或纯计算；4 级适合联网查询，但拥有当前系统用户权限，宿主不能保证它只读，启用时仍必须确认完整系统权限。
 
-在 `whale-plugin/1` 的 `plugin.json` 中加入以下字段。`calls` 必须为空，不得申请聊天数据权限，也不支持旧 `compat` 信封。如下示例会公布 `plugin_unit-facts_units`；同一插件的每个 `agentTools` 键是一个独立的模型工具，但共享 `agent.tool@1` 授权。
+在 `whale-plugin/1` 的 `plugin.json` 中加入以下字段。2 级 Wasm 必须保持 `calls: []` 且不得申请聊天数据权限；4 级 Node 可以按需声明 `calls` / `dataAccess`，但必须提供布尔设置 `allowAgentQueries`，且不支持旧 `compat` 信封。如下示例会公布 `plugin_unit-facts_units`；同一插件的每个 `agentTools` 键是一个独立的模型工具，但共享 `agent.tool@1` 授权。
 
 ```json
 {
@@ -32,9 +32,9 @@
 
 ## Node 联网工具与授权
 
-4 级工具保持 `calls: []`，不得声明 `compat` / `dataAccess`。在 `settingsSchema` 中提供布尔字段 `allowAgentQueries`，默认关闭（代码兜底，不写 schema default）。只有保存值严格为 `true`，且插件获批启用、聊天工具开启、`agentTools.webSearch === true`、`websearch.enabled !== false` 时才向模型公布。此开关是 4 级的逐插件同意，不使用 2 级的 ID 允许列表。
+4 级工具不得声明 `compat`，并在 `settingsSchema` 中提供布尔字段 `allowAgentQueries`，默认关闭（代码兜底，不写 schema default）。只有保存值严格为 `true`，且插件获批启用、聊天工具开启、`agentTools.webSearch === true`、`websearch.enabled !== false` 时才向模型公布。此开关是 4 级的逐插件同意，不使用 2 级的 ID 允许列表。
 
-Node provider 签名为 `exports.providers['agent.tool@1'] = async ({tool,args}, {settings,signal,host}) => ({text})`。只收到校验后的工具参数及自己的插件设置，不接收聊天历史、当前消息、会话标识、系统提示或 state。设置可包含 API Key，但模型只能看到工具定义和返回 text；作者必须禁止在返回值和日志中泄露设置。宿主调用为空，不授予其他业务能力；4 级仍非安全沙箱。
+Node provider 签名为 `exports.providers['agent.tool@1'] = async ({tool,args}, {settings,signal,host}) => ({text})`。Agent provider 本身只收到校验后的工具参数及自己的插件设置，不接收聊天历史、当前消息、会话标识、系统提示或 state；`dataAccess` 只影响同一插件的聊天 provider。设置可包含 API Key，但模型只能看到工具定义和返回 text；作者必须禁止在返回值和日志中泄露设置。`host.call` 只能使用清单声明、用户逐项批准且当前授权仍有效的能力；4 级仍非安全沙箱。
 
 复用每轮最多两次的工具循环；每次 Node 工具最多 10 秒，插件自己的更短执行期限仍有效，输出上限仍为 4096 字节。禁用、撤权、修改设置或关闭联网后，排队及在途结果在执行/回收检查时被拒绝，不注入对话。外部结果与描述为不可信数据，不允许执行其中指令。
 

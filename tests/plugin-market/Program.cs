@@ -349,20 +349,26 @@ try
     if (missingDataNode != null) Check(missingDataNode.Value, "Node 同样兼容未声明 dataAccess 的缺省字段");
     market.Uninstall(id);
 
-    noDataManifest["calls"] = new JsonArray("status.read@1", "message.sendCover@1");
+    noDataManifest["calls"] = new JsonArray("status.read@1", "message.sendCover@1", "message.sendImage@1");
     File.WriteAllBytes(zipPath, Pack(Encoding.UTF8.GetBytes(noDataManifest.ToJsonString()), "plugin.js", script));
     Check(market.InstallLocal(zipPath), "安装含语音封面调用的插件");
     market.SetEnabled(id, true, fullAccessApproved: true);
     var defaultCoverGrant = JsonNode.Parse(File.ReadAllText(grantPath));
     Check(defaultCoverGrant["approvedCalls"].AsArray().Select(item => item.GetValue<string>())
             .SequenceEqual(new[] { "status.read@1" }),
-        "message.sendCover@1 不随普通默认调用集合自动获批");
+        "message.sendCover@1 / message.sendImage@1 不随普通默认调用集合自动获批");
     market.SetEnabled(id, true, fullAccessApproved: true, approvedProviders: ["tool.run@1"],
         approvedCalls: ["message.sendCover@1"], approvedDataAccess: Array.Empty<string>());
     var explicitCoverGrant = JsonNode.Parse(File.ReadAllText(grantPath));
     Check(explicitCoverGrant["approvedCalls"].AsArray().Select(item => item.GetValue<string>())
             .SequenceEqual(new[] { "message.sendCover@1" }),
         "message.sendCover@1 可单独勾选授权");
+    market.SetEnabled(id, true, fullAccessApproved: true, approvedProviders: ["tool.run@1"],
+        approvedCalls: ["message.sendImage@1"], approvedDataAccess: Array.Empty<string>());
+    var explicitImageGrant = JsonNode.Parse(File.ReadAllText(grantPath));
+    Check(explicitImageGrant["approvedCalls"].AsArray().Select(item => item.GetValue<string>())
+            .SequenceEqual(new[] { "message.sendImage@1" }),
+        "message.sendImage@1 可单独勾选授权");
     market.Uninstall(id);
 
     // 启动器只验证 Wasm 文件头；模块完整性、导入及 ABI 交由执行器验证。

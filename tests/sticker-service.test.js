@@ -72,6 +72,20 @@ test('旧通用仅归入开心，炸毛和傲娇不借图', (t) => {
   assert.equal(stickers.imagesFor(dir, 'cute').length, 0);
 });
 
+test('远程图片缓存可进入现有表情队列并受同一领取校验', (t) => {
+  const { root, cfg } = fixture(t);
+  const dir = path.join(stickers.stickerDir(cfg, root), '梗Wiki');
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, 'remote.gif');
+  fs.writeFileSync(file, GIF);
+  const service = new StickerService(cfg);
+  const job = service.enqueueImage(file, '文件传输助手');
+  assert.equal(job.path, file);
+  assert.equal(job.emotion, 'x:梗Wiki');
+  assert.equal(service.claim(job.id).status, 'sending');
+  assert.equal(service.ack(job.id, 'confirmed').status, 'confirmed');
+});
+
 test('关闭开关取消已取出和未领取任务，重新开启不重放，重启不读旧队列', (t) => {
   const { root, cfg } = fixture(t);
   upload(cfg, root);

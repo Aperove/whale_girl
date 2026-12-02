@@ -480,6 +480,7 @@ namespace WhaleLauncher.Views
             "plugins.status@1" => "plugins.status@1（读取已安装插件摘要）",
             "message.send@1" => "message.send@1（向微信排队发送消息；排队不等于已送达）",
             "message.sendCover@1" => "message.sendCover@1（向微信排队发送语音封面；独立授权，排队不等于已送达）",
+            "message.sendImage@1" => "message.sendImage@1（向微信排队发送图片；独立授权，排队不等于已送达）",
             _ => call + "（未识别的宿主能力；按外部副作用处理，默认不授权）",
         };
 

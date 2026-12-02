@@ -378,8 +378,10 @@ class UnifiedPluginRuntime {
     if (agent) {
       // Approval alone is not consent to send model-chosen arguments to this plugin.
       if (typeof agentConsent !== 'function' || agentConsent(approved.id) !== true) throw error('agent_plugin_not_consented');
-      if (!agentPolicy.levels.includes(approved.level) || approved.compat !== undefined || approved.calls.length !== 0
-        || approved.dataAccess.length !== 0 || !approved.agentTools) throw error('invalid_agent_plugin');
+      const levelPolicy = agentPolicy.levelPolicies?.[String(approved.level)] || {};
+      if (!agentPolicy.levels.includes(approved.level) || approved.compat !== undefined || !approved.agentTools
+        || levelPolicy.calls !== true && approved.calls.length !== 0
+        || levelPolicy.dataAccess !== true && approved.dataAccess.length !== 0) throw error('invalid_agent_plugin');
       if (approved.level === 4 && approved.settings[agentPolicy.nodeConsentSetting] !== true) throw error('agent_plugin_not_consented');
       validate(agentContract.inputSchema, input, 'invalid_agent_tool_input');
       if (!Object.hasOwn(approved.agentTools, input.tool)) throw error('agent_plugin_tool_not_declared');

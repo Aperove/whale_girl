@@ -111,11 +111,17 @@ function validateAgentToolManifest(manifest) {
   const bad = () => fail('manifest_agent_tools_invalid');
   const tools = manifest.agentTools;
   const provider = manifest.provides?.[agentPolicy.capability];
+  const levelPolicy = agentPolicy.levelPolicies?.[String(manifest.level)] || {};
   if (!declared || !own(manifest, 'agentTools') || !isObject(tools)
     || !agentPolicy.levels.includes(manifest.level) || manifest.runtime !== registry.levels[manifest.level]?.runtime
-    || manifest.compat !== undefined || manifest.dataAccess !== undefined
-    || !Array.isArray(manifest.calls) || manifest.calls.length !== 0
+    || manifest.compat !== undefined
+    || levelPolicy.calls !== true && Array.isArray(manifest.calls) && manifest.calls.length !== 0
+    || levelPolicy.dataAccess !== true && manifest.dataAccess !== undefined
     || provider?.mode !== 'tool' || provider.scope !== 'agent') throw bad();
+  if (manifest.level === 4) {
+    const properties = manifest.settingsSchema?.properties;
+    if (!isObject(properties) || properties[agentPolicy.nodeConsentSetting]?.type !== 'boolean') throw bad();
+  }
   const rows = Object.entries(tools);
   if (!rows.length || rows.length > agentPolicy.maxPerPlugin) throw bad();
   for (const [key, tool] of rows) {

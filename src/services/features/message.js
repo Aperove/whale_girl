@@ -20,7 +20,10 @@
 const { error, text } = require('./helpers');
 const { capturePluginAuthorization } = require('../pluginTaskAuthorization');
 const { resolveCoverArtifact } = require('../coverArtifact');
+const stickers = require('../../adapters/stickers');
+const remoteImage = require('../remoteImage');
 const crypto = require('node:crypto');
+const path = require('node:path');
 
 const MAX_TEXT = 16000;
 
@@ -79,6 +82,29 @@ function create(runtime) {
         coverSize: artifact.coverSize,
         idempotencyKey,
       });
+      return { id: String(item.id ?? '').slice(0, 80), status: 'queued', confirmed: false };
+    },
+
+    'message.sendImage@1': async (input, plugin) => {
+      if (!plugin) throw error('plugin_required');
+      if (!input || typeof input !== 'object' || Array.isArray(input)) throw error('invalid_host_capability_input');
+      const chatId = text(input.chatId, 120).trim();
+      if (!chatId) throw error('invalid_host_capability_input');
+      let image;
+      try {
+        image = await remoteImage.fetchImage(input.url, { fetchImpl: runtime.fetchImpl || globalThis.fetch });
+      } catch (failure) {
+        if (failure?.code) throw failure;
+        throw error('image_download_failed');
+      }
+      const root = stickers.stickerDir(runtime.config, runtime.config.root);
+      stickers.safeDirectory(path.join(root, '梗Wiki'));
+      const file = remoteImage.saveImage(root, image);
+      const authorization = {
+        ...capturePluginAuthorization(plugin),
+        pluginCall: 'message.sendImage@1',
+      };
+      const item = runtime.stickerService.enqueueImage(file, text(input.name, 80) || chatId, authorization);
       return { id: String(item.id ?? '').slice(0, 80), status: 'queued', confirmed: false };
     },
   };

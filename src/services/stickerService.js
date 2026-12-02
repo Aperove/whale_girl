@@ -307,6 +307,18 @@ class StickerService {
     const file = stickers.choose(stickers.imagesFor(stickers.stickerDir(this.config, this.config.root), emotion), this.rng);
     return this.add({ emotion, path: file }, chat, '', '', 'queued', attribution);
   }
+  enqueueImage(file, chat, attribution = null) {
+    this.requireEnabled();
+    chat = String(chat || '').trim();
+    if (!chat || chat.length > 160 || /[\r\n\x00-\x1f]/.test(chat)) throw fail('请输入明确的目标会话名称');
+    const root = stickers.stickerDir(this.config, this.config.root);
+    if (!stickers.regularFile(file, root)) throw fail('图片文件已删除或不安全');
+    const owner = attribution && attribution.pluginId ? attribution.pluginId : '';
+    const existing = [...this.jobs.values()].find(j => ACTIVE.has(j.status) && (j.pluginId || '') === owner
+      && (j.chat === chat || j.chatUsername === chat));
+    if (existing) return { ...existing, deduplicated: true };
+    return this.add({ emotion: stickers.extraKey('梗Wiki'), path: file }, chat, '', '', 'queued', attribution);
+  }
   pending() {
     this.requireEnabled();
     return [...this.jobs.values()].filter((j) => j.status === 'queued').map((j) => ({ ...j }));

@@ -132,7 +132,7 @@ test('Node search then detail use the existing two-call loop and never disclose 
     provides: { 'agent.tool@1': { mode: 'tool', scope: 'agent' } }, calls: [], agentTools: {
       search_memes: { description: '用简短关键词搜索示例词条', parameters: { type: 'object', additionalProperties: false, required: ['q'], properties: { q: { type: 'string', maxLength: 80 } } } },
       get_meme: { description: '读取示例词条详情', parameters: { type: 'object', additionalProperties: false, required: ['slug'], properties: { slug: { type: 'string', maxLength: 160 } } } },
-    } };
+    }, settingsSchema: { type: 'object', properties: { allowAgentQueries: { type: 'boolean' }, apiKey: { type: 'string', maxLength: 256 } }, additionalProperties: false } };
   const dir = path.join(bot.config.paths.dataDir, 'plugins', manifest.id);
   fs.mkdirSync(path.join(dir, 'data'), { recursive: true });
   const bytes = Buffer.from(JSON.stringify(manifest));
