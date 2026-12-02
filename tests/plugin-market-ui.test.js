@@ -29,6 +29,28 @@ test('市场右侧可打开随启动器打包的规范', () => {
   assert.match(rules, /不是沙箱/);
 });
 
+test('内置文章和插件文档使用 Markdown 视图，搜索框文字左对齐', () => {
+  const app = read('launcher/App.xaml');
+  const xaml = read('launcher/Views/PluginMarketPage.xaml');
+  const page = read('launcher/Views/PluginMarketPage.xaml.cs');
+  const readme = read('launcher/PluginReadmeFlowView.cs');
+  assert.match(app, /SystemFonts\.MessageFontFamily/);
+  assert.match(app, /TextAlignment" Value="Left"/);
+  assert.match(app, /HorizontalContentAlignment" Value="Left"/);
+  assert.match(readme, /new RichTextBox\(_document\)/);
+  assert.match(readme, /IsReadOnly = true/);
+  assert.doesNotMatch(readme, /复制全文|Clipboard\.SetText/);
+  assert.match(xaml, /x:Name="Search" Style="\{x:Null\}"[^>]*TextAlignment="Left"[^>]*HorizontalContentAlignment="Left"/);
+  const showGuide = page.slice(page.indexOf('private async void ShowGuide'), page.indexOf('private TextBlock Small'));
+  assert.match(showGuide, /new PluginReadmeView\(\)/);
+  assert.match(showGuide, /view\.ShowAsync\(new PluginReadmeContent/);
+  assert.doesNotMatch(showGuide, /new TextBox/);
+  const documents = page.slice(page.indexOf('private void ShowPluginDocuments'), page.indexOf('private void ShowMessageSettings'));
+  assert.match(documents, /new PluginReadmeView\(\)/);
+  assert.match(documents, /await viewer\.ShowAsync\(new PluginReadmeContent/);
+  assert.doesNotMatch(documents, /var viewer = new TextBox/);
+});
+
 test('市场卡片保留摘要、评论、收藏和安装，详情把权限放进设置页', () => {
   const page = read('launcher/Views/PluginMarketPage.xaml.cs');
   assert.match(page, /AddCardActivity[\s\S]*?AddCardButton\(panel, "评论 "/);

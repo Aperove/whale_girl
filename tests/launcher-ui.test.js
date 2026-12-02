@@ -34,6 +34,10 @@ test('统一提示、确认、输入和文本弹层不创建独立窗口', () =>
   assert.match(dialog, /KeyboardNavigationMode\.Cycle/);
   assert.match(dialog, /Keyboard\.FocusedElement == input/);
   assert.match(dialog, /SetName\(close, "关闭弹窗"\)/);
+  assert.match(dialog, /Text = "运行输出"/);
+  assert.match(dialog, /Content = "复制内容"/);
+  assert.match(dialog, /CornerRadius = new CornerRadius\(10\)/);
+  assert.match(dialog, /new DropShadowEffect/);
   for (const file of ['Views/SettingsPage.xaml.cs', 'Views/StickerPage.xaml.cs',
     'Views/PersonaPage.xaml.cs', 'Views/PluginMarketPage.xaml.cs', 'Views/DiagPage.xaml.cs',
     'Views/BridgePage.xaml.cs', 'Views/ReminderPage.xaml.cs', 'ColorPickerWindow.cs']) {

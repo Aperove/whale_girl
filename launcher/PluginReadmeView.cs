@@ -247,6 +247,7 @@ namespace WhaleLauncher
     /// 生命周期按「打开一次 = 一代」处理：ShowAsync 开新代并取消上一代，Close 取消在途、
     /// 停 GIF 计时器、清空控件，重复调用安全。
     /// </summary>
+#if false
     internal sealed class PluginReadmeView : UserControl
     {
         private static readonly Regex ImagePattern = new Regex(@"!\[([^\]]*)\]\(([^)\s]+)\)", RegexOptions.Compiled);
@@ -254,9 +255,11 @@ namespace WhaleLauncher
 
         private readonly ScrollViewer _scroll;
         private readonly StackPanel _stack;
+        private readonly Button _copy;
         private readonly List<GifPlayer> _players = new List<GifPlayer>();
         private CancellationTokenSource _generation;
         private Action<string> _openLink;
+        private string _markdown = "";
         private bool _closed;
 
         public PluginReadmeView()
@@ -268,7 +271,21 @@ namespace WhaleLauncher
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
                 Content = _stack,
             };
-            Content = _scroll;
+            _copy = new Button
+            {
+                Content = "复制全文",
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Margin = new Thickness(2, 0, 6, 8),
+                Padding = new Thickness(10, 4, 10, 4),
+                ToolTip = "复制这份文档的 Markdown 原文",
+            };
+            if (TryFindResource("Ghost") is Style ghost) _copy.Style = ghost;
+            _copy.Click += (_, __) => CopyMarkdown();
+            var root = new DockPanel();
+            DockPanel.SetDock(_copy, Dock.Top);
+            root.Children.Add(_copy);
+            root.Children.Add(_scroll);
+            Content = root;
             IsVisibleChanged += (_, __) => SyncPlayers();
             Unloaded += (_, __) => StopPlayers();
         }
@@ -291,6 +308,8 @@ namespace WhaleLauncher
                 BeginGeneration();
                 _openLink = content?.OpenLink;
                 var markdown = content?.Markdown ?? "";
+                _markdown = markdown;
+                _copy.Content = "复制全文";
                 var label = content?.SourceLabel ?? "";
                 if (!string.IsNullOrWhiteSpace(label))
                 {
@@ -358,6 +377,7 @@ namespace WhaleLauncher
         {
             if (_closed) return;
             _closed = true;
+            _markdown = "";
             try { _generation?.Cancel(); } catch { /* 已释放 */ }
             StopPlayers();
             try
@@ -377,6 +397,19 @@ namespace WhaleLauncher
             _generation = new CancellationTokenSource();
             StopPlayers();
             _stack.Children.Clear();
+        }
+
+        private void CopyMarkdown()
+        {
+            try
+            {
+                Clipboard.SetText(_markdown ?? "");
+                _copy.Content = "已复制";
+            }
+            catch
+            {
+                _copy.Content = "复制失败";
+            }
         }
 
         private void RenderBlock(PluginReadmeBlock block, PluginReadmeContent content)
@@ -909,6 +942,7 @@ namespace WhaleLauncher
             public DispatcherTimer Timer;
         }
     }
+#endif
 }
 
 

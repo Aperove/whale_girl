@@ -9,6 +9,7 @@
   <ItemGroup>
     <Compile Include="Program.cs" />
     <Compile Include="../../../launcher/PluginReadmeView.cs" />
+    <Compile Include="../../../launcher/PluginReadmeFlowView.cs" />
     <Content Include="fixtures\*.gif" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
