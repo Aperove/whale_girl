@@ -737,6 +737,7 @@ namespace WhaleLauncher.Views
                 var cached = JsonSerializer.Deserialize<PluginInfo[]>(File.ReadAllBytes(CatalogCachePath));
                 var valid = (cached ?? Array.Empty<PluginInfo>())
                     .Where(info => info != null && (info.IsPersona ? PluginMarket.Valid(info) : PluginMarket.ValidCatalog(info)))
+                    .Select(info => info.IsUnified ? info with { IsOfficial = OfficialPlugins.Cached(info) } : info)
                     .ToArray();
                 if (valid.Length > 0) _catalogCacheStampUtc = File.GetLastWriteTimeUtc(CatalogCachePath);
                 return valid;
