@@ -102,6 +102,7 @@ function isContextLengthError(err) {
 // 单会话上限（group.maxRepliesPerMinute，5–30）防的是「一个群里爆刷」，
 // 这个是防「同时开了几十个群，每个都没超但加起来停不下来」。固定 30，不给配。
 const GLOBAL_REPLY_CAP_PER_MINUTE = 30;
+const SERVICE_FAILURE_REPLY = '抱歉，系统暂时有点忙，请您稍后再问一次，或稍等人工客服回复。';
 const memoryBudget = require('../memory/budget');
 const buildPromptDecision = require('./decisionPrompt').createPromptStage({ persona, features, envInfo, memoryBudget, momentsIntent, separateReplyRe: SEPARATE_REPLY_RE, describeError });
 const usage = require('./usage').createUsage({ memoryBudget, budgetPricing });
@@ -1745,7 +1746,10 @@ class Bot {
    * 生成失败时给用户看的统一文案。流式与非流式必须取同一句，否则两个入口的
    * done.text 和 handle().reply 会不一致（测试会直接比较两者）。
    */
-  failureReply(err) {
+  failureReply(err, decision) {
+    // 知识库客服面对的是客户：「Key 失效 / Ollama 启动了吗」这类排障话术和人设撒娇都不能发出去。
+    // 真正原因照常由调用方用 describeError 记进日志，这里只给客户一句中性的稍候话术。
+    if (decision && decision.knowledge) return SERVICE_FAILURE_REPLY;
     const errText = String((err && err.message) || '');
     const blocked = err?.code === 'refusal' || (/敏感|不安全|安全|内容/.test(errText) && /400/.test(errText));
     return blocked
@@ -1755,7 +1759,7 @@ class Bot {
 
   /** 生成或回复插件失败后的公共结果：落一条 error 回复并占用本轮配额。 */
   finishFailure(decision, err) {
-    const reply = this.failureReply(err);
+    const reply = this.failureReply(err, decision);
     const bubbles = this.finalize(decision, reply, { error: true });
     return { action: 'reply', reply: decision.finalText || reply, bubbles, reason: 'llm_error', error: true };
   }

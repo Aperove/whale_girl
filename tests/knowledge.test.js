@@ -243,6 +243,16 @@ test('短追问带上一句再查', async (t) => {
   const followed = await svc.retrieve('那电池呢', { previous: 'XR-200 保修多久' });
   assert.equal(followed.usedPrevious, true);
   assert.equal(followed.hits[0].docName, '产品手册.md');
+  // 极短的残句（「多少钱」）本身就是在接上一句
+  assert.equal((await svc.retrieve('电池呢', { previous: 'XR-200 保修多久' })).usedPrevious, true);
+});
+
+test('换了话题的短问题不拼上一句：不能拿上一个话题的资料回答', async (t) => {
+  // 本地冒烟实测：问完发货再问「你们老板叫什么名字」，旧逻辑拼上上一句后查到发货条目，答成了发货时间
+  const { svc } = await readyService(t, { embedder: conceptEmbedder() });
+  const r = await svc.retrieve('你们老板叫什么名字', { previous: 'XR-200 保修多久' });
+  assert.equal(r.usedPrevious, false);
+  assert.equal(r.noHit, true);
 });
 
 test('向量服务挂了：本轮只用关键词，不抛错', async (t) => {
@@ -439,6 +449,18 @@ test('客服模式不掐客服话、同一问题再答一遍不被换成「你�
   const second = await bot.handle(privateMsg('退款到底几天到账'));
   assert.doesNotMatch(second.reply, /你说呢|尴尬/);
   assert.match(second.reply, /3-5 个工作日/);
+});
+
+test('客服模式下模型出错：不把排障话术或人设撒娇发给客户，换成中性稍候话术', async (t) => {
+  // 本地冒烟实测：模型服务断开时，客户收到了「连不上本地模型…Ollama 启动了吗」
+  const { LlmError } = require('../src/llm/client');
+  const { bot, ready } = makeBot(t, { llmReply: () => { throw new LlmError('连不上本地模型…Ollama 启动了吗', { code: 'network' }); } });
+  await ready();
+  const out = await bot.handle(privateMsg('退款几天到账'));
+  assert.equal(out.action, 'reply');
+  assert.equal(out.reason, 'llm_error');
+  assert.doesNotMatch(out.reply, /Ollama|模型|Key|深海|人家/);
+  assert.match(out.reply, /稍后|稍等/);
 });
 
 test('严格知识库客服不走联网搜索路由；关掉严格模式恢复', async (t) => {

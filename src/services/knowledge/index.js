@@ -43,6 +43,8 @@ const KEYWORD_STRONG = 0.6;
 const KEYWORD_ONLY_MIN = 0.34;
 // 计算覆盖率时去掉的客套话：不去掉的话「请问一下退货」会被「请问一下」稀释掉一半。
 const FILLER_RE = /请问|你好|您好|在吗|在不在|麻烦|问一下|想问|我想|一下|谢谢|客服|亲/g;
+// 追问的样子：以承接词开头（那 / 这 / 还 / 也 …）、指代上文（这个 / 那款 / 它）、或以「呢」收尾
+const FOLLOW_UP_RE = /^(?:那|这|还|也|另外|然后|如果|要是)|[这那][个款件种]|它|呢$/;
 
 const DEFAULTS = Object.freeze({
   topK: 4,
@@ -637,7 +639,7 @@ class KnowledgeService {
     let result = await this.search(text, { signal });
     let usedPrevious = false;
     const prev = String(previous || '').trim();
-    if (!result.hits.length && prev && Array.from(String(text || '')).length <= 16) {
+    if (!result.hits.length && prev && looksLikeFollowUp(text)) {
       const again = await this.search(prev + ' ' + text, { signal });
       if (again.hits.length) { result = again; usedPrevious = true; }
     }
@@ -733,6 +735,18 @@ function contextBlock(hits, s) {
     ? '只依据上面的资料回答业务问题；资料里没有写的信息不要补充、不要猜。'
     : '优先依据上面的资料回答；资料没有覆盖的部分可以谨慎补充常识，但不能编造价格、政策和承诺。');
   return lines.join('\n');
+}
+
+/**
+ * 这句话是不是在接上一句。只看「短」不够：换了话题的短问题（「你们老板叫什么名字」）
+ * 拼上上一句会查到旧话题的资料，答非所问（本地冒烟实测出过）。
+ * 所以要么带承接/指代的样子，要么短到不成句（「多少钱」「运费谁出」）。
+ */
+function looksLikeFollowUp(text) {
+  const s = String(text || '').replace(/\s+/g, '').replace(/[，。！？!?,.~～…]+$/, '');
+  const len = Array.from(s).length;
+  if (!len || len > 16) return false;
+  return len <= 5 || FOLLOW_UP_RE.test(s);
 }
 
 function noHitBlock(s) {
