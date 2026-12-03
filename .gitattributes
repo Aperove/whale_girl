@@ -9,6 +9,11 @@
 *.yml   text eol=lf
 *.txt   text eol=lf
 
+# 更新清单由 scripts/make-manifest.ps1 生成，PowerShell 写出的是 CRLF，库里存的也是 CRLF。
+# 按上面的 *.json 规则会和库里字节对不上，每台机器上都显示成「已修改」；
+# 已发布的启动器直接拉这个文件，保持原样字节，不做换行转换。必须写在 *.json 之后才能覆盖它。
+release-manifest.json -text
+
 # vendored 上游源码保持原始字节：MANIFEST.sha256 校验的是文件字节，
 # 不能让 git 按文本规则转换换行（否则换台机器 checkout 后哈希全对不上）
 vendor/wechatauto/** -text
