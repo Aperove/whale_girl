@@ -1232,6 +1232,19 @@ class Bot {
       };
     }
 
+    // 知识库客服：过了触发/限流闸才检索，不接话的消息不花向量调用。
+    // 「直接回答」（FAQ 问法足够像）和「未命中固定回复」不过模型，其余把资料交给提示词。
+    let knowledge = null;
+    if (hasText && this.knowledge && this.knowledge.appliesTo(msg)) {
+      knowledge = await this.retrieveKnowledge({ msg, key, clean, appended, signal: turn.signal });
+      if (knowledge && knowledge.direct) {
+        return { action: 'reply', key, msg, atMe, canned: knowledge.direct, verbatim: true, reason: 'knowledge_direct', knowledge };
+      }
+      if (knowledge && knowledge.noHit && knowledge.fallback) {
+        return { action: 'reply', key, msg, atMe, canned: knowledge.fallback, verbatim: true, reason: 'knowledge_fallback', knowledge };
+      }
+    }
+
     // 群里被叫到一次后，接下来继续聊就接着回；换话题/沉默超时就不接了
     const engagedMinutes = Math.max(1, Number(this.config.group.engagedMinutes) || 6);
     if (isGroup) {
@@ -1250,8 +1263,10 @@ class Bot {
     const linkTask = !nativeRead && linkUrls.length ? this.readLink(linkUrls[0], key) : Promise.resolve('');
     // 所有模型都先经过搜索 Agent。原生模型只使用 Agent 返回的本地时间/城市、
     // 天气或热榜证据；普通网页问题仍交给模型原生搜索。
-    const useAgent = !linkUrls.length && chatAgentTools.eligible(this);
-    const shouldSearch = !useAgent;
+    // 严格知识库客服不联网：网页结果会和商家资料打架，搜索路由每轮还要多花一次模型调用。
+    const kbStrict = Boolean(knowledge && knowledge.strict);
+    const useAgent = !kbStrict && !linkUrls.length && chatAgentTools.eligible(this);
+    const shouldSearch = !useAgent && !kbStrict;
     // 搜索结果在 if 之后还要用（webText / 状态 / 原因），所以声明必须在外面
     let searchResult = null;
     if (shouldSearch) {
@@ -1305,13 +1320,43 @@ class Bot {
     const modelInfo = this.modelContext();
     const trimScale = this.calibrationEngine().trimScale(modelInfo);
     const mem = this.loadMemoryContext({ key, msg, clean, displayName, isGroup, mentionedNames, nowMs, tokenScale: trimScale });
-    const decision = await buildPromptDecision(this, { msg, key, clean, atMe, isGroup, mentionedNames, voiceRequested, now, nowMs, session, profile, displayName, appended, triggerResult, linkText, isMaster, state, mem, relationsOn, modelInfo, trimScale });
+    const decision = await buildPromptDecision(this, { msg, key, clean, atMe, isGroup, mentionedNames, voiceRequested, now, nowMs, session, profile, displayName, appended, triggerResult, linkText, isMaster, state, mem, relationsOn, modelInfo, trimScale, knowledge });
     if (useAgent && decision.action === 'reply') agentDecisions.add(decision);
     return decision;
   }
 
   computeTrigger(args) {
     return trigger.computeTrigger(this, args);
+  }
+
+  /**
+   * 知识库检索。短追问（「那多少钱」）要带上同一个人 10 分钟内的上一句才查得准，
+   * 这里只负责找出那一句；查询与判定都在 KnowledgeService.retrieve。
+   * 检索失败只降级成「本轮不带资料」，取消照常往上抛。
+   */
+  async retrieveKnowledge({ msg, key, clean, appended, signal }) {
+    let previous = '';
+    try {
+      const nowMs = this.now().getTime();
+      const recent = this.store.messages(key, 10) || [];
+      for (let i = recent.length - 1; i >= 0; i -= 1) {
+        const m = recent[i];
+        if (appended && m.seq === appended.seq) continue;
+        if (m.role !== 'user' || !m.text) continue;
+        if (msg.senderId && m.uid && String(m.uid) !== String(msg.senderId)) continue;
+        if (nowMs - Number(m.ts || 0) > 600000) break;
+        if (String(m.text).trim() === String(clean.text || '').trim()) continue;
+        previous = String(m.text).slice(0, 200);
+        break;
+      }
+    } catch { /* 拿不到上一句就只用当前这句 */ }
+    try {
+      return await this.knowledge.retrieve(String(clean.text || ''), { previous, signal });
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      this.logger?.warn('[knowledge] 检索失败（本轮不带知识库资料） ' + describeError(err));
+      return null;
+    }
   }
 
   /** 管理魔咒必须由宿主先处理，不能让接管插件看到或改写口令。 */
@@ -1561,7 +1606,9 @@ class Bot {
     const platform = msg.platform === 'web' ? 'Web' : 'App';
     const title = msg.platform === 'web' && msg.chatType === 'private' && !this.store.ensureSession(decision.key).title;
     return {
-      webSearch: nativeSearch && !readUrl && !String(msg.webText || '').trim(), readUrl, safetyCheck: true, title,
+      // 严格知识库客服也关掉原生联网搜索（理由同 _decide 里的 kbStrict）
+      webSearch: nativeSearch && !readUrl && !String(msg.webText || '').trim() && !(decision.knowledge && decision.knowledge.strict),
+      readUrl, safetyCheck: true, title,
       latestReminder: `${day},${weekday},${place},${platform},中文`,
       onTitle: value => { if (title) metadata.generatedTitle = value; },
       onWebSearch: ({ serverToolCalls }) => {
@@ -1986,7 +2033,8 @@ class Bot {
         decision.heardList = heardList;
         decision.ownList = ownList;
         const repeatsSomeone = heardList.some((h) => isEcho(text, h));
-        const repeatsSelf = ownList.some((h) => isEcho(text, h));
+        // 客服场景客户常把同一个问题再问一遍，照资料再答一次是对的；逼它「换个说法」反而容易编。
+        const repeatsSelf = !decision.knowledge && ownList.some((h) => isEcho(text, h));
         if (repeatsSomeone || repeatsSelf) {
           const why = repeatsSelf ? '在重复你自己刚才说过的话' : '在复读别人的话';
           this.logger && this.logger.warn('回复' + why + '，重写一次：' + textMeta(text));

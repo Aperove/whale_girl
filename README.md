@@ -56,6 +56,7 @@ The optional mobile console is installed under `手机远程控制`. Follow its 
 | Memory | Remembers owner facts and compresses old group conversations |
 | Stickers | 27 built-in images plus custom categories; sending is off by default |
 | Moments | Reads the selected account's local cache; manual like, comment, and copy-draft |
+| Knowledge base | Customer-service mode: import FAQ sheets (Excel/CSV/JSON) or Markdown docs, hybrid vector + keyword retrieval, answers only from your material; off by default |
 | Diary | Writes at most one Markdown entry per day to `data/diary/YYYY/MM-DD.md` |
 | Voice | Transcribes incoming voice (DeepSeek ASR or Alibaba Cloud); optional voice replies through BreezeBlue, MiniMax, or SiliconFlow |
 | Search | Model-driven search agent: official `deepseek-flash` uses native search, DeepSeek Pro follows the DeepSeek search API, Qwen 3.7/3.8/4.0 use Qwen server-side search, and other models use saved DS/Qwen search backends or local Bing/360 |
@@ -100,6 +101,7 @@ Current documentation is listed below. Superseded 4.0 plans and audit snapshots 
 | [`docs/人设打包与分享.md`](docs/人设打包与分享.md) | Persona settings, prompts, and data-only sharing |
 | [`docs/接入微信.md`](docs/接入微信.md) | WeChat bridge, UIA elevation, multi-account notes |
 | [`docs/日记功能.md`](docs/日记功能.md) | Diary behavior and troubleshooting |
+| [`docs/知识库.md`](docs/知识库.md) | Knowledge base (vector RAG) for customer-service replies |
 | [`docs/朋友圈实现.md`](docs/朋友圈实现.md) | Moments cache, reading, and manual interaction |
 | [`docs/搜索模块.md`](docs/搜索模块.md) | Search sources and relevance rules |
 | [`docs/维护手册.md`](docs/维护手册.md) | Recovery, logs, backup, and factory reset |

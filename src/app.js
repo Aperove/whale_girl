@@ -32,6 +32,7 @@ const { MomentsPublisher } = require('./services/momentsPublisher');
 const { ReminderService } = require('./services/reminderService');
 const { DiaryService } = require('./services/diary');
 const { DigestService } = require('./services/digest');
+const { KnowledgeService } = require('./services/knowledge');
 const locationProbe = require('./services/location');
 const { PluginHost } = require('./services/pluginHost');
 const { PluginRelayManager } = require('./services/pluginRelayManager');
@@ -174,6 +175,15 @@ function createRuntime({ root = path.resolve(__dirname, '..'), env = process.env
   runtime.bot = new Bot({ config, store, llm: runtime.llm, logger: child('pipeline'), trace, version: VERSION });
   // 主人问起日记时，聊天模型通过 [[diary:日期]] 标记读取；不给它直接塞全文。
   runtime.bot.diary = runtime.diary;
+  // 知识库客服：文档与向量在 data/knowledge/。读坏了只是没有知识库，不影响聊天。
+  try {
+    runtime.knowledge = new KnowledgeService({ config, logger: child('knowledge') }).load();
+    runtime.bot.knowledge = runtime.knowledge;
+    // 开着知识库且还有没向量化的条目时，后台补一轮（没配向量服务就什么都不做）
+    runtime.knowledge.start();
+  } catch (err) {
+    logger.warn('知识库载入失败（不影响聊天）：' + describeError(err));
+  }
   // 本机所在地：后台探一次（Windows 定位服务优先，挂 VPN 也准），之后定期刷新。
   // 只放在内存里，给 <env> 块用；关掉 features.envContext 或 env.autoDetect=false 就完全不动。
   try {

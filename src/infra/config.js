@@ -223,6 +223,29 @@ const DEFAULT_CONFIG = {
   },
   // 别人发链接时，读一下标题/摘要/文章正文（视频只读得到文案）
   links: { enabled: true, timeoutMs: 6000, cacheMinutes: 60, allowPrivate: false },
+  // 知识库客服：文档放 data/knowledge/，回复前先检索，把命中的资料交给模型（RAG）。
+  // 默认关；开启后没配向量服务也能用（自动退回关键词检索），配了向量服务后按语义检索。
+  //   minScore   向量相似度闸，低于它不算命中（bge-m3 / embedding-3 一般 0.45~0.6）
+  //   directScore FAQ 问法相似度 ≥ 它时直接回答案原文、不调用聊天模型；0 = 关
+  //   noHitReply  没检索到时的固定回复；留空 = 交给模型按规则回应（推荐，能正常接寒暄）
+  //   strict      true = 资料里没有的业务信息一律不编，建议联系人工
+  //   scope       all / private / group：哪些会话用知识库
+  knowledge: {
+    enabled: false,
+    scope: 'all',
+    strict: true,
+    mode: 'hybrid',
+    topK: 4,
+    minScore: 0.5,
+    directScore: 0,
+    noHitReply: '',
+    maxContextChars: 2400,
+    chunkSize: 500,
+    chunkOverlap: 80,
+    // 向量服务：OpenAI 兼容 /embeddings。provider 选预设后 baseUrl/model 可留空用预设值。
+    // apiKey 留空时依次找 data/settings.json 里这家服务商的 Key、同服务商的聊天 Key。
+    embedding: { provider: 'siliconflow', baseUrl: '', model: '', apiKey: '', dimensions: 0, batchSize: 0, timeoutMs: 30000 },
+  },
   // 魔咒：主人在微信私聊输入口令后，临时解锁当前会话的管理命令。
   admin: { spell: '', minutes: 30 },
   // 表情包（实验性）：总闸在 features.stickers，这里只管「怎么挑、发多勤」。

@@ -21,6 +21,7 @@ const modules = [
   require('./digest'),
   require('./budget'),
   require('./memory'),
+  require('./knowledge'),
   require('./moments'),
   require('./plugins'),
 ];

@@ -1,8 +1,10 @@
 'use strict';
 
+const knowledgeRules = require('../services/knowledge').systemRules;
+
 function createPromptStage({ persona, features, envInfo, memoryBudget, momentsIntent, separateReplyRe, describeError }) {
   return async function buildPromptDecision(bot, input) {
-    const { msg, key, clean, atMe, isGroup, isMaster, mentionedNames, voiceRequested, now, nowMs, session, profile, displayName, appended, triggerResult, linkText, state, relationsOn, modelInfo, trimScale } = input;
+    const { msg, key, clean, atMe, isGroup, isMaster, mentionedNames, voiceRequested, now, nowMs, session, profile, displayName, appended, triggerResult, linkText, state, relationsOn, modelInfo, trimScale, knowledge = null } = input;
     // mem 必须可重新赋值：超硬上限时会原地换成「没有记忆块」的版本（见下面 catch）。
     // 从 input 解构成 const 会让那次赋值抛 TypeError，结果整条消息被当成超预算拒掉。
     let mem = input.mem;
@@ -78,6 +80,8 @@ function createPromptStage({ persona, features, envInfo, memoryBudget, momentsIn
       envBlock,
     });
     let system = promptParts.system;
+    // 知识库规则是静态文本，跟 system 走；本轮检索到的资料放最后一条 user 消息（见下面 memoryBlock）。
+    if (knowledge) system += '\n\n' + knowledgeRules(bot.config);
     // 日记是「按需读取」的存档，不是每轮都塞全文。只给主人私聊这段工具说明，
     // 模型据此知道可以输出 [[diary:日期]]，由 finalize 替换成文件内容。
     if (bot.diary && isMaster && !isGroup) {
@@ -104,7 +108,9 @@ function createPromptStage({ persona, features, envInfo, memoryBudget, momentsIn
     if (bot.moments && isMaster && !isGroup && momentsIntent(clean.text)) {
       try { momentsBlock = bot.moments.contextBlock(); } catch { momentsBlock = ''; }
     }
-    const memoryBlock = [mem.block, mem.relationsBlock, momentsBlock].filter(Boolean).join('\n\n');
+    // 知识库资料放在记忆块最后、紧挨本轮状态：离问题最近，模型最不容易忽略。
+    const knowledgeBlock = (knowledge && knowledge.block) || '';
+    const memoryBlock = [mem.block, mem.relationsBlock, momentsBlock, knowledgeBlock].filter(Boolean).join('\n\n');
     const turns = bot.buildTurns({ ...msg, ts: nowMs }, historyForTurns, memoryBlock, tail);
 
     // 预算：system 只测量，不裁剪；dialogueBudget 默认 5,500，给裁剪窗口用。
@@ -130,7 +136,8 @@ function createPromptStage({ persona, features, envInfo, memoryBudget, momentsIn
           const plainHistory = (curSeq && recent.length && recent[recent.length - 1].seq === curSeq)
             ? recent.slice(0, -1)
             : recent;
-          const plainTurns = bot.buildTurns({ ...msg, ts: nowMs }, plainHistory, '', tail);
+          // 丢的是记忆/关系块；知识库资料是本轮回答的依据，必须留着
+          const plainTurns = bot.buildTurns({ ...msg, ts: nowMs }, plainHistory, knowledgeBlock, tail);
           retried = memoryBudget.assertWithinHardLimit(buildBudgetFor(plainTurns, false));
           // decision.turns 引用的就是这个数组：原地换成「没有记忆块」的版本
           turns.length = 0;
@@ -180,9 +187,9 @@ function createPromptStage({ persona, features, envInfo, memoryBudget, momentsIn
         notes,
         rng: bot.rng,
       });
-      return { action: 'reply', key, msg, atMe, system, tail, turns, mock: true, text, reason: triggerResult.reason, turnState, budget: promptBudget };
+      return { action: 'reply', key, msg, atMe, system, tail, turns, mock: true, text, reason: triggerResult.reason, turnState, budget: promptBudget, ...(knowledge ? { knowledge } : {}) };
     }
-    return { action: 'reply', key, msg, atMe, system, tail, turns, mock: false, reason: triggerResult.reason, turnState, budget: promptBudget };
+    return { action: 'reply', key, msg, atMe, system, tail, turns, mock: false, reason: triggerResult.reason, turnState, budget: promptBudget, ...(knowledge ? { knowledge } : {}) };
   };
 }
 

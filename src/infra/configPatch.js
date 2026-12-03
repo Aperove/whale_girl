@@ -36,6 +36,7 @@ const SECRET_PATHS = new Set([
   'websearch.deepseek.apiKey',
   'websearch.qwen.apiKey',
   'websearch.zhihu.accessSecret',
+  'knowledge.embedding.apiKey',
   'gateway.wechat.inboundToken',
   'admin.spell',
 ]);
@@ -269,6 +270,10 @@ function reloadRuntimeConfig(runtime) {
   // API 保存与文件监听走同一次调度，避免某条入口遗漏热重载副作用。
   runtime.moments?.startAutoRead?.();
   runtime.stickerService?.reconcile();
+  // 知识库刚打开 / 刚换了向量服务：补一轮向量化（没配好向量服务时什么都不做）。
+  if (runtime.offlineConfiguration !== true) {
+    try { runtime.knowledge?.start?.(); } catch { /* 向量化失败只影响检索质量，不阻断保存 */ }
+  }
   if (runtime.llm && typeof runtime.llm.reload === 'function') runtime.llm.reload();
   return result;
 }

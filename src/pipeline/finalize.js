@@ -47,18 +47,24 @@ function createFinalizer({ persona, LIMITS, isEcho, stripInternalTimestamps, str
     }
     // 正文里的 emoji 剥出来，单独发一条
     const emojiRe = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{1F1E6}-\u{1F1FF}\u{FE0F}]/gu;
-    const foundEmoji = (text.match(emojiRe) || []).join('');
+    // 知识库原文答案里的 ✅ / 📦 这类符号是排版的一部分，不拆出来
+    const foundEmoji = decision && decision.verbatim ? '' : (text.match(emojiRe) || []).join('');
     if (foundEmoji) text = text.replace(emojiRe, '').replace(/[ \t]+$/g, '').trim();
-    // 去掉波浪号、句号、感叹号，像真人打字一样干净
-    text = text.replace(/[~～]+/g, '').replace(/[。！!]+/g, '。').replace(/[ \t]{2,}/g, ' ').trim();
+    // 去掉波浪号、句号、感叹号，像真人打字一样干净（知识库原文答案是商家写好的，不动标点）
+    if (!(decision && decision.verbatim)) {
+      text = text.replace(/[~～]+/g, '').replace(/[。！!]+/g, '。').replace(/[ \t]{2,}/g, ' ').trim();
+    }
     // 脏话换成年轻人的说法。
     // 「草」只在整句被当成语气词时才软化：草 / 草，/ 草！ 都要换，
     // 但「草莓」「草地」「草案」这类正常词不能动（以前 ^草 一网打尽，草莓都变我去莓）。
     // 用前瞻保留后面的标点，替换后读起来才是「我去，明天见」而不是「我去明天见」。
     text = text.replace(/我操|我靠|草泥马|操你/g, '我去').replace(/卧槽|卧超|我超|我焯|我擦/g, '我去，').replace(/^草(?=[，,。！!？?…、\s]|$)/g, '我去');
-    // 弱模型爱说客服话，直接掐掉（免费模型尤其明显）
+    // 弱模型爱说客服话，直接掐掉（免费模型尤其明显）。
+    // 知识库客服本来就是客服：这一轮查过知识库（decision.knowledge）时不掐。
+    const serviceMode = Boolean(decision && decision.knowledge);
+    const keepWhole = Boolean(decision && decision.verbatim);
     const serviceTone = /(有什么(我)?能?可以?帮(你|您)的?吗?|需要我帮(你|您)|希望(这)?能帮到你|还有什么可以帮|作为一个(?:AI|语言模型)|随时告诉我)/;
-    if (serviceTone.test(text)) {
+    if (!serviceMode && serviceTone.test(text)) {
       const kept = text.split(/[，,。；;\n]/).map((s) => s.trim()).filter((s) => s && !serviceTone.test(s)).join('，').trim();
       if (kept.length >= 2) text = kept;
     }
@@ -76,7 +82,8 @@ function createFinalizer({ persona, LIMITS, isEcho, stripInternalTimestamps, str
     // 最后的兜底：还在复读就整句重来，不能把别人的话或自己上一句原样发回去
     const heardList = (decision && decision.heardList) || [String((decision && decision.msg && (decision.msg.cleanText || decision.msg.text)) || '')];
     const ownList = (decision && decision.ownList) || [];
-    if (heardList.some((h) => isEcho(text, h)) || ownList.some((h) => isEcho(text, h))) {
+    // 客服模式不换成「你说呢」：同一个问题再答一遍是正常的，阴阳怪气的兜底只会得罪客户。
+    if (!serviceMode && (heardList.some((h) => isEcho(text, h)) || ownList.some((h) => isEcho(text, h)))) {
       const line = this.rng() < 0.5 ? '你说呢' : '这话我听着都替你尴尬';
       text = line;
       decision.finalText = text;
@@ -182,15 +189,21 @@ function createFinalizer({ persona, LIMITS, isEcho, stripInternalTimestamps, str
     const maxBubbles = Math.max(1, Number(this.config.chat.maxBubbles) || 2);
     const hard = LIMITS.maxOutputHard || 4000;
     const maxChars = Math.max(20, Math.min(Number(isGroup ? this.config.chat.groupMaxChars : this.config.chat.privateMaxChars) || LIMITS.maxOutputNormal, hard));
+    // 知识库原文答案（直接回答 / 固定兜底）是商家写好的整段话，和日记一样整条发、不按聊天字数截断；
+    // 只防极端长度（硬上限）。
+    if (keepWhole && Array.from(text).length > hard) {
+      text = Array.from(text).slice(0, hard - 1).join('').trimEnd() + '…';
+      decision.finalText = text;
+    }
     // 字数设置约束整轮正文，不能因分句或多气泡而放大。
-    if (!decision.diaryExpanded && Array.from(text).length > maxChars) {
+    if (!decision.diaryExpanded && !keepWhole && Array.from(text).length > maxChars) {
       text = Array.from(text).slice(0, maxChars - 1).join('').trimEnd() + '…';
       decision.finalText = text;
     }
     const preferSeparate = Boolean(msg.separateRequested);
     let bubbles;
-    if (decision.diaryExpanded) {
-      // 日记原文是存档内容，不按聊天短句切分/截断，原样发一条。
+    if (decision.diaryExpanded || keepWhole) {
+      // 日记原文是存档内容，不按聊天短句切分/截断，原样发一条（知识库原文答案同理）。
       bubbles = text ? [text] : [];
     } else if (decision.action === 'reply' && !preferSeparate && !text.includes('\n')) {
       // 按逗号/句号拆成几条短消息，每条不带标点
@@ -218,7 +231,7 @@ function createFinalizer({ persona, LIMITS, isEcho, stripInternalTimestamps, str
     // 回加成单独一条气泡，只有「随机补表情」才看概率。
     const chance = persona.emojiChanceFor(this.config);
     let extra = decision.diaryExpanded ? '' : (foundEmoji || '');
-    if (!decision.diaryExpanded && !error && decision.action === 'reply' && !extra && chance > 0 && this.rng() <= chance) {
+    if (!decision.diaryExpanded && !serviceMode && !error && decision.action === 'reply' && !extra && chance > 0 && this.rng() <= chance) {
       // 颜文字和 emoji 各一半，这样「颜文字用量」调高后真的能看到颜文字
       extra = this.rng() < 0.5
         ? persona.kaomojiPick(this.rng)

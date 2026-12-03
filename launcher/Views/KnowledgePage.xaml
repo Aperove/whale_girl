@@ -1,0 +1,284 @@
+<UserControl x:Class="WhaleLauncher.Views.KnowledgePage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="clr-namespace:WhaleLauncher"
+             Background="Transparent">
+    <Grid Margin="28,20,32,16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <DockPanel x:Name="SectionHeader" Grid.Row="0" LastChildFill="False">
+            <TextBlock DockPanel.Dock="Left" Text="知识库" Style="{StaticResource H1}" VerticalAlignment="Center" />
+            <Button x:Name="BtnRefresh" DockPanel.Dock="Right" Content="⟳ 刷新"
+                    Style="{StaticResource Ghost}" HorizontalAlignment="Right" Click="OnRefresh" />
+        </DockPanel>
+
+        <TextBlock Grid.Row="1" x:Name="HintText"
+                   Text="导入商品、售后、政策等资料；客户在微信里提问时先查资料再回答，查不到就按兜底话术处理，不乱编。"
+                   Style="{StaticResource Small}" Margin="0,6,0,10" TextWrapping="Wrap" />
+
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled" FocusVisualStyle="{x:Null}">
+            <StackPanel Margin="0,0,10,0">
+
+                <!-- 回答方式：开关 + 检索阈值。数值都和内核 configSchema 的范围一致，超范围内核也会拒。 -->
+                <Border x:Name="SectionAnswer" Style="{StaticResource Card}" Padding="16" Margin="0,0,0,12">
+                    <StackPanel>
+                        <DockPanel LastChildFill="False" Margin="0,0,0,6">
+                            <TextBlock Text="回答方式" Style="{StaticResource H2}" DockPanel.Dock="Left"
+                                       VerticalAlignment="Center" />
+                            <CheckBox x:Name="ChkEnabled" Content="开启知识库客服" DockPanel.Dock="Right"
+                                      VerticalAlignment="Center" />
+                        </DockPanel>
+                        <TextBlock Text="开启后，命中范围内的每条文字消息都会先检索资料，把最相关的几条交给模型组织回答。建议同时到「人设」选「客服助手」预设。"
+                                   Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,0,0,12" />
+
+                        <WrapPanel>
+                            <StackPanel Margin="0,0,18,10">
+                                <TextBlock Text="生效范围" Style="{StaticResource Small}" Margin="0,0,0,4" />
+                                <ComboBox x:Name="CmbScope" Width="132" FontSize="12"
+                                          AutomationProperties.Name="知识库生效范围">
+                                    <ComboBoxItem Content="私聊和群聊" Tag="all" />
+                                    <ComboBoxItem Content="只在私聊" Tag="private" />
+                                    <ComboBoxItem Content="只在群聊" Tag="group" />
+                                </ComboBox>
+                            </StackPanel>
+                            <StackPanel Margin="0,0,18,10">
+                                <TextBlock Text="检索方式" Style="{StaticResource Small}" Margin="0,0,0,4" />
+                                <ComboBox x:Name="CmbMode" Width="150" FontSize="12"
+                                          AutomationProperties.Name="知识库检索方式">
+                                    <ComboBoxItem Content="混合（向量 + 关键词）" Tag="hybrid" />
+                                    <ComboBoxItem Content="只用向量" Tag="vector" />
+                                    <ComboBoxItem Content="只用关键词" Tag="keyword" />
+                                </ComboBox>
+                            </StackPanel>
+                            <StackPanel Margin="0,0,18,10">
+                                <TextBlock Text="每次取几条（1~10）" Style="{StaticResource Small}" Margin="0,0,0,4" />
+                                <ui:NumberField x:Name="TxtTopK" Width="96" HorizontalAlignment="Left"
+                                                Minimum="1" Maximum="10" Fallback="4" Label="每次取几条" />
+                            </StackPanel>
+                            <StackPanel Margin="0,0,18,10">
+                                <TextBlock Text="资料字数上限" Style="{StaticResource Small}" Margin="0,0,0,4" />
+                                <ui:NumberField x:Name="TxtMaxContext" Width="96" HorizontalAlignment="Left"
+                                                Minimum="300" Maximum="12000" Fallback="2400" Label="资料字数上限" />
+                            </StackPanel>
+                        </WrapPanel>
+
+                        <WrapPanel>
+                            <StackPanel Margin="0,0,18,10">
+                                <TextBlock Text="相似度门槛（0~1）" Style="{StaticResource Small}" Margin="0,0,0,4"
+                                           ToolTip="向量余弦相似度低于这个值、关键词也没大量命中的资料不采用。bge-m3 一般 0.45~0.6；先在下面「试搜」里看分数再调。" />
+                                <TextBox x:Name="TxtMinScore" Width="96" HorizontalAlignment="Left"
+                                         AutomationProperties.Name="相似度门槛" />
+                            </StackPanel>
+                            <StackPanel Margin="0,0,18,10">
+                                <TextBlock Text="直接回答门槛（0 = 关闭）" Style="{StaticResource Small}" Margin="0,0,0,4"
+                                           ToolTip="问答表里的问题和客户原话几乎一样（相似度达到这个值）时，不经过模型，原样发出标准答案。建议 0.9 左右。" />
+                                <TextBox x:Name="TxtDirectScore" Width="96" HorizontalAlignment="Left"
+                                         AutomationProperties.Name="直接回答门槛" />
+                            </StackPanel>
+                        </WrapPanel>
+
+                        <CheckBox x:Name="ChkStrict" Content="只按资料回答（查不到不编，也不联网搜索）" Margin="0,2,0,10" />
+
+                        <TextBlock Text="查不到时的固定回复（留空 = 交给模型婉拒；{question} 会换成客户原话）"
+                                   Style="{StaticResource Small}" Margin="0,0,0,4" TextWrapping="Wrap" />
+                        <TextBox x:Name="TxtNoHitReply" MinHeight="48" TextWrapping="Wrap" AcceptsReturn="True"
+                                 VerticalScrollBarVisibility="Auto" AutomationProperties.Name="查不到时的固定回复" />
+
+                        <TextBlock x:Name="AnswerStatus" Style="{StaticResource Small}" Margin="0,10,0,0"
+                                   TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+
+                <!-- 向量服务：OpenAI 兼容的 /embeddings。Key 只写不读，读回来只显示「已设置」。 -->
+                <Border x:Name="SectionEmbedding" Style="{StaticResource Card}" Padding="16" Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock Text="向量服务" Style="{StaticResource H2}" Margin="0,0,0,6" />
+                        <TextBlock Text="把资料和客户问题转成向量来比相似度。默认硅基流动的 BAAI/bge-m3（中文好、免费），也可以用本机 Ollama。换服务或模型后要重建向量。"
+                                   Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,0,0,12" />
+
+                        <WrapPanel>
+                            <StackPanel Margin="0,0,18,10">
+                                <TextBlock Text="服务商" Style="{StaticResource Small}" Margin="0,0,0,4" />
+                                <ComboBox x:Name="CmbProvider" Width="260" FontSize="12"
+                                          AutomationProperties.Name="向量服务商" />
+                            </StackPanel>
+                            <StackPanel Margin="0,0,18,10">
+                                <TextBlock Text="模型（留空 = 服务商默认）" Style="{StaticResource Small}" Margin="0,0,0,4" />
+                                <TextBox x:Name="TxtModel" Width="240" HorizontalAlignment="Left"
+                                         AutomationProperties.Name="向量模型" />
+                            </StackPanel>
+                            <StackPanel Margin="0,0,18,10">
+                                <TextBlock Text="维度（0 = 模型默认）" Style="{StaticResource Small}" Margin="0,0,0,4" />
+                                <ui:NumberField x:Name="TxtDims" Width="96" HorizontalAlignment="Left"
+                                                Minimum="0" Maximum="8192" Fallback="0" Label="向量维度" />
+                            </StackPanel>
+                        </WrapPanel>
+                        <TextBlock x:Name="ModelHint" Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,0,0,10" />
+
+                        <TextBlock Text="接口地址（留空 = 服务商默认；自定义时填到 /v1 为止）" Style="{StaticResource Small}"
+                                   Margin="0,0,0,4" TextWrapping="Wrap" />
+                        <TextBox x:Name="TxtBaseUrl" AutomationProperties.Name="向量接口地址" Margin="0,0,0,10" />
+
+                        <TextBlock Text="API Key（留空 = 不改；和聊天用同一家时会自动沿用聊天的 Key）"
+                                   Style="{StaticResource Small}" Margin="0,0,0,4" TextWrapping="Wrap" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <PasswordBox x:Name="PwdKey" AutomationProperties.Name="向量服务 API Key" />
+                            <Button x:Name="BtnSaveKey" Grid.Column="1" Content="保存 Key" Style="{StaticResource Ghost}"
+                                    Margin="8,0,0,0" Click="OnSaveKey" />
+                            <Button x:Name="BtnClearKey" Grid.Column="2" Content="清除" Style="{StaticResource Ghost}"
+                                    Margin="8,0,0,0" Click="OnClearKey" />
+                        </Grid>
+                        <TextBlock x:Name="KeyState" Style="{StaticResource Small}" Margin="0,4,0,0" TextWrapping="Wrap" />
+
+                        <WrapPanel Margin="0,12,0,0">
+                            <Button x:Name="BtnTestEmbedding" Content="测试向量服务" Style="{StaticResource Primary}"
+                                    Click="OnTestEmbedding" />
+                            <TextBlock x:Name="EmbeddingStatus" Style="{StaticResource Small}" Margin="10,0,0,0"
+                                       VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="520" />
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- 文档：导入 / 预览 / 删除 / 补向量。列表跟着整页滚，不套第二层滚动。 -->
+                <Border x:Name="SectionDocs" Style="{StaticResource Card}" Padding="16" Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock Text="资料文档" Style="{StaticResource H2}" Margin="0,0,0,6" />
+                        <TextBlock Text="问答表：Excel / CSV 第一行写「问题、答案、相似问题」（相似问题用 | 隔开），或 JSON 数组；长文：Markdown / TXT，按标题和段落自动切块。同名文件再导入会覆盖旧的。"
+                                   Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,0,0,12" />
+
+                        <WrapPanel>
+                            <Button x:Name="BtnImport" Content="导入文件" Style="{StaticResource Primary}"
+                                    Click="OnImport" Margin="0,0,10,8" />
+                            <ComboBox x:Name="CmbFormat" Width="140" FontSize="12" Margin="0,0,18,8"
+                                      AutomationProperties.Name="导入时按什么格式读">
+                                <ComboBoxItem Content="自动识别格式" Tag="auto" />
+                                <ComboBoxItem Content="按问答表读" Tag="faq" />
+                                <ComboBoxItem Content="按长文切块" Tag="text" />
+                            </ComboBox>
+                            <Button x:Name="BtnRebuild" Content="补全向量" Style="{StaticResource Ghost}"
+                                    Click="OnRebuild" Margin="0,0,8,8"
+                                    ToolTip="只给还没有向量的条目补上；向量服务恢复后点一下即可" />
+                            <Button x:Name="BtnRebuildAll" Content="全部重建" Style="{StaticResource Ghost}"
+                                    Click="OnRebuildAll" Margin="0,0,8,8"
+                                    ToolTip="丢掉旧向量全部重算，换了模型或怀疑向量有问题时用" />
+                        </WrapPanel>
+
+                        <TextBlock x:Name="IndexStatus" Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,2,0,10" />
+
+                        <Grid MinHeight="60">
+                            <ItemsControl x:Name="DocList">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Background="{DynamicResource Surface3}" BorderBrush="{DynamicResource Line}"
+                                                BorderThickness="1" CornerRadius="6" Padding="10,8" Margin="0,0,0,8">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel>
+                                                    <TextBlock Text="{Binding Name}" Foreground="{DynamicResource Text}"
+                                                               FontSize="12.5" FontWeight="SemiBold"
+                                                               TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Text="{Binding Meta}" Style="{StaticResource Small}"
+                                                               Margin="0,3,0,0" TextWrapping="Wrap" />
+                                                    <TextBlock Text="{Binding Progress}" Foreground="{Binding ProgressBrush}"
+                                                               FontSize="11" Margin="0,3,0,0" />
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Button Content="预览" Style="{StaticResource Ghost}"
+                                                            Tag="{Binding Id}" Click="OnPreviewDoc" Margin="0,0,8,0" />
+                                                    <Button Content="删除" Style="{StaticResource Ghost}"
+                                                            Tag="{Binding Id}" Click="OnDeleteDoc" />
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock x:Name="EmptyDocs" Text="还没有资料，点「导入文件」开始" Style="{StaticResource Small}"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       TextAlignment="Center" TextWrapping="Wrap" Margin="16" />
+                        </Grid>
+
+                        <Border Background="{DynamicResource Surface3}" BorderBrush="{DynamicResource Line}"
+                                BorderThickness="1" CornerRadius="12" Padding="12,10" Margin="0,4,0,0">
+                            <WrapPanel>
+                                <StackPanel Margin="0,0,18,0">
+                                    <TextBlock Text="长文每块字数" Style="{StaticResource Small}" Margin="0,0,0,4" />
+                                    <ui:NumberField x:Name="TxtChunkSize" Width="96" HorizontalAlignment="Left"
+                                                    Minimum="100" Maximum="2000" Fallback="500" Label="每块字数" />
+                                </StackPanel>
+                                <StackPanel Margin="0,0,18,0">
+                                    <TextBlock Text="相邻块重叠字数" Style="{StaticResource Small}" Margin="0,0,0,4" />
+                                    <ui:NumberField x:Name="TxtChunkOverlap" Width="96" HorizontalAlignment="Left"
+                                                    Minimum="0" Maximum="600" Fallback="80" Label="重叠字数" />
+                                </StackPanel>
+                                <Button x:Name="BtnResplit" Content="按新参数重切" Style="{StaticResource Ghost}"
+                                        VerticalAlignment="Bottom" Click="OnResplit"
+                                        ToolTip="只影响长文；问答表一问一条，不受影响" />
+                            </WrapPanel>
+                        </Border>
+                    </StackPanel>
+                </Border>
+
+                <!-- 试搜：看分数调门槛，outcome 说明真实收到这句话时会怎么处理 -->
+                <Border x:Name="SectionSearch" Style="{StaticResource Card}" Padding="16" Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock Text="试搜" Style="{StaticResource H2}" Margin="0,0,0,6" />
+                        <TextBlock Text="输入一句客户可能会问的话，看能查到哪些资料、分数多少，以及真实收到时会怎么回。"
+                                   Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,0,0,10" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="TxtQuery" AutomationProperties.Name="试搜问题" KeyDown="OnQueryKeyDown" />
+                            <Button x:Name="BtnSearch" Grid.Column="1" Content="搜索" Style="{StaticResource Primary}"
+                                    Margin="8,0,0,0" Click="OnSearch" />
+                        </Grid>
+                        <CheckBox x:Name="ChkShowAll" Content="也显示没过门槛的结果" Margin="0,8,0,0" />
+                        <TextBlock x:Name="SearchStatus" Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,8,0,8" />
+                        <ItemsControl x:Name="HitList">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="{DynamicResource Surface3}" BorderBrush="{DynamicResource Line}"
+                                            BorderThickness="1" CornerRadius="6" Padding="10,8" Margin="0,0,0,8">
+                                        <StackPanel>
+                                            <DockPanel LastChildFill="True">
+                                                <TextBlock DockPanel.Dock="Right" Text="{Binding PassText}"
+                                                           Foreground="{Binding PassBrush}" FontSize="11"
+                                                           Margin="8,0,0,0" VerticalAlignment="Center" />
+                                                <TextBlock Text="{Binding Title}" Foreground="{DynamicResource Text}"
+                                                           FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                            </DockPanel>
+                                            <TextBlock Text="{Binding Body}" Foreground="{DynamicResource Muted}"
+                                                       FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                            <TextBlock Text="{Binding Scores}" Style="{StaticResource Small}"
+                                                       Margin="0,4,0,0" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+
+            </StackPanel>
+        </ScrollViewer>
+
+        <TextBlock Grid.Row="3" x:Name="StatusText" Style="{StaticResource Small}" Margin="0,8,0,0"
+                   TextWrapping="Wrap" />
+    </Grid>
+</UserControl>

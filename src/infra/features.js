@@ -99,6 +99,15 @@ const REGISTRY = [
     effect: 'runtime',
   },
   {
+    key: 'knowledge',
+    path: 'knowledge.enabled',
+    label: '知识库客服',
+    desc: '默认关闭。开启后每次回复前先在知识库（data/knowledge）里检索，把命中的问答或文档片段交给模型，按资料回答客户问题；资料里没有的业务信息不编造。没配向量服务时只用关键词检索。',
+    default: false,
+    controllable: false,
+    effect: 'runtime',
+  },
+  {
     key: 'wechatAccountGuard',
     path: 'wechat.accountGuard',
     label: '微信双开时钉死账号（认不出就不发）',

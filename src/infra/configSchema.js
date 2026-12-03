@@ -29,6 +29,7 @@ const FIELDS = {
   'websearch.deepseek.apiKey': API_KEY_SPEC,
   'websearch.qwen.apiKey': API_KEY_SPEC,
   'websearch.zhihu.accessSecret': API_KEY_SPEC,
+  'knowledge.embedding.apiKey': API_KEY_SPEC,
   // ---- 服务 ----
   'server.port': { type: 'int', min: 0, max: 65535 },
   'server.host': { type: 'string', maxLen: 255 },
@@ -106,6 +107,23 @@ const FIELDS = {
   'care.quietAfterMinutes': { type: 'int', min: 0, max: 1440 },
 
   // ---- 语音识别 ----
+  // ---- 知识库客服 ----
+  'knowledge.scope': { type: 'enum', values: ['all', 'private', 'group'] },
+  'knowledge.strict': { type: 'bool' },
+  'knowledge.mode': { type: 'enum', values: ['hybrid', 'vector', 'keyword'] },
+  'knowledge.topK': { type: 'int', min: 1, max: 10 },
+  'knowledge.minScore': { type: 'float', min: 0, max: 1 },
+  'knowledge.directScore': { type: 'float', min: 0, max: 1 },
+  'knowledge.noHitReply': { type: 'string', maxLen: 500 },
+  'knowledge.maxContextChars': { type: 'int', min: 300, max: 12000 },
+  'knowledge.chunkSize': { type: 'int', min: 100, max: 2000 },
+  'knowledge.chunkOverlap': { type: 'int', min: 0, max: 600 },
+  'knowledge.embedding.provider': { type: 'enum', values: ['siliconflow', 'zhipu', 'qwen', 'doubao', 'ollama', 'custom'] },
+  'knowledge.embedding.baseUrl': { type: 'string', maxLen: 500 },
+  'knowledge.embedding.model': { type: 'string', maxLen: 160 },
+  'knowledge.embedding.dimensions': { type: 'int', min: 0, max: 8192 },
+  'knowledge.embedding.batchSize': { type: 'int', min: 0, max: 64 },
+  'knowledge.embedding.timeoutMs': { type: 'int', min: 2000, max: 120000 },
   'voice.enabled': { type: 'bool' },
   'voice.provider': { type: 'enum', values: ['follow', 'auto', 'deepseek', 'dashscope', 'custom'] },
   'voice.baseUrl': { type: 'string', maxLen: 500 },

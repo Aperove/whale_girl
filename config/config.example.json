@@ -187,6 +187,30 @@
     "timeoutMs": 6000,
     "cacheMinutes": 60
   },
+  "knowledge": {
+    "_说明": "知识库客服（默认关）。文档在启动器「知识库」页导入，存 data/knowledge/。回复前先检索：命中的问答/文档片段交给模型按资料回答，资料里没有的业务信息不编造。没配向量服务时自动只用关键词检索。minScore=向量相似度闸；directScore>0 时 FAQ 问法足够像就直接回答案原文；noHitReply 留空=交给模型回应；scope=all/private/group",
+    "enabled": false,
+    "scope": "all",
+    "strict": true,
+    "mode": "hybrid",
+    "topK": 4,
+    "minScore": 0.5,
+    "directScore": 0,
+    "noHitReply": "",
+    "maxContextChars": 2400,
+    "chunkSize": 500,
+    "chunkOverlap": 80,
+    "embedding": {
+      "_说明": "OpenAI 兼容 /embeddings。provider=siliconflow/zhipu/qwen/doubao/ollama/custom；baseUrl/model 留空用预设（硅基流动 BAAI/bge-m3 免费）。apiKey 留空时用 data/settings.json 里同服务商的 Key",
+      "provider": "siliconflow",
+      "baseUrl": "",
+      "model": "",
+      "apiKey": "",
+      "dimensions": 0,
+      "batchSize": 0,
+      "timeoutMs": 30000
+    }
+  },
   "log": {
     "_说明": "level=界面/控制台级别，fileLevel=文件级别（默认 debug 全量），日志在 data/whale.log。日志只写哈希、长度和原因，不写正文/昵称。trace=记「为什么回/为什么不回」的判定链（不含正文），traceRaw=本地留 24 小时的消息原文副本（导出日志包默认不带，必须在诊断页勾选「包含原文」才带）",
     "level": "info",
